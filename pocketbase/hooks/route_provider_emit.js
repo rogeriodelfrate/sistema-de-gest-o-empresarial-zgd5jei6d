@@ -115,6 +115,40 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               delete p[proibidas7220[i]]
             }
           }
+          // GUARDA 55:0 (v0.0.568): um totTrib que sobreviveu como objeto VAZIO (sem
+          // nenhum filho preenchido) gera <totTrib> sem filhos no XML e a rejeição
+          // 55:0 "Missing child element(s). Expected is ( totTrib )" — remove também.
+          for (var tt = 0; tt < ['totTrib', 'tot_trib'].length; tt++) {
+            var kTt = ['totTrib', 'tot_trib'][tt]
+            if (Object.prototype.hasOwnProperty.call(p, kTt)) {
+              var vTt = p[kTt]
+              var vazio =
+                vTt === undefined ||
+                vTt === null ||
+                vTt === '' ||
+                (typeof vTt === 'object' &&
+                  !(function (o) {
+                    var ks = Object.keys(o)
+                    for (var q = 0; q < ks.length; q++) {
+                      var fv = o[ks[q]]
+                      if (
+                        fv !== undefined &&
+                        fv !== null &&
+                        fv !== '' &&
+                        fv !== 0 &&
+                        fv !== '0' &&
+                        fv !== false
+                      )
+                        return true
+                    }
+                    return false
+                  })(vTt))
+              if (vazio) {
+                presentes.push(kTt + ' (vazio)')
+                delete p[kTt]
+              }
+            }
+          }
           return presentes
         }
   // GUARDA 7220 INCONDICIONAL (v0.0.567): assert final — se alguma chave proibida do
@@ -140,10 +174,52 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
       }
     }
+    // GUARDA 55:0 (v0.0.568): totTrib presente mas SEM nenhum filho preenchido
+    // também bloqueia a transmissão — o XSD do Ambiente Nacional exige IBSTot ou
+    // totTribSN dentro de totTrib (erro 55:0 "Missing child element(s)").
+    var totTribVazio = []
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      libNfse &&
+      typeof libNfse.detectarTotTribVazioNfseNacional === 'function'
+    ) {
+      totTribVazio = libNfse.detectarTotTribVazioNfseNacional(payload)
+    } else if (payload && typeof payload === 'object') {
+      var ksTt = Object.keys(payload)
+      for (var it = 0; it < ksTt.length; it++) {
+        var kTt2 = String(ksTt[it])
+        if (/^(totTrib|tot_trib)$/i.test(kTt2)) {
+          var vTt2 = payload[kTt2]
+          if (vTt2 === undefined || vTt2 === null || vTt2 === '') {
+            totTribVazio.push(kTt2 + ' vazio')
+          } else if (typeof vTt2 === 'object') {
+            var temFilho2 = false
+            var fs2 = Object.keys(vTt2)
+            for (var f2 = 0; f2 < fs2.length; f2++) {
+              var fv2 = vTt2[fs2[f2]]
+              if (
+                fv2 !== undefined &&
+                fv2 !== null &&
+                fv2 !== '' &&
+                fv2 !== 0 &&
+                fv2 !== '0' &&
+                fv2 !== false
+              ) {
+                temFilho2 = true
+                break
+              }
+            }
+            if (!temFilho2) totTribVazio.push(kTt2 + ' é objeto sem nenhum filho preenchido')
+          }
+        }
+      }
+    }
+    if (totTribVazio.length > 0) sobras = sobras.concat(totTribVazio)
     if (sobras.length > 0) {
       var msgAssert =
-        'GUARDA 7220: payload NFS-e Nacional bloqueado — chaves do grupo totTrib/IBSTot/' +
-        'IBS-CBS sobreviveram à limpeza incondicional (' +
+        'GUARDA 7220/55:0: payload NFS-e Nacional bloqueado — chaves do grupo totTrib/IBSTot/' +
+        'IBS-CBS sobreviveram à limpeza incondicional ou totTrib vazio detectado (' +
         sobras.join(', ') +
         '). Transmissão ao Focus NFe NÃO realizada.'
       console.error('[PROVA_7220][ASSERT] ' + msgAssert)

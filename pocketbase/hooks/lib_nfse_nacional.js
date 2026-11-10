@@ -440,6 +440,42 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
 }
 
 /**
+ * GUARDA 55:0 (v0.0.568): detecta um grupo totTrib VAZIO no payload plano.
+ * A Focus NFe monta <totTrib> no XML a partir dos campos planos do grupo; quando nenhum
+ * filho tem valor (nem IBSTot, nem totTribSN), o XML sai com <totTrib> sem filhos e o
+ * XSD do Ambiente Nacional rejeita com erro 55:0 "Missing child element(s). Expected is
+ * ( totTrib )". Um totTrib VAZIO NUNCA pode ser transmitido.
+ * Retorna a lista de motivos encontrados (vazia = payload ok).
+ */
+function detectarTotTribVazioNfseNacional(payload) {
+  var problemas = []
+  if (!payload || typeof payload !== 'object') return problemas
+  var chaves = Object.keys(payload)
+  for (var i = 0; i < chaves.length; i++) {
+    var k = String(chaves[i])
+    if (!/^(totTrib|tot_trib)$/i.test(k)) continue
+    var v = payload[k]
+    if (v === undefined || v === null || v === '') {
+      problemas.push(k + ' vazio (' + JSON.stringify(v) + ')')
+      continue
+    }
+    if (typeof v !== 'object') continue
+    // Objeto: considera preenchido somente se tiver ALGUM filho não-nulo/não-vazio
+    var temFilho = false
+    var filhos = Object.keys(v)
+    for (var f = 0; f < filhos.length; f++) {
+      var fv = v[filhos[f]]
+      if (fv !== undefined && fv !== null && fv !== '' && fv !== 0 && fv !== '0' && fv !== false) {
+        temFilho = true
+        break
+      }
+    }
+    if (!temFilho) problemas.push(k + ' é objeto sem nenhum filho preenchido')
+  }
+  return problemas
+}
+
+/**
  * Resolução do código de indicador da operação (cIndOp) com 6 dígitos da tabela oficial
  */
 function resolverCIndOpNfseNacional(discriminacao) {
@@ -745,6 +781,14 @@ function validarEstruturaNfseNacional(payload) {
     )
   }
 
+  // 9. GUARDA 55:0 (v0.0.568): totTrib presente mas SEM filho preenchido nunca
+  // pode ser transmitido — o XSD do Ambiente Nacional exige IBSTot ou totTribSN
+  // dentro de totTrib (erro 55:0 "Missing child element(s)").
+  var problemasTotTrib = detectarTotTribVazioNfseNacional(payload)
+  for (var pIdx = 0; pIdx < problemasTotTrib.length; pIdx++) {
+    erros.push('totTrib vazio (GUARDA 55:0): ' + problemasTotTrib[pIdx])
+  }
+
   if (erros.length > 0) {
     console.error('[NFSE_NACIONAL][VALIDACAO] CAMPOS PLANOS INVÁLIDOS: ' + erros.join('; '))
     return { valido: false, erros: erros }
@@ -821,6 +865,7 @@ var __libNfseNacional = {
   validarEstruturaNfseNacional: validarEstruturaNfseNacional,
   debugNfseNacionalPayload: debugNfseNacionalPayload,
   removerGrupoTotTribIbsCbsNfseNacional: removerGrupoTotTribIbsCbsNfseNacional,
+  detectarTotTribVazioNfseNacional: detectarTotTribVazioNfseNacional,
 }
 if (typeof globalThis !== 'undefined') {
   globalThis.__libNfseNacional = __libNfseNacional
