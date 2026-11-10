@@ -403,10 +403,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       consumidor_final: 0,
       indicador_destinatario: 0,
       codigo_indicador_operacao: '100301',
-      // Campos PLANOS oficiais da Focus para totTrib
-      valor_total_tributos_federais: 0.0,
-      valor_total_tributos_estaduais: 0.0,
-      valor_total_tributos_municipais: 0.0,
+      // GUARDA 5103 (v0.0.570): totTrib é OBRIGATÓRIO no XSD (DPS/infDPS/valores/trib,
+      // CHOICE com EXATAMENTE UM filho). Campo PLANO oficial da Focus para indTotTrib:
+      // 0 = emitente não informa valores estimados (Decreto 8.264/2014, permitido).
+      // NUNCA enviar valor_total_tributos_* / percentual_total_tributos_* — montam
+      // totTrib/IBSTot/totTribSN extras e o XSD rejeita (erros 7220/5103/55:0).
+      indicador_total_tributacao: 0,
     }
 
     // GUARDA 7220 (v0.0.563): emitente Simples NÃO envia NENHUM campo do grupo

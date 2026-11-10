@@ -30,13 +30,15 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         : function (fs, cs, opSimpNacEnum) {
             // GUARDA 7220 INCONDICIONAL (v0.0.567): o fallback NUNCA inclui os campos
             // valor_total_tributos_* (montam totTrib/IBSTot/totTribSN — rejeição 7220
-            // para emitente Simples) nem inventa NBS/IBS-CBS. Grupo opcional p/ não optantes.
+            // para emitente Simples) nem inventa NBS/IBS-CBS. GUARDA 5103 (v0.0.570):
+            // totTrib é OBRIGATÓRIO no XSD (CHOICE c/ filho único) — SEMPRE indTotTrib=0.
             return {
               situacao_tributaria_pis_cofins: '01',
               finalidade_emissao: '0',
               consumidor_final: 0,
               indicador_destinatario: 0,
               codigo_indicador_operacao: '100301',
+              indicador_total_tributacao: 0,
             }
           }
     const debugNfseNacionalPayload =
@@ -1053,6 +1055,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               consumidor_final: 0,
               indicador_destinatario: 0,
               codigo_indicador_operacao: '100301',
+              // GUARDA 5103 (v0.0.570): totTrib obrigatório no XSD (filho único) — indTotTrib=0.
+              indicador_total_tributacao: 0,
             }
           }
           return {
@@ -1063,9 +1067,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             consumidor_final: 0,
             indicador_destinatario: 0,
             codigo_indicador_operacao: '100301',
-            valor_total_tributos_federais: 0.0,
-            valor_total_tributos_estaduais: 0.0,
-            valor_total_tributos_municipais: 0.0,
+            // GUARDA 5103 (v0.0.570): espelha a lib — valor_total_tributos_* NUNCA sai
+            // aqui (são descartados pelo sanitize e montam totTrib extra no XML).
+            indicador_total_tributacao: 0,
           }
         }
   const debugNfseNacionalPayload =
@@ -1141,6 +1145,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               delete p[proibidas7220[i]]
             }
           }
+          // GUARDA 5103 (v0.0.570): após a limpeza GARANTE totTrib = { indTotTrib: 0 }
+          // (campo plano indicador_total_tributacao = 0) — o XSD exige o grupo presente
+          // com exatamente um filho. Espelha removerGrupoTotTribIbsCbsNfseNacional da lib.
+          p.indicador_total_tributacao = 0
           return presentes
         }
   // GUARDA 7220 INCONDICIONAL (v0.0.567): assert final — se alguma chave proibida do
@@ -2870,6 +2878,8 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
               consumidor_final: 0,
               indicador_destinatario: 0,
               codigo_indicador_operacao: '100301',
+              // GUARDA 5103 (v0.0.570): totTrib obrigatório no XSD (filho único) — indTotTrib=0.
+              indicador_total_tributacao: 0,
             }
           }
           return {
@@ -2880,6 +2890,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
             consumidor_final: 0,
             indicador_destinatario: 0,
             codigo_indicador_operacao: '100301',
+            indicador_total_tributacao: 0,
           }
         }
   const debugNfseNacionalPayload =
@@ -3639,6 +3650,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
             consumidor_final: 0,
             indicador_destinatario: 0,
             codigo_indicador_operacao: '100301',
+            // GUARDA 5103 (v0.0.570): totTrib obrigatório no XSD (CHOICE c/ filho único).
+            indicador_total_tributacao: 0,
           }
           if (!isOptanteSimples) {
             campos.ibs_cbs_classificacao_tributaria = '000001'
@@ -3818,6 +3831,10 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
               delete p[proibidas7220Sim[iSim]]
             }
           }
+          // GUARDA 5103 (v0.0.570): após a limpeza GARANTE totTrib = { indTotTrib: 0 }
+          // (campo plano indicador_total_tributacao = 0) — o XSD exige o grupo presente
+          // com exatamente um filho. Espelha removerGrupoTotTribIbsCbsNfseNacional da lib.
+          p.indicador_total_tributacao = 0
           return presentesSim
         }
   try {
@@ -4182,6 +4199,102 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       )
     }
 
+    // PROVA TOTTRIB/5103 (v0.0.570): o grupo totTrib é OBRIGATÓRIO no XSD
+    // (DPS/infDPS/valores/trib) e é CHOICE — EXATAMENTE UM filho. Com indTotTrib=0
+    // (indicador_total_tributacao=0) o emitente não informa valores estimados de
+    // tributos (Decreto 8.264/2014). vTotTrib/pTotTrib/pTotTribSN devem estar ausentes.
+    const detectarTotTribVazioSim =
+      libNfseSim && typeof libNfseSim.detectarTotTribVazioNfseNacional === 'function'
+        ? libNfseSim.detectarTotTribVazioNfseNacional
+        : function (pTot) {
+            var problemasTot = []
+            if (!pTot || typeof pTot !== 'object') return problemasTot
+            var indTot = pTot.indicador_total_tributacao
+            if (indTot === undefined || indTot === null || indTot === '') {
+              problemasTot.push(
+                'totTrib ausente: indicador_total_tributacao (indTotTrib) não informado — o XSD exige totTrib com exatamente um filho (erro 5103)',
+              )
+            } else if (Number(indTot) !== 0) {
+              problemasTot.push(
+                'totTrib inválido: indicador_total_tributacao (indTotTrib) deve ser 0, recebido: ' +
+                  JSON.stringify(indTot),
+              )
+            }
+            var outrosFilhosTot = [
+              'totTrib',
+              'tot_trib',
+              'totTribSN',
+              'tot_trib_sn',
+              'IBSTot',
+              'ibsTot',
+              'valor_total_tributos',
+              'valor_total_tributos_federais',
+              'valor_total_tributos_estaduais',
+              'valor_total_tributos_municipais',
+              'percentual_total_tributos_federais',
+              'percentual_total_tributos_estaduais',
+              'percentual_total_tributos_municipais',
+              'percentual_total_tributos_simples_nacional',
+              'informar_valor_total_tributos',
+              'indicador_total_tributos',
+            ]
+            for (var iTot = 0; iTot < outrosFilhosTot.length; iTot++) {
+              if (Object.prototype.hasOwnProperty.call(pTot, outrosFilhosTot[iTot])) {
+                problemasTot.push(
+                  'totTrib com filho extra proibido: ' +
+                    outrosFilhosTot[iTot] +
+                    ' (a CHOICE do XSD aceita somente indTotTrib)',
+                )
+              }
+            }
+            return problemasTot
+          }
+    const problemasTotTrib = detectarTotTribVazioSim(samplePayload)
+    const provaTotTrib = {
+      exigencia_xsd:
+        'totTrib OBRIGATÓRIO em DPS/infDPS/valores/trib — CHOICE com exatamente UM filho',
+      filho_unico: 'indTotTrib',
+      totTrib: { indTotTrib: Number(samplePayload.indicador_total_tributacao) || 0 },
+      vTotTrib_ausente: !Object.prototype.hasOwnProperty.call(
+        samplePayload,
+        'valor_total_tributos',
+      ),
+      pTotTrib_ausente:
+        !Object.prototype.hasOwnProperty.call(
+          samplePayload,
+          'percentual_total_tributos_federais',
+        ) &&
+        !Object.prototype.hasOwnProperty.call(
+          samplePayload,
+          'percentual_total_tributos_estaduais',
+        ) &&
+        !Object.prototype.hasOwnProperty.call(
+          samplePayload,
+          'percentual_total_tributos_municipais',
+        ),
+      pTotTribSN_ausente: !Object.prototype.hasOwnProperty.call(
+        samplePayload,
+        'percentual_total_tributos_simples_nacional',
+      ),
+      problemas: problemasTotTrib,
+      valido:
+        problemasTotTrib.length === 0 && Number(samplePayload.indicador_total_tributacao) === 0,
+    }
+    if (provaTotTrib.valido) {
+      console.log(
+        '[PROVA_TOTTRIB] OK — fatura ' +
+          invoice.getString('numero') +
+          ': totTrib com filho único indTotTrib=0',
+      )
+    } else {
+      console.error(
+        '[PROVA_TOTTRIB] FALHA — fatura ' +
+          invoice.getString('numero') +
+          ': ' +
+          JSON.stringify(provaTotTrib),
+      )
+    }
+
     // Validação prévia na simulação: valida presença e formato dos campos planos
     const valSimRes = validarEstruturaNfseNacional(samplePayload)
     const valOrdemRes = validarOrdemElementosNfseNacional(samplePayload)
@@ -4287,11 +4400,13 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       sample_payload: samplePayload,
       debug_payload: debugSimulacao,
       prova_7220: prova7220,
+      prova_tottrib: provaTotTrib,
       validacao_estrutura: {
         valido:
           errosEstruturaSimulacao.length === 0 &&
           coerenciaRateioSim.valido &&
-          prova7220.ausente_tot_trib_ibs,
+          prova7220.ausente_tot_trib_ibs &&
+          provaTotTrib.valido,
         erros: errosEstruturaSimulacao,
         validacao_ordem: {
           valido: valOrdemRes ? valOrdemRes.valido : true,
