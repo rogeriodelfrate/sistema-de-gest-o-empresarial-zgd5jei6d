@@ -25,6 +25,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   const buildNfseNacionalTributoCampos = libNfse
     ? libNfse.buildNfseNacionalTributoCampos
     : function (fs, cs, opSimpNacEnum) {
+        // GUARDA 7220 INCONDICIONAL (v0.0.571): o fallback NUNCA inclui os campos
+        // valor_total_tributos_* (montam totTrib/IBSTot/totTribSN — rejeição 7220
+        // para emitente Simples). Espelho EXATO da regra da lib (buildNfseNacionalTributoCampos):
+        // GUARDA 5103: totTrib é OBRIGATÓRIO no XSD (CHOICE c/ filho único indTotTrib) —
+        // SEMPRE indicador_total_tributacao = 0 (número zero), nunca vTotTrib/pTotTrib.
         const isOptanteSimples = String(opSimpNacEnum) !== '1'
         const campos = {
           situacao_tributaria_pis_cofins: '01',
@@ -32,9 +37,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           consumidor_final: 0,
           indicador_destinatario: 0,
           codigo_indicador_operacao: '100301',
-          valor_total_tributos_federais: 0.0,
-          valor_total_tributos_estaduais: 0.0,
-          valor_total_tributos_municipais: 0.0,
+          indicador_total_tributacao: 0,
         }
         // GUARDA 7220 (v0.0.563): emitente Simples NÃO envia NENHUM campo do grupo
         // totTrib/IBSTot (percentual_total_tributos_simples_nacional -> totTribSN rejeitado
@@ -149,6 +152,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               }
             }
           }
+          // GUARDA 5103 (v0.0.571): após a limpeza GARANTE totTrib = { indTotTrib: 0 }
+          // (campo plano indicador_total_tributacao = 0) — o XSD exige o grupo presente
+          // com exatamente um filho. Espelha removerGrupoTotTribIbsCbsNfseNacional da lib.
+          p.indicador_total_tributacao = 0
           return presentes
         }
   // GUARDA 7220 INCONDICIONAL (v0.0.567): assert final — se alguma chave proibida do
