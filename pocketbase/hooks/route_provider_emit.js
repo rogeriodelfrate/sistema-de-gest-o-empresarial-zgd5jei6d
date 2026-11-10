@@ -2231,6 +2231,120 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
     }
 
+    // FONTE CANÔNICA FISCAL: verificar autorização no banco de dados
+    // (status_produto = 'Autorizada' ou numero_nfe_oficial preenchido)
+    // na própria fatura, na fatura mãe (se for filha) ou nas filhas (se for mãe)
+    const isCanonicalStatusAutorizada = (st) => {
+      const s = String(st || '').toLowerCase()
+      return s === 'autorizada' || s === 'autorizado'
+    }
+
+    function checkDatabaseNfeAutorizada(invRec) {
+      if (!invRec) return null
+      const stProd = invRec.getString('status_produto')
+      const numOficial = invRec.getString('numero_nfe_oficial')
+      const numNfe = invRec.getString('numero_nfe')
+      if (
+        isCanonicalStatusAutorizada(stProd) ||
+        (numOficial && numOficial.trim()) ||
+        (numNfe && numNfe.trim())
+      ) {
+        return {
+          status: 'autorizado',
+          numero: (numOficial || numNfe || '').trim(),
+          source: 'database_record',
+        }
+      }
+      return null
+    }
+
+    if (!autorizadaNfeInfo) {
+      autorizadaNfeInfo = checkDatabaseNfeAutorizada(invoice)
+    }
+
+    // Se ainda não achou e a fatura tem fatura_pai, checar a fatura mãe
+    const fatPaiId = invoice.getString('fatura_pai')
+    if (!autorizadaNfeInfo && fatPaiId) {
+      try {
+        const maeRec = $app.findFirstRecordByData('invoices', 'id', fatPaiId)
+        if (maeRec) {
+          autorizadaNfeInfo = checkDatabaseNfeAutorizada(maeRec)
+        }
+      } catch (_) {}
+    }
+
+    // Se ainda não achou, buscar nas filhas desdobradas vinculadas à mãe ou a esta fatura
+    if (!autorizadaNfeInfo) {
+      const maeTargetId = fatPaiId || invoice.id
+      try {
+        const filhasProd = $app.findRecordsByFilter(
+          'invoices',
+          `fatura_pai = "${maeTargetId}" && (nota_divisao = "desdobrada_produto" || tipo = "produto")`,
+          '-created',
+          10,
+          0,
+        )
+        for (let fp = 0; fp < filhasProd.length; fp++) {
+          const chNfe = checkDatabaseNfeAutorizada(filhasProd[fp])
+          if (chNfe) {
+            autorizadaNfeInfo = chNfe
+            break
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Da mesma forma para NFS-e autorizada via banco (status_servico = 'Autorizada' ou numero_nfse/numero_rps)
+    function checkDatabaseNfseAutorizada(invRec) {
+      if (!invRec) return null
+      const stServ = invRec.getString('status_servico')
+      const numNfse = invRec.getString('numero_nfse')
+      const numRps = invRec.getString('numero_rps')
+      if (
+        isCanonicalStatusAutorizada(stServ) ||
+        (numNfse && numNfse.trim()) ||
+        (numRps && numRps.trim())
+      ) {
+        return {
+          status: 'autorizado',
+          numero: (numNfse || numRps || '').trim(),
+          source: 'database_record',
+        }
+      }
+      return null
+    }
+
+    if (!autorizadaNfseInfo) {
+      autorizadaNfseInfo = checkDatabaseNfseAutorizada(invoice)
+    }
+    if (!autorizadaNfseInfo && fatPaiId) {
+      try {
+        const maeRec = $app.findFirstRecordByData('invoices', 'id', fatPaiId)
+        if (maeRec) {
+          autorizadaNfseInfo = checkDatabaseNfseAutorizada(maeRec)
+        }
+      } catch (_) {}
+    }
+    if (!autorizadaNfseInfo) {
+      const maeTargetId = fatPaiId || invoice.id
+      try {
+        const filhasServ = $app.findRecordsByFilter(
+          'invoices',
+          `fatura_pai = "${maeTargetId}" && (nota_divisao = "desdobrada_servico" || tipo = "servico")`,
+          '-created',
+          10,
+          0,
+        )
+        for (let fs = 0; fs < filhasServ.length; fs++) {
+          const chNfse = checkDatabaseNfseAutorizada(filhasServ[fs])
+          if (chNfse) {
+            autorizadaNfseInfo = chNfse
+            break
+          }
+        }
+      } catch (_) {}
+    }
+
     // =========================================================================
     // ITEM 3: E-MAIL ÚNICO
     // Se já existiu QUALQUER tentativa anterior para aquele tipo, trata-se de reemissão.

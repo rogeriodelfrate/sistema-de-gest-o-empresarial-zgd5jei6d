@@ -892,7 +892,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
               (a) => a.tipo === 'servico' && a.isAutorizada,
             )
             const isProdStatusAutorizada = (st?: string) =>
-              st === 'Autorizada' || st === 'autorizada' || st === 'Emitida'
+              st === 'Autorizada' || st === 'autorizada'
 
             const hasAutPrdFromRecord =
               isProdStatusAutorizada(invoice.status_produto) ||
@@ -904,9 +904,8 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                 (ch) =>
                   (ch.nota_divisao === 'desdobrada_produto' || ch.tipo === 'produto') &&
                   (isProdStatusAutorizada(ch.status_produto) ||
-                    Boolean(ch.numero_nfe_oficial) ||
-                    Boolean(ch.numero_nfe) ||
-                    ch.status === 'Emitida'),
+                    Boolean(ch.numero_nfe_oficial && String(ch.numero_nfe_oficial).trim() !== '') ||
+                    Boolean(ch.numero_nfe && String(ch.numero_nfe).trim() !== '')),
               )
             const hasAutPrd = hasAutPrdFromAttempts || hasAutPrdFromRecord
 
