@@ -54,6 +54,7 @@ import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
 import { ServiceOrderModel, CompanySettingsModel, CustomerModel } from '@/types/erp'
 import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
 import { BotaoAcao } from '@/components/common/BotaoAcao'
+import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -412,6 +413,36 @@ export default function InvoicesList() {
         toast({
           title: 'Reemissão Bloqueada',
           description: `Já existe NFS-e autorizada (${autSrvRef}) para esta fatura — cancele a nota antes de reemitir.`,
+          variant: 'destructive',
+        })
+        return
+      }
+    }
+
+    // GUARDA FISCAL PRÉ-TRANSMISSÃO: Se envolver NF-e (produto/ambos/auto), validar IE x Contribuinte ICMS
+    const vaiEmitirProduto =
+      finalTargetTipo === 'produto' ||
+      finalTargetTipo === 'ambos' ||
+      (finalTargetTipo === 'auto' && ((inv.valor_produtos || 0) > 0 || inv.tipo === 'produto'))
+
+    if (vaiEmitirProduto) {
+      let clienteObj = inv.expand?.cliente
+      if (!clienteObj && inv.cliente) {
+        try {
+          clienteObj = await pb.collection('customers').getOne(inv.cliente, { $autoCancel: false })
+        } catch {
+          /* intentionally ignored */
+        }
+      }
+
+      const checkGuardaIe = validarCoerenciaIeContribuinteDestinatario(clienteObj)
+      if (!checkGuardaIe.valido && checkGuardaIe.erro) {
+        setInconsistenciasList(checkGuardaIe.inconsistencias)
+        setInconsistenciasInvoiceNum(inv.numero || inv.id)
+        setInconsistenciasModalOpen(true)
+        toast({
+          title: 'Emissão Fiscal Bloqueada (Guarda Fiscal)',
+          description: checkGuardaIe.erro,
           variant: 'destructive',
         })
         return

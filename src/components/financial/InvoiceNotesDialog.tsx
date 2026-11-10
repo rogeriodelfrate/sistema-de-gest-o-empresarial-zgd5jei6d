@@ -15,6 +15,7 @@ import pb from '@/lib/pocketbase/client'
 import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
 import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
+import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import {
   FileText,
   RefreshCw,
@@ -400,6 +401,30 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   // Ação de Emissão da Metade Pendente do Par Bipartido
   const handleEmitPendingHalf = async (tipo: 'produto' | 'servico') => {
     if (!invoice) return
+
+    // GUARDA FISCAL PRÉ-TRANSMISSÃO: Se for emissão de produto (NF-e), validar IE x Contribuinte ICMS
+    if (tipo === 'produto') {
+      let clienteObj = invoice.expand?.cliente
+      if (!clienteObj && invoice.cliente) {
+        try {
+          clienteObj = await pb
+            .collection('customers')
+            .getOne(invoice.cliente, { $autoCancel: false })
+        } catch {
+          /* intentionally ignored */
+        }
+      }
+
+      const checkGuardaIe = validarCoerenciaIeContribuinteDestinatario(clienteObj)
+      if (!checkGuardaIe.valido && checkGuardaIe.erro) {
+        toast({
+          title: 'Emissão Fiscal Bloqueada (Guarda Fiscal)',
+          description: checkGuardaIe.erro,
+          variant: 'destructive',
+        })
+        return
+      }
+    }
 
     // Bloqueio se a fatura não possuir itens vinculados
     try {

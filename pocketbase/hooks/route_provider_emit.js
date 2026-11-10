@@ -1002,11 +1002,47 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         inconsistenciasPreEmissao.push('Valor total dos produtos está zerado (R$ 0,00).')
       }
 
-      // Inscrição Estadual quando o cliente é contribuinte
-      if (tipoContribuinteIcmsPre === 'contribuinte' && !ieClienteCleanPre) {
-        inconsistenciasPreEmissao.push(
-          'Destinatário classificado como Contribuinte de ICMS, mas a Inscrição Estadual (IE) não está preenchida no cadastro.',
-        )
+      // GUARDA FISCAL PRÉ-TRANSMISSÃO: Coerência Inscrição Estadual x Contribuinte ICMS
+      // Utiliza helper canônico __libFiscalGuards com fallback local resiliente
+      const libFiscalGuards =
+        (typeof globalThis !== 'undefined' && globalThis.__libFiscalGuards) || null
+      const checkGuardaIe =
+        libFiscalGuards &&
+        typeof libFiscalGuards.validarCoerenciaIeContribuinteDestinatario === 'function'
+          ? libFiscalGuards.validarCoerenciaIeContribuinteDestinatario(cliente)
+          : (function (cl) {
+              if (!cl) return { valido: true, inconsistencias: [] }
+              const tipoCl = (cl.getString('tipo') || '').trim()
+              const docCl = cleanDigits(cl.getString('documento'))
+              const isPF = tipoCl === 'PF' || (docCl.length > 0 && docCl.length <= 11)
+              if (isPF) return { valido: true, inconsistencias: [] }
+
+              const nomeCl = (
+                cl.getString('nome_razao') ||
+                cl.getString('nome_fantasia') ||
+                'Destinatário'
+              ).trim()
+              const tipoContrib = (cl.getString('tipo_contribuinte_icms') || '')
+                .trim()
+                .toLowerCase()
+              const rawIe = (cl.getString('inscricao_estadual') || '').trim()
+              const cleanIe = cleanDigits(rawIe)
+              const semIe = cl.getBool('sem_ie')
+
+              if (tipoContrib === 'contribuinte' && !cleanIe) {
+                const msg = `Guarda fiscal: cliente ${nomeCl} marcado como CONTRIBUINTE de ICMS sem Inscrição Estadual no cadastro. Corrija o cadastro em Clientes antes de emitir.`
+                return { valido: false, erro: msg, inconsistencias: [msg] }
+              }
+              if (cleanIe && (tipoContrib === 'nao_contribuinte' || semIe)) {
+                const ieFormatada = rawIe || cleanIe
+                const msg = `Guarda fiscal: cliente ${nomeCl} possui IE ${ieFormatada} no cadastro mas está classificado como NÃO CONTRIBUINTE. A nota sairia sem a IE e seria recusada. Corrija o tipo de contribuinte em Clientes (campo Contribuinte ICMS) ou remova a IE se realmente for não contribuinte.`
+                return { valido: false, erro: msg, inconsistencias: [msg] }
+              }
+              return { valido: true, inconsistencias: [] }
+            })(cliente)
+
+      if (!checkGuardaIe.valido && Array.isArray(checkGuardaIe.inconsistencias)) {
+        checkGuardaIe.inconsistencias.forEach((inc) => inconsistenciasPreEmissao.push(inc))
       }
 
       // Validação item a item de produtos: NCM, valor, e atribuição automática do CFOP correto pela operação

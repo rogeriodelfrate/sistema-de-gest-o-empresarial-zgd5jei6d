@@ -19,6 +19,7 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
+import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import {
   Receipt,
   CheckCircle2,
@@ -242,6 +243,36 @@ export default function FiscalModule() {
 
     setEmittingId(invId)
     try {
+      // GUARDA FISCAL PRÉ-TRANSMISSÃO: se a fatura envolver materiais (NF-e), validar IE x Contribuinte ICMS
+      try {
+        const invRecord = await pb.collection('invoices').getOne(invId, {
+          expand: 'cliente',
+          $autoCancel: false,
+        })
+        const isProduto = invRecord.tipo === 'produto' || (invRecord.valor_produtos || 0) > 0
+        if (isProduto) {
+          let clienteObj = invRecord.expand?.cliente
+          if (!clienteObj && invRecord.cliente) {
+            clienteObj = await pb
+              .collection('customers')
+              .getOne(invRecord.cliente, { $autoCancel: false })
+              .catch(() => null)
+          }
+          const checkGuardaIe = validarCoerenciaIeContribuinteDestinatario(clienteObj)
+          if (!checkGuardaIe.valido && checkGuardaIe.erro) {
+            toast({
+              title: 'Emissão Fiscal Bloqueada (Guarda Fiscal)',
+              description: checkGuardaIe.erro,
+              variant: 'destructive',
+            })
+            setEmittingId(null)
+            return
+          }
+        }
+      } catch (valErr) {
+        console.warn('[FiscalModule] Aviso na validação pré-emissão:', valErr)
+      }
+
       const res = await pb.send('/backend/v1/fiscal/emit', {
         method: 'POST',
         body: { invoice_id: invId },
