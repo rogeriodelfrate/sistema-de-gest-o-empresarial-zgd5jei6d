@@ -76,6 +76,7 @@ export default function FiscalModule() {
     serie_nfse: '1',
     proximo_numero_nfse: 1,
     ultimo_numero_nfse_autorizado: 0,
+    ultimo_numero_nfse_oficial: 0,
     serie_nfe: '1',
     proximo_numero_nfe: 1,
     ultimo_numero_nfe_autorizado: 0,
@@ -145,6 +146,7 @@ export default function FiscalModule() {
           serie_nfse: s.serie_nfse || '1',
           proximo_numero_nfse: s.proximo_numero_nfse ?? 1,
           ultimo_numero_nfse_autorizado: s.ultimo_numero_nfse_autorizado ?? 0,
+          ultimo_numero_nfse_oficial: s.ultimo_numero_nfse_oficial ?? 0,
           serie_nfe: s.serie_nfe || '1',
           proximo_numero_nfe: s.proximo_numero_nfe ?? 1,
           ultimo_numero_nfe_autorizado: s.ultimo_numero_nfe_autorizado ?? 0,
@@ -720,7 +722,7 @@ export default function FiscalModule() {
                   </div>
                   <div className="space-y-1">
                     <Label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between">
-                      <span>Próxima NFS-e (serviço)</span>
+                      <span>Próximo DPS (serviço)</span>
                       {!canEditFiscal && (
                         <span className="text-[9px] text-slate-400 font-normal">Apenas Admin</span>
                       )}
@@ -738,22 +740,62 @@ export default function FiscalModule() {
                       }
                       title={
                         canEditFiscal
-                          ? 'Defina a numeração da próxima NFS-e (fonte da verdade para continuidade de sistema anterior)'
+                          ? 'Defina o número do próximo DPS/RPS que será enviado ao Ambiente Nacional da NFS-e'
                           : 'Apenas administradores e gestores podem editar'
                       }
                       className="h-8 text-xs font-mono font-bold text-blue-900 disabled:opacity-60 disabled:bg-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-500">
-                      Último Autorizado
+                    <Label
+                      className="text-[11px] font-semibold text-slate-500"
+                      title="Último RPS/DPS interno autorizado no emissor local"
+                    >
+                      Último DPS Autorizado
                     </Label>
-                    <div className="h-8 px-2.5 flex items-center rounded border border-slate-200 bg-white/80 font-mono text-xs font-semibold text-slate-700">
+                    <div
+                      className="h-8 px-2.5 flex items-center rounded border border-slate-200 bg-white/80 font-mono text-xs font-semibold text-slate-700"
+                      title={`DPS/RPS interno: ${formData.ultimo_numero_nfse_autorizado > 0 ? formData.ultimo_numero_nfse_autorizado : 'Nenhum'}`}
+                    >
                       {formData.ultimo_numero_nfse_autorizado > 0
                         ? formData.ultimo_numero_nfse_autorizado
                         : '—'}
                     </div>
                   </div>
+                  <div className="space-y-1">
+                    <Label
+                      className="text-[11px] font-semibold text-blue-800"
+                      title="Número oficial da última NFS-e chancelado pela Prefeitura / Ambiente Nacional NFS-e"
+                    >
+                      Última Nota Oficial
+                    </Label>
+                    <div
+                      className="h-8 px-2.5 flex items-center rounded border border-blue-200 bg-blue-50/70 font-mono text-xs font-bold text-blue-900"
+                      title={`Número oficial da NFS-e chancelada pela Prefeitura/Receita Federal: ${formData.ultimo_numero_nfse_oficial > 0 ? formData.ultimo_numero_nfse_oficial : 'Nenhum'}`}
+                    >
+                      {formData.ultimo_numero_nfse_oficial > 0
+                        ? formData.ultimo_numero_nfse_oficial
+                        : '—'}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-2 pt-2 border-t border-blue-100/60 flex items-center justify-between text-[11px] text-blue-900/80">
+                  <span>
+                    Identificação NFS-e:{' '}
+                    <strong>
+                      {formData.ultimo_numero_nfse_autorizado > 0
+                        ? `Último DPS autorizado: ${formData.ultimo_numero_nfse_autorizado} · Próximo DPS: ${formData.proximo_numero_nfse}`
+                        : `Próximo DPS: ${formData.proximo_numero_nfse}`}
+                    </strong>
+                  </span>
+                  <span>
+                    Nota Oficial:{' '}
+                    <strong>
+                      {formData.ultimo_numero_nfse_oficial > 0
+                        ? `NFS-e Nº ${formData.ultimo_numero_nfse_oficial}`
+                        : 'Ainda não chancelada'}
+                    </strong>
+                  </span>
                 </div>
               </div>
 

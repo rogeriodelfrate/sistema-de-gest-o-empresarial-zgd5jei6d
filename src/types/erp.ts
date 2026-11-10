@@ -2249,6 +2249,7 @@ export interface FiscalSettingsModel extends RecordModel {
   serie_nfse?: string
   proximo_numero_nfse?: number
   ultimo_numero_nfse_autorizado?: number
+  ultimo_numero_nfse_oficial?: number
   serie_nfe?: string
   proximo_numero_nfe?: number
   ultimo_numero_nfe_autorizado?: number
