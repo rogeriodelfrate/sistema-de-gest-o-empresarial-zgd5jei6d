@@ -1060,6 +1060,83 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       : function () {
           return '100301'
         }
+  const ordenarPayloadNfseNacional =
+    libNfseRoutine && typeof libNfseRoutine.ordenarPayloadNfseNacional === 'function'
+      ? libNfseRoutine.ordenarPayloadNfseNacional
+      : function (p) {
+          if (!p || typeof p !== 'object') return p
+          var ordem = [
+            'data_emissao',
+            'data_competencia',
+            'numero_rps',
+            'serie_rps',
+            'numero_dps',
+            'serie_dps',
+            'natureza_operacao',
+            'optante_simples_nacional',
+            'codigo_opcao_simples_nacional',
+            'regime_especial_tributacao',
+            'regime_tributario_simples_nacional',
+            'reg_ap_trib_sn',
+            'incentivador_cultural',
+            'codigo_municipio_emissora',
+            'cnpj_prestador',
+            'inscricao_municipal_prestador',
+            'prestador',
+            'cnpj_tomador',
+            'cpf_tomador',
+            'razao_social_tomador',
+            'codigo_municipio_tomador',
+            'cep_tomador',
+            'logradouro_tomador',
+            'numero_tomador',
+            'complemento_tomador',
+            'bairro_tomador',
+            'telefone_tomador',
+            'email_tomador',
+            'tomador',
+            'codigo_municipio_prestacao',
+            'codigo_tributacao_nacional_iss',
+            'item_lista_servico',
+            'codigo_tributacao_municipal_iss',
+            'descricao_servico',
+            'finalidade_emissao',
+            'consumidor_final',
+            'codigo_indicador_operacao',
+            'tipo_operacao',
+            'chaves_nfse_referenciadas',
+            'tipo_ente_governamental',
+            'indicador_destinatario',
+            'valor_servicos',
+            'aliquota_iss',
+            'valor_iss',
+            'aliquota_simples',
+            'tributacao_iss',
+            'tipo_retencao_iss',
+            'iss_retido',
+            'ibs_cbs_classificacao_tributaria',
+            'ibs_cbs_situacao_tributaria',
+            'situacao_tributaria_pis_cofins',
+            'valor_total_tributos_federais',
+            'valor_total_tributos_estaduais',
+            'valor_total_tributos_municipais',
+            'percentual_total_tributos_federais',
+            'percentual_total_tributos_simples_nacional',
+          ]
+          var ord = {}
+          for (var i = 0; i < ordem.length; i++) {
+            if (Object.prototype.hasOwnProperty.call(p, ordem[i])) ord[ordem[i]] = p[ordem[i]]
+          }
+          var rest = Object.keys(p)
+          for (var j = 0; j < rest.length; j++) {
+            if (!Object.prototype.hasOwnProperty.call(ord, rest[j])) ord[rest[j]] = p[rest[j]]
+          }
+          var orig = Object.keys(p)
+          for (var c = 0; c < orig.length; c++) delete p[orig[c]]
+          var ordK = Object.keys(ord)
+          for (var d = 0; d < ordK.length; d++) p[ordK[d]] = ord[ordK[d]]
+          return p
+        }
   try {
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
@@ -3405,6 +3482,83 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       ? libNfseSim.validarOrdemElementosNfseNacional
       : function (p) {
           return { valido: true, erros: [] }
+        }
+  const ordenarPayloadNfseNacional =
+    libNfseSim && typeof libNfseSim.ordenarPayloadNfseNacional === 'function'
+      ? libNfseSim.ordenarPayloadNfseNacional
+      : function (p) {
+          if (!p || typeof p !== 'object') return p
+          var ordem = [
+            'data_emissao',
+            'data_competencia',
+            'numero_rps',
+            'serie_rps',
+            'numero_dps',
+            'serie_dps',
+            'natureza_operacao',
+            'optante_simples_nacional',
+            'codigo_opcao_simples_nacional',
+            'regime_especial_tributacao',
+            'regime_tributario_simples_nacional',
+            'reg_ap_trib_sn',
+            'incentivador_cultural',
+            'codigo_municipio_emissora',
+            'cnpj_prestador',
+            'inscricao_municipal_prestador',
+            'prestador',
+            'cnpj_tomador',
+            'cpf_tomador',
+            'razao_social_tomador',
+            'codigo_municipio_tomador',
+            'cep_tomador',
+            'logradouro_tomador',
+            'numero_tomador',
+            'complemento_tomador',
+            'bairro_tomador',
+            'telefone_tomador',
+            'email_tomador',
+            'tomador',
+            'codigo_municipio_prestacao',
+            'codigo_tributacao_nacional_iss',
+            'item_lista_servico',
+            'codigo_tributacao_municipal_iss',
+            'descricao_servico',
+            'finalidade_emissao',
+            'consumidor_final',
+            'codigo_indicador_operacao',
+            'tipo_operacao',
+            'chaves_nfse_referenciadas',
+            'tipo_ente_governamental',
+            'indicador_destinatario',
+            'valor_servicos',
+            'aliquota_iss',
+            'valor_iss',
+            'aliquota_simples',
+            'tributacao_iss',
+            'tipo_retencao_iss',
+            'iss_retido',
+            'ibs_cbs_classificacao_tributaria',
+            'ibs_cbs_situacao_tributaria',
+            'situacao_tributaria_pis_cofins',
+            'valor_total_tributos_federais',
+            'valor_total_tributos_estaduais',
+            'valor_total_tributos_municipais',
+            'percentual_total_tributos_federais',
+            'percentual_total_tributos_simples_nacional',
+          ]
+          var ord = {}
+          for (var i = 0; i < ordem.length; i++) {
+            if (Object.prototype.hasOwnProperty.call(p, ordem[i])) ord[ordem[i]] = p[ordem[i]]
+          }
+          var rest = Object.keys(p)
+          for (var j = 0; j < rest.length; j++) {
+            if (!Object.prototype.hasOwnProperty.call(ord, rest[j])) ord[rest[j]] = p[rest[j]]
+          }
+          var orig = Object.keys(p)
+          for (var c = 0; c < orig.length; c++) delete p[orig[c]]
+          var ordK = Object.keys(ord)
+          for (var d = 0; d < ordK.length; d++) p[ordK[d]] = ord[ordK[d]]
+          return p
         }
   try {
     const invIdParam = e.requestInfo().query.invoice_id
