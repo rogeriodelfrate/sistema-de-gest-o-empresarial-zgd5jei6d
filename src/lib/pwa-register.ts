@@ -1,11 +1,17 @@
-/**
- * Registro seguro e simplificado do Service Worker no navegador com detecção
- * e recarregamento automático de nova versão de build
- */
-export const APP_VERSION = '0.0.588'
+import { APP_VERSION as _APP_VERSION } from './appVersion'
 
 /**
- * Metadados do build para exibição técnica, auditoria e conferência de versão
+ * Registro seguro e simplificado do Service Worker no navegador com detecção
+ * e recarregamento automático de nova versão de build.
+ *
+ * VERSÃO CENTRALIZADA: APP_VERSION vem de src/lib/appVersion.ts (gerado no prebuild,
+ * lido de package.json). NENHUMA versão hardcoded aqui.
+ */
+export const APP_VERSION: string = _APP_VERSION
+
+/**
+ * Metadados do build para exibição técnica, auditoria e conferência de versão.
+ * backendUrl reflete a URL RESOLVIDA EM RUNTIME (backendUrlRuntime.ts) quando disponível.
  */
 export const BUILD_INFO = {
   version: APP_VERSION,
@@ -14,6 +20,14 @@ export const BUILD_INFO = {
   shortName: 'RD Gestão',
   buildDate: new Date().toISOString(),
   get backendUrl() {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = window.localStorage.getItem('rd_backend_base_url')
+        if (saved) return saved
+      } catch {
+        // ignore
+      }
+    }
     return (
       (import.meta.env.VITE_POCKETBASE_URL as string | undefined) ||
       (typeof window !== 'undefined' ? window.location.origin : '')
@@ -609,106 +623,6 @@ export async function checkAndApplyUpdateAutomatically(): Promise<boolean> {
     return true
   } catch (err) {
     console.warn('[PWA VersionCheck] Erro não bloqueante na verificação automática:', err)
-    return false
-  }
-}
-
-export async function checkAndHealFromRemoteVersion(): Promise<boolean> {
-  if (typeof window === 'undefined') return false
-
-  try {
-    const remote = await fetchRemoteVersion()
-    if (!remote || !remote.version) {
-      return false
-    }
-
-    const serverVersion = remote.version.trim()
-    const clientVersion = APP_VERSION.trim()
-
-    // Verifica se a versão remota é de fato mais recente que a local usando compareSemver
-    const comp = compareSemver(serverVersion, clientVersion)
-    if (comp <= 0) {
-      // Versão remota é igual ou menor que a versão atual — nada a curar
-      return false
-    }
-
-    console.warn(
-      `[PWA VersionCheck] Nova versão detectada no servidor: v${serverVersion} (em execução: v${clientVersion}, fonte: ${remote.source || 'remota'}). Disparando auto-cura...`,
-    )
-
-    // Proteção estrita contra loop: máximo de uma vez por versão e por sessão
-    const sessionKey = `rd_pwa_version_healed_to_${serverVersion}`
-    if (window.sessionStorage && window.sessionStorage.getItem(sessionKey)) {
-      console.warn(
-        `[PWA VersionCheck] Auto-cura para v${serverVersion} já executada nesta sessão. Ignorando para prevenir loop de reload.`,
-      )
-      return false
-    }
-
-    if (window.sessionStorage) {
-      window.sessionStorage.setItem(sessionKey, '1')
-    }
-
-    // Executa rotina completa de cura
-    // 1. Desregistrar todos os Service Workers
-    if ('serviceWorker' in navigator) {
-      try {
-        const registrations = await Promise.race([
-          navigator.serviceWorker.getRegistrations(),
-          new Promise<readonly ServiceWorkerRegistration[]>((resolve) =>
-            setTimeout(() => resolve([]), 1500),
-          ),
-        ])
-        for (const reg of registrations) {
-          try {
-            if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' })
-            if (reg.active) reg.active.postMessage({ type: 'SKIP_WAITING' })
-            await reg.unregister().catch(() => false)
-          } catch {
-            // ignora erros pontuais
-          }
-        }
-        console.log('[PWA VersionCheck] Todos os service workers foram desregistrados.')
-      } catch (swErr) {
-        console.warn('[PWA VersionCheck] Erro ao desregistrar SWs na cura remota:', swErr)
-      }
-    }
-
-    // 2. Deletar todos os caches do CacheStorage
-    if ('caches' in window) {
-      try {
-        const keys = await Promise.race([
-          window.caches.keys(),
-          new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 1500)),
-        ])
-        await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => false)))
-        console.log('[PWA VersionCheck] Todos os caches foram limpos com sucesso.')
-      } catch (cacheErr) {
-        console.warn('[PWA VersionCheck] Erro ao limpar caches na cura remota:', cacheErr)
-      }
-    }
-
-    // 3. Recarregar via replace com query de timestamp de forma segura
-    const sep = window.location.search ? '&' : '?'
-    const reloadUrl =
-      window.location.pathname +
-      window.location.search +
-      sep +
-      '_v=' +
-      Date.now() +
-      window.location.hash
-
-    console.warn('[PWA VersionCheck] Recarregando para:', reloadUrl)
-    setTimeout(() => {
-      try {
-        window.location.replace(reloadUrl)
-      } catch {
-        window.location.href = reloadUrl
-      }
-    }, 120)
-    return true
-  } catch (err) {
-    console.warn('[PWA VersionCheck] Erro não-bloqueante na verificação remota:', err)
     return false
   }
 }

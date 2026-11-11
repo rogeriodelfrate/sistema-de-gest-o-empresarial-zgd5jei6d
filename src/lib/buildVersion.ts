@@ -1,18 +1,15 @@
 /**
- * FONTE ÚNICA DE VERSÃO DO BUILD (correção estrutural v0.0.589).
- * __BUILD_VERSION__ é definido pelo vite.config.ts a partir de package.json
- * (que por sua vez alimenta public/version.json via scripts/prebuild-sync.mjs).
+ * FONTE ÚNICA DE VERSÃO DO BUILD.
+ * A versão vem de src/lib/appVersion.ts — módulo GERADO no pré-build
+ * (scripts/prebuild-sync.mjs lê package.json e atualiza appVersion.ts,
+ * public/version.json e public/sw.js).
  * NENHUM arquivo (index.html, sw.js, rodapé, banner) deve conter versão hardcoded:
- * todos leem daqui ou de /version.json.
+ * todos consomem APP_VERSION daqui (que repassa appVersion.ts) ou /version.json.
  */
-declare const __BUILD_VERSION__: string
+import { APP_VERSION as _APP_VERSION } from './appVersion'
 
-export const APP_VERSION: string =
-  typeof __BUILD_VERSION__ !== 'undefined' &&
-  __BUILD_VERSION__ &&
-  !__BUILD_VERSION__.startsWith('__')
-    ? __BUILD_VERSION__
-    : '0.0.0-dev'
+export const APP_VERSION: string = _APP_VERSION
+export const BUILD_APP_VERSION: string = _APP_VERSION
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão.
