@@ -4393,17 +4393,53 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       }
     }
 
+    // RESOLUÇÃO CANÔNICA (v0.0.580): a simulação usa a MESMA função de retenção
+    // automática de ISS que a emissão real — determinarRetencaoIssAutomatica da
+    // lib canônica (lib_fiscal_iss_retencao.js, LC 116 art. 6º §2º II c/c LC 123
+    // art. 21 §4º). Resolve por TODOS os caminhos de exposição global da lib,
+    // pois a ordem de carga dos pb_hooks pode variar entre deploys.
     let simRetencaoAuto = null
     let fnRetencao = null
-    if (typeof determinarRetencaoIssAutomatica === 'function') {
-      fnRetencao = determinarRetencaoIssAutomatica
-    } else if (
-      typeof globalThis !== 'undefined' &&
-      globalThis.__libFiscalIssRetencao &&
-      typeof globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica === 'function'
-    ) {
-      fnRetencao = globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica
+    let viaRetencao = 'nenhum'
+    try {
+      if (typeof determinarRetencaoIssAutomatica === 'function') {
+        fnRetencao = determinarRetencaoIssAutomatica
+        viaRetencao = 'identificador-global'
+      } else if (typeof globalThis !== 'undefined' && globalThis.determinarRetencaoIssAutomatica) {
+        fnRetencao = globalThis.determinarRetencaoIssAutomatica
+        viaRetencao = 'globalThis.determinarRetencaoIssAutomatica'
+      } else if (typeof globalThis !== 'undefined' && globalThis.analisarRetencaoIss) {
+        fnRetencao = globalThis.analisarRetencaoIss
+        viaRetencao = 'globalThis.analisarRetencaoIss (alias canônico)'
+      } else if (
+        typeof globalThis !== 'undefined' &&
+        globalThis.__libFiscalIssRetencao &&
+        typeof globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica === 'function'
+      ) {
+        fnRetencao = globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica
+        viaRetencao = 'globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica'
+      } else if (
+        typeof globalThis !== 'undefined' &&
+        globalThis.__libFiscalIssRetencao &&
+        typeof globalThis.__libFiscalIssRetencao.analisarRetencaoIss === 'function'
+      ) {
+        fnRetencao = globalThis.__libFiscalIssRetencao.analisarRetencaoIss
+        viaRetencao = 'globalThis.__libFiscalIssRetencao.analisarRetencaoIss (alias canônico)'
+      }
+    } catch (errResSim) {
+      console.warn(
+        '[simulate-nfsen-payload] Erro ao resolver função canônica de retenção:',
+        errResSim,
+      )
     }
+    console.log(
+      '[DEBUG_SIM] resolucao retencao: libFiscalIssRetencao=' +
+        (typeof globalThis !== 'undefined' && globalThis.__libFiscalIssRetencao
+          ? 'presente'
+          : 'AUSENTE') +
+        ', fnRetencao=' +
+        (fnRetencao ? 'resolvida via ' + viaRetencao : 'NULL'),
+    )
 
     if (fnRetencao) {
       try {
