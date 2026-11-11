@@ -2310,7 +2310,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // se a regra não avaliar (dados inválidos), a emissão automática é abortada.
         let analiseRetencaoCron = null
         try {
-          analiseRetencaoCron = __inlineDeterminarRetencaoIss(itensComposicao, customer)
+          // v0.0.589 — FIX ESCOPO: a variável 'itensComposicao' NÃO existe neste escopo
+          // (ReferenceError provado em produção 20:50, fatura REC-0039 do CON-011).
+          // A regra canônica recebe os itens da PRÓPRIA FATURA (invoice_items), já carregados
+          // acima, mapeados para o formato canônico { nome, lc116, tipo } consumido pela regra.
+          const itensParaAnaliseCron = items.map((it) => ({
+            nome: it.getString('nome_item'),
+            lc116: it.getString('lc116'),
+            tipo: invoice.getString('tipo') === 'servico' ? 'servico' : 'produto',
+          }))
+          analiseRetencaoCron = __inlineDeterminarRetencaoIss(itensParaAnaliseCron, cliente)
           console.log(
             '[LIB_RESS] (rotina de contratos) retenção inlined aplicada: deveReterIss=' +
               analiseRetencaoCron.deveReterIss +
