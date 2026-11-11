@@ -10,25 +10,246 @@
 // Simulação de Retenção de ISS executada no bootstrap/cron para prova [PROVA_RESS]
 cronAdd('iss_retencao_simulacao_proof', '@daily', () => {
   try {
-    const fnRet =
-      (typeof determinarRetencaoIssAutomatica === 'function' && determinarRetencaoIssAutomatica) ||
-      (typeof globalThis !== 'undefined' &&
-        globalThis.__libFiscalIssRetencao &&
-        globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica) ||
-      null
-    const fnAliq =
-      (typeof calcularAliquotaSimplesAnexoIII === 'function' && calcularAliquotaSimplesAnexoIII) ||
-      (typeof globalThis !== 'undefined' &&
-        globalThis.__libFiscalIssRetencao &&
-        globalThis.__libFiscalIssRetencao.calcularAliquotaSimplesAnexoIII) ||
-      null
-
-    if (!fnRet) {
-      console.warn('[PROVA_RESS] fnRet não encontrada')
-      return
+    // REGRA CANÔNICA DE RETENÇÃO DE ISS INLINE (v0.0.587):
+    // Inlining da regra canônica para garantir execução no ambiente Goja sem depender de módulos
+    function __inlineDeterminarRetencaoIss(itens, cliente) {
+      var SUBITENS_RETEM = [
+        '3.05',
+        '7.02',
+        '7.04',
+        '7.05',
+        '7.09',
+        '7.10',
+        '7.12',
+        '7.16',
+        '7.17',
+        '7.19',
+        '11.02',
+        '17.05',
+        '17.10',
+      ]
+      function normLc(c) {
+        if (!c) return ''
+        var limpo = String(c).trim()
+        if (limpo.indexOf('.') !== -1) {
+          var p = limpo.split('.')
+          return (parseInt(p[0], 10) || 0) + '.' + ((p[1] || '') + '00').slice(0, 2)
+        }
+        var d = limpo.replace(/\D/g, '')
+        if (d.length >= 3) return (parseInt(d.slice(0, -2), 10) || 0) + '.' + d.slice(-2)
+        return limpo
+      }
+      function retem(c) {
+        if (!c) return false
+        var n = normLc(c)
+        var d = String(c).replace(/\D/g, '')
+        for (var i = 0; i < SUBITENS_RETEM.length; i++) {
+          var s = SUBITENS_RETEM[i]
+          if (s === n) return true
+          var sd = s.replace(/\D/g, '')
+          if (d.length >= 3 && (d === sd || d.indexOf(sd) === 0)) return true
+        }
+        return false
+      }
+      var cpfCnpj = '',
+        regimeTomador = '',
+        classif = ''
+      if (cliente) {
+        cpfCnpj =
+          (typeof cliente.getString === 'function'
+            ? cliente.getString('documento') || cliente.getString('cpf_cnpj')
+            : cliente.documento || cliente.cpf_cnpj) || ''
+        regimeTomador =
+          (typeof cliente.getString === 'function'
+            ? cliente.getString('regime_tributario_tomador')
+            : cliente.regime_tributario_tomador) || ''
+        classif =
+          (typeof cliente.getString === 'function'
+            ? cliente.getString('classificacao')
+            : cliente.classificacao) || ''
+      }
+      var isPj = String(cpfCnpj).replace(/\D/g, '').length === 14
+      var regL = String(regimeTomador).toLowerCase()
+      var clsL = String(classif).toLowerCase()
+      var isOrgaoSem =
+        regL.indexOf('orgao_publico_sem_retencao') !== -1 ||
+        clsL.indexOf('órgão público sem retenção') !== -1 ||
+        clsL.indexOf('orgao publico sem retencao') !== -1
+      var isOrgaoCom =
+        !isOrgaoSem &&
+        (regL.indexOf('orgao_publico') !== -1 ||
+          clsL.indexOf('órgão público') !== -1 ||
+          clsL.indexOf('orgao publico') !== -1)
+      var comRet = [],
+        semRet = []
+      var lista = Array.isArray(itens) ? itens : []
+      for (var j = 0; j < lista.length; j++) {
+        var it = lista[j]
+        if (!it) continue
+        var nome = it.item || it.nome || it.descricao || 'Item de Serviço'
+        var lc = it.lc116 || it.codigo_lc116 || it.lc_116 || ''
+        var tipo = (it.tipo || it.tipo_item || '').toLowerCase()
+        if (tipo === 'produto' && !lc && !it.codigo_municipal) continue
+        if (retem(lc)) comRet.push(nome + ' (LC ' + (lc || '11.02') + ')')
+        else semRet.push(nome + ' (LC ' + (lc || '1.05/Geral') + ')')
+      }
+      var temRet = comRet.length > 0
+      var temSemRet = semRet.length > 0
+      var mistos = isPj && temRet && temSemRet
+      var msgMistos = ''
+      if (mistos) {
+        msgMistos =
+          'Emissão mista bloqueada: o documento contém itens com retenção obrigatória de ISS [' +
+          comRet.join(', ') +
+          '] e itens sem retenção [' +
+          semRet.join(', ') +
+          ']. Conforme a legislação fiscal, serviços sujeitos a retenção na fonte não podem ser faturados na mesma NFS-e de serviços sem retenção.'
+      }
+      var deveReter = false
+      var tipoRet = 1
+      var motivo =
+        'ISS não retido. Tributação padrão no município do prestador via Simples Nacional.'
+      if (isOrgaoCom) {
+        deveReter = true
+        tipoRet = 2
+        motivo = 'Tomador é Órgão Público: retenção obrigatória de ISS na fonte.'
+      } else if (isOrgaoSem) {
+        motivo = 'Tomador é Órgão Público sem Retenção (Simples Nacional).'
+      } else if (isPj && temRet) {
+        deveReter = true
+        tipoRet = 2
+        motivo =
+          'Serviço com retenção obrigatória (LC 116 art. 6º §2º II / monitoramento 11.02) prestado a Tomador Pessoa Jurídica. Retenção autorizada pela LC 123 art. 21 §4º à alíquota efetiva do Anexo III.'
+      } else if (!isPj && temRet) {
+        motivo =
+          'Tomador é Pessoa Física: a retenção obrigatória do art. 6º §2º II da LC 116 aplica-se exclusivamente a tomadores pessoas jurídicas.'
+      } else {
+        motivo =
+          'Serviço fora da lista de retenção obrigatória (ex.: software 1.05 / instalação 14.01). Não há retenção de ISS.'
+      }
+      return {
+        deveReterIss: deveReter,
+        tipoRetencao: tipoRet,
+        isTomadorPj: isPj,
+        isOrgaoPublicoComRetencao: isOrgaoCom,
+        isOrgaoPublicoSemRetencao: isOrgaoSem,
+        motivo: motivo,
+        temItensRetencao: temRet,
+        temItensSemRetencao: temSemRet,
+        itensMistosConflitantes: mistos,
+        mensagemConflitoMisto: msgMistos,
+        itensComRetencaoNomes: comRet,
+        itensSemRetencaoNomes: semRet,
+      }
     }
 
-    const aliqSimples = fnAliq ? fnAliq() : { aliquotaIss: 2.0, aliquotaEfetivaTotal: 6.0 }
+    // GUARDA (v0.0.588): sem a regra canônica INLINED não existe prova — falha explícita,
+    // nunca caminho próprio nem deref de globalThis.__libFiscalIssRetencao (nunca carrega na VM Goja).
+    const fnRet =
+      (typeof __inlineDeterminarRetencaoIss === 'function' && __inlineDeterminarRetencaoIss) ||
+      function () {
+        throw new Error(
+          'GUARDA PROVA_RESS: regra canônica __inlineDeterminarRetencaoIss ausente neste callback.',
+        )
+      }
+
+    // Alíquota efetiva do Anexo III via RBT12 (contabilidade) — MESMA tabela e fórmula
+    // do cálculo canônico inline de pocketbase/hooks/cron_invoices.js e route_provider_emit.js.
+    function __inlineAliquotaSimplesAnexoIII() {
+      var TABELA = [
+        {
+          faixa: 1,
+          limiteSuperior: 180000.0,
+          aliquotaNominal: 0.06,
+          deducao: 0.0,
+          percentualIss: 33.5,
+        },
+        {
+          faixa: 2,
+          limiteSuperior: 360000.0,
+          aliquotaNominal: 0.112,
+          deducao: 9360.0,
+          percentualIss: 32.0,
+        },
+        {
+          faixa: 3,
+          limiteSuperior: 720000.0,
+          aliquotaNominal: 0.135,
+          deducao: 17640.0,
+          percentualIss: 32.5,
+        },
+        {
+          faixa: 4,
+          limiteSuperior: 1800000.0,
+          aliquotaNominal: 0.16,
+          deducao: 35640.0,
+          percentualIss: 32.5,
+        },
+        {
+          faixa: 5,
+          limiteSuperior: 3600000.0,
+          aliquotaNominal: 0.21,
+          deducao: 125640.0,
+          percentualIss: 33.5,
+        },
+        {
+          faixa: 6,
+          limiteSuperior: 4800000.0,
+          aliquotaNominal: 0.33,
+          deducao: 648000.0,
+          percentualIss: 0.0,
+        },
+      ]
+      var rbt12 = 0
+      var totalLancamentos = 0
+      try {
+        var lancamentos = $app.findRecordsByFilter(
+          'accounting_invoices',
+          'valor_total > 0',
+          '-competencia',
+          500,
+          0,
+        )
+        if (Array.isArray(lancamentos)) {
+          totalLancamentos = lancamentos.length
+          for (var l = 0; l < lancamentos.length; l++) {
+            rbt12 += lancamentos[l].getFloat('valor_total') || 0
+          }
+        }
+      } catch (errRbt) {
+        console.warn(
+          '[PROVA_RESS] Falha ao consultar accounting_invoices para RBT12: ' + String(errRbt),
+        )
+      }
+      var faixa = TABELA[0]
+      for (var f = 0; f < TABELA.length; f++) {
+        if (rbt12 <= TABELA[f].limiteSuperior) {
+          faixa = TABELA[f]
+          break
+        }
+      }
+      if (rbt12 > TABELA[TABELA.length - 1].limiteSuperior) {
+        faixa = TABELA[TABELA.length - 1]
+      }
+      var efetiva = faixa.aliquotaNominal
+      if (rbt12 > 180000.0 && faixa.deducao > 0) {
+        efetiva = (rbt12 * faixa.aliquotaNominal - faixa.deducao) / rbt12
+      }
+      if (efetiva < 0.06) efetiva = 0.06
+      var iss = efetiva * (faixa.percentualIss / 100)
+      if (iss < 0.02) iss = 0.02
+      if (iss > 0.05) iss = 0.05
+      return {
+        rbt12: rbt12,
+        totalLancamentos: totalLancamentos,
+        faixa: faixa.faixa,
+        aliquotaNominal: faixa.aliquotaNominal,
+        aliquotaEfetivaTotal: Number((efetiva * 100).toFixed(2)),
+        aliquotaIss: Number((iss * 100).toFixed(2)),
+      }
+    }
+
+    const aliqSimples = __inlineAliquotaSimplesAnexoIII()
 
     // 1. Caso Monitoramento PJ (Ex: Contrato CON-011 Medcof Curitiba)
     let c011 = null
