@@ -220,6 +220,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       'codigo_nbs',
     ]
     for (var i = 0; i < proibidasSegregadas.length; i++) delete p[proibidasSegregadas[i]]
+    // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2
+    if (String(p.tributacao_iss) !== '2') {
+      delete p.tipo_imunidade
+      delete p.codigo_imunidade
+    }
     const isSimples =
       String(p.optante_simples_nacional) !== '1' ||
       String(p.codigo_opcao_simples_nacional || '') === '3'
@@ -420,6 +425,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       'aliquota_iss',
       'valor_iss',
       'aliquota_simples',
+      // GUARDA E0592 (v0.0.588): tipo_imunidade/codigo_imunidade SÓ quando tributacao_iss=2
+      'tipo_imunidade',
+      'codigo_imunidade',
       'tributacao_iss',
       'tipo_retencao_iss',
       'iss_retido',
@@ -1941,7 +1949,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         aliquota_iss: aliquotaIssEfetiva,
         valor_iss: parseFloat(((valorTotalSrv * (aliquotaIssEfetiva || 2.0)) / 100).toFixed(2)),
         aliquota_simples: aliquotaSimplesTotal,
-        tributacao_iss: deveReterIss ? 2 : 1,
+        // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN no leiaute
+        // NFS-e Nacional (1 = Operação tributável, 2 = Imunidade) — NUNCA condicional
+        // à retenção. Retenção sai exclusivamente em tipo_retencao_iss/iss_retido/
+        // aliquota_iss_retida/base_calculo_iss_retida/valor_iss_retido.
+        tributacao_iss: 1,
         tipo_retencao_iss: tipoRetencaoCalculado,
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,

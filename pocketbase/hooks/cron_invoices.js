@@ -87,6 +87,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       delete p.ibs_cbs_classificacao_tributaria
       delete p.ibs_cbs_situacao_tributaria
       delete p.codigo_nbs
+      // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2
+      if (String(p.tributacao_iss) !== '2') {
+        delete p.tipo_imunidade
+        delete p.codigo_imunidade
+      }
       const isSimples =
         String(p.optante_simples_nacional) !== '1' ||
         String(p.codigo_opcao_simples_nacional || '') === '3'
@@ -149,6 +154,9 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         'aliquota_iss',
         'valor_iss',
         'aliquota_simples',
+        // GUARDA E0592 (v0.0.588): tipo_imunidade/codigo_imunidade SÓ quando tributacao_iss=2
+        'tipo_imunidade',
+        'codigo_imunidade',
         'tributacao_iss',
         'tipo_retencao_iss',
         'iss_retido',
@@ -2401,8 +2409,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           valor_servicos: valorServicoNum,
           aliquota_iss: aliquotaIssEfetivaCron,
           valor_iss: parseFloat(((valorServicoNum * aliquotaIssEfetivaCron) / 100).toFixed(2)),
-          aliquota_simples: simplesInfoCron.aliquotaEfetivaTotal || 6.0,
-          tributacao_iss: deveReterIssCron ? 2 : 1,
+          // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN (1 =
+          // Operação tributável, 2 = Imunidade) — NUNCA condicional à retenção.
+          tributacao_iss: 1,
           tipo_retencao_iss: tipoRetencaoCron,
           iss_retido: deveReterIssCron,
           item_lista_servico: itemListaServicoEnvio,
@@ -5147,10 +5156,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       valor_servicos: valorServicosNum,
       aliquota_iss: aliquotaIssEfetivaSim,
       valor_iss: parseFloat(((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2)),
-      aliquota_simples: simplesInfoSim.aliquotaEfetivaTotal || 6.0,
-      tributacao_iss: deveReterIssSim ? 2 : 1,
+      // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN (1 =
+      // Operação tributável, 2 = Imunidade) — NUNCA condicional à retenção.
+      tributacao_iss: 1,
       tipo_retencao_iss: tipoRetencaoSim,
       iss_retido: deveReterIssSim,
+      aliquota_iss_retida: aliquotaIssEfetivaSim,
       codigo_indicador_operacao: resolverCIndOpNfseNacional(discriminacaoReal),
     }
 
@@ -5212,7 +5223,27 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       temItensRetencao: finalTemItensRetencao,
       temItensSemRetencao: finalTemItensSemRetencao,
       itensMistosConflitantes: false,
+      // GUARDA E0592 (v0.0.588): tributacao_iss SEMPRE 1 (tributável); imunidade NUNCA enviada
+      tributacao_iss_payload: samplePayload.tributacao_iss,
+      tipo_imunidade_ausente: !Object.prototype.hasOwnProperty.call(
+        samplePayload,
+        'tipo_imunidade',
+      ),
+      codigo_imunidade_ausente: !Object.prototype.hasOwnProperty.call(
+        samplePayload,
+        'codigo_imunidade',
+      ),
     }
+    console.log(
+      '[PROVA_E0592] tributacao_iss=' +
+        samplePayload.tributacao_iss +
+        ', tipo_retencao_iss=' +
+        samplePayload.tipo_retencao_iss +
+        ', tipo_imunidade ausente=' +
+        !Object.prototype.hasOwnProperty.call(samplePayload, 'tipo_imunidade') +
+        ', codigo_imunidade ausente=' +
+        !Object.prototype.hasOwnProperty.call(samplePayload, 'codigo_imunidade'),
+    )
 
     if (finalDeveReterIss) {
       console.log(

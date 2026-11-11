@@ -77,6 +77,9 @@ var CAMPOS_PLANOS_NFSEN = [
   'aliquota_iss',
   'valor_iss',
   'aliquota_simples',
+  // GUARDA E0592 (v0.0.588): tipo_imunidade/codigo_imunidade SÓ quando tributacao_iss=2
+  'tipo_imunidade',
+  'codigo_imunidade',
   'tributacao_iss',
   'tipo_retencao_iss',
   'iss_retido',
@@ -206,6 +209,11 @@ function sanitizarPayloadNfseNacional(payload) {
   delete payload.ibs_cbs_classificacao_tributaria
   delete payload.ibs_cbs_situacao_tributaria
   delete payload.codigo_nbs
+  // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2
+  if (String(payload.tributacao_iss) !== '2') {
+    delete payload.tipo_imunidade
+    delete payload.codigo_imunidade
+  }
 
   // 2. Sincroniza campos essenciais de valor (valor_servico e valor_servicos)
   var valNum = 0
@@ -372,6 +380,11 @@ function removerGrupoTotTribIbsCbsNfseNacional(payload) {
     'ibs_cbs_situacao_tributaria',
     'codigo_nbs',
   ]
+  // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2.
+  if (String(payload.tributacao_iss) !== '2') {
+    delete payload.codigo_imunidade
+    delete payload.tipo_imunidade
+  }
   var presentes = []
   for (var i = 0; i < proibidas7220.length; i++) {
     if (Object.prototype.hasOwnProperty.call(payload, proibidas7220[i])) {
@@ -744,6 +757,28 @@ function validarEstruturaNfseNacional(payload) {
   }
   if (payload.tributacao_iss === undefined || payload.tributacao_iss === null) {
     erros.push('tributacao_iss obrigatória (ex: 1=Tributável no município, 2=Tributável fora)')
+  }
+  // GUARDA E0592 (v0.0.588): tributacao_iss é o TIPO DE TRIBUTAÇÃO do ISSQN
+  // (1 = Operação tributável, 2 = Imunidade) — NUNCA flag de retenção (essa vai em
+  // tipo_retencao_iss: 1=não retido, 2=retido pelo tomador, 3=retido pelo intermediário).
+  // Casos normais desta empresa: SEMPRE 1. Bloqueia 2 condicional à retenção (E0592).
+  if (Number(payload.tributacao_iss) === 2) {
+    erros.push(
+      'GUARDA E0592: tributacao_iss=2 (Imunidade) enviado em operação tributável — deve ser 1; retenção vai em tipo_retencao_iss',
+    )
+  }
+
+  // GUARDA E0592 (v0.0.588): o campo de imunidade só pode ser informado quando
+  // tributacao_iss = 2 (Imunidade). Em operação tributável (1) nenhum caminho de
+  // emissão/simulação pode enviar codigo_imunidade/tipo_imunidade.
+  if (
+    String(payload.tributacao_iss) !== '2' &&
+    (Object.prototype.hasOwnProperty.call(payload, 'codigo_imunidade') ||
+      Object.prototype.hasOwnProperty.call(payload, 'tipo_imunidade'))
+  ) {
+    erros.push(
+      'GUARDA E0592: campo de imunidade (codigo_imunidade/tipo_imunidade) enviado com tributacao_iss != 2 — remova-o do payload',
+    )
   }
 
   // 6. Indicador da operação (cIndOp)
