@@ -1634,15 +1634,51 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         !isOrgaoPublicoSemRetencao &&
         (regimeTomadorCliente === 'orgao_publico' || clienteClassificacao === 'Órgão Público')
 
-      // REGRA FIXA DO PROJETO: prestação fora do município = sem retenção por padrão (iss_retido = false).
-      // OVERRIDE MANUAL POR NOTA (decisão do usuário): se o corpo da requisição trouxer retencao_manual,
-      // seus valores prevalecem sobre a derivação estática.
-      let tipoRetencaoCalculado = isOrgaoPublicoComRetencao ? 2 : 1
-      let deveReterIss = isOrgaoPublicoComRetencao ? true : false
-      let aliquotaRetidaCalculada = null
-      let baseCalculoRetidaCalculada = null
-      let valorRetidoCalculado = null
+      // REGRA 4: ALÍQUOTA DO SIMPLES NACIONAL VIA RBT12 (ANEXO III)
+      // Determina a alíquota de ISS e alíquota total do Simples a partir de accounting_invoices
+      const simplesInfo = calcularAliquotaSimplesAnexoIII()
+      const aliquotaIssEfetiva = simplesInfo.aliquotaIss // ex.: 2.01 ou 2.00..5.00 (%)
+      const aliquotaSimplesTotal = simplesInfo.aliquotaEfetivaTotal // ex.: 6.00 (%)
 
+      // REGRA AUTOMÁTICA DE RETENÇÃO DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
+      let analiseRetencaoAuto = null
+      if (typeof determinarRetencaoIssAutomatica === 'function') {
+        try {
+          analiseRetencaoAuto = determinarRetencaoIssAutomatica(listaSrv, cliente)
+        } catch (errAnaliseRet) {
+          console.warn(
+            '[route_provider_emit] Erro na analise automatica de retencao:',
+            errAnaliseRet,
+          )
+        }
+      }
+
+      // GUARDA DE ITENS MISTOS (serviço com retenção vs sem retenção na mesma nota para cliente PJ)
+      if (analiseRetencaoAuto && analiseRetencaoAuto.itensMistosConflitantes) {
+        return e.json(400, {
+          sucesso: false,
+          erro: analiseRetencaoAuto.mensagemConflitoMisto,
+          codigo_erro: 'CONFLITO_ITENS_MISTOS_RETENCAO',
+        })
+      }
+
+      let tipoRetencaoCalculado = analiseRetencaoAuto
+        ? analiseRetencaoAuto.tipoRetencao
+        : isOrgaoPublicoComRetencao
+          ? 2
+          : 1
+      let deveReterIss = analiseRetencaoAuto
+        ? analiseRetencaoAuto.deveReterIss
+        : isOrgaoPublicoComRetencao
+          ? true
+          : false
+      let aliquotaRetidaCalculada = deveReterIss ? aliquotaIssEfetiva || 2.0 : null
+      let baseCalculoRetidaCalculada = deveReterIss ? valorTotalSrv : null
+      let valorRetidoCalculado = deveReterIss
+        ? parseFloat(((valorTotalSrv * (aliquotaRetidaCalculada || 2.0)) / 100).toFixed(2))
+        : null
+
+      // OVERRIDE MANUAL POR NOTA (se informado explicitamente no corpo da requisição)
       if (retencaoManualBody && retencaoManualBody.tipo_retencao_iss !== undefined) {
         const rawTipo = String(retencaoManualBody.tipo_retencao_iss).trim()
         if (rawTipo === '2' || rawTipo === 'Tomador' || rawTipo === 'retido_tomador') {
@@ -1694,12 +1730,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       } else if (isForaMunicipioEmitente) {
         avisoRetencao = `\n\n[LOCAL DE PRESTAÇÃO LC 157/2016] Prestação realizada no município do tomador (IBGE ${codMunTomador}). ISS recolhido pelo prestador via DAS (Simples Nacional - Anexo III), sem retenção na fonte.`
       }
-
-      // REGRA 4: ALÍQUOTA DO SIMPLES NACIONAL VIA RBT12 (ANEXO III)
-      // Determina a alíquota de ISS e alíquota total do Simples a partir de accounting_invoices
-      const simplesInfo = calcularAliquotaSimplesAnexoIII()
-      const aliquotaIssEfetiva = simplesInfo.aliquotaIss // ex.: 2.01 ou 2.00..5.00 (%)
-      const aliquotaSimplesTotal = simplesInfo.aliquotaEfetivaTotal // ex.: 6.00 (%)
 
       const isoEmissao = getSaoPauloIsoDateTime()
       const dataCompetencia = isoEmissao.slice(0, 10)

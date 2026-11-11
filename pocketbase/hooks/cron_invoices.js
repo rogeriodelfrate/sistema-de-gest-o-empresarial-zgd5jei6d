@@ -2108,6 +2108,35 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const itemListaServicoEnvio = codMunItem
         const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
 
+        // REGRA DE RETENÇÃO AUTOMÁTICA DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
+        let analiseRetencaoCron = null
+        if (typeof determinarRetencaoIssAutomatica === 'function') {
+          try {
+            analiseRetencaoCron = determinarRetencaoIssAutomatica(itensComposicao, customer)
+          } catch (errAnaliseCron) {
+            console.warn('[cron_invoices] Erro na analise de retencao:', errAnaliseCron)
+          }
+        }
+
+        // Se houver conflito de itens mistos, abortar transmissão desta nota com erro claro
+        if (analiseRetencaoCron && analiseRetencaoCron.itensMistosConflitantes) {
+          return {
+            ok: false,
+            error: analiseRetencaoCron.mensagemConflitoMisto,
+          }
+        }
+
+        let simplesInfoCron = { aliquotaIss: 2.0, aliquotaEfetivaTotal: 6.0 }
+        if (typeof calcularAliquotaSimplesAnexoIII === 'function') {
+          try {
+            simplesInfoCron = calcularAliquotaSimplesAnexoIII()
+          } catch (_) {}
+        }
+
+        const deveReterIssCron = analiseRetencaoCron ? analiseRetencaoCron.deveReterIss : false
+        const tipoRetencaoCron = analiseRetencaoCron ? analiseRetencaoCron.tipoRetencao : 1
+        const aliquotaIssEfetivaCron = simplesInfoCron.aliquotaIss || 2.0
+
         // Classificação tributária federal (cClassTrib) e CSTs da Reforma Tributária são
         // resolvidos em buildNfseNacionalTributoCampos() (fiscal_nfse_nacional_payload.js).
 
@@ -2149,13 +2178,22 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           descricao_servico: discriminacao.substring(0, 2000),
           valor_servico: valorServicoNum,
           valor_servicos: valorServicoNum,
-          aliquota_iss: 2.0,
-          valor_iss: parseFloat(((valorServicoNum * 2.0) / 100).toFixed(2)),
-          tributacao_iss: 1,
-          tipo_retencao_iss: 1,
-          iss_retido: false,
+          aliquota_iss: aliquotaIssEfetivaCron,
+          valor_iss: parseFloat(((valorServicoNum * aliquotaIssEfetivaCron) / 100).toFixed(2)),
+          aliquota_simples: simplesInfoCron.aliquotaEfetivaTotal || 6.0,
+          tributacao_iss: deveReterIssCron ? 2 : 1,
+          tipo_retencao_iss: tipoRetencaoCron,
+          iss_retido: deveReterIssCron,
           item_lista_servico: itemListaServicoEnvio,
           codigo_indicador_operacao: '100301',
+        }
+
+        if (deveReterIssCron) {
+          payload.aliquota_iss_retida = aliquotaIssEfetivaCron
+          payload.base_calculo_iss_retida = valorServicoNum
+          payload.valor_iss_retido = parseFloat(
+            ((valorServicoNum * aliquotaIssEfetivaCron) / 100).toFixed(2),
+          )
         }
 
         if (isCnpjTomador) {
@@ -3508,12 +3546,49 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         }
       }
 
+      // REGRA DE RETENÇÃO AUTOMÁTICA DE ISS E GUARDA DE ITENS MISTOS
+      let analiseRetencao = null
+      if (typeof determinarRetencaoIssAutomatica === 'function') {
+        try {
+          analiseRetencao = determinarRetencaoIssAutomatica(contractItems, cliente)
+        } catch (errAnalise) {
+          console.warn('[validate-routine] Erro na analise de retencao:', errAnalise)
+        }
+      }
+
+      let simplesInfoVal = { aliquotaIss: 2.0, aliquotaEfetivaTotal: 6.0 }
+      if (typeof calcularAliquotaSimplesAnexoIII === 'function') {
+        try {
+          simplesInfoVal = calcularAliquotaSimplesAnexoIII()
+        } catch (_) {}
+      }
+
+      if (analiseRetencao && analiseRetencao.itensMistosConflitantes) {
+        issues.push(analiseRetencao.mensagemConflitoMisto)
+      }
+
       return {
         valido: issues.length === 0,
         pendencias: issues,
         cliente: cliente,
         items: contractItems,
         isLocacao: false,
+        retencao_iss: analiseRetencao
+          ? {
+              deveReter: analiseRetencao.deveReterIss,
+              tipoRetencao: analiseRetencao.tipoRetencao,
+              tipoRetencaoLabel:
+                analiseRetencao.tipoRetencao === 2
+                  ? 'ISS retido pelo tomador'
+                  : analiseRetencao.tipoRetencao === 3
+                    ? 'ISS retido pelo intermediário'
+                    : 'Não retida',
+              aliquotaEfetivaIss: simplesInfoVal.aliquotaIss || 2.0,
+              aliquotaSimplesTotal: simplesInfoVal.aliquotaEfetivaTotal || 6.0,
+              motivo: analiseRetencao.motivo,
+              itensMistosConflitantes: analiseRetencao.itensMistosConflitantes,
+            }
+          : null,
       }
     }
 
@@ -3547,6 +3622,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         valido: val.valido,
         pendencias: val.pendencias,
         itens_total: val.items.length,
+        retencao_iss: val.retencao_iss,
         status: c.getString('status'),
         recorrente: c.getBool('recorrente'),
         automatico: c.getBool('automatico'),
@@ -4144,6 +4220,28 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       if (cmc.length === 7) simCodMunCliente = parseInt(cmc, 10)
     }
 
+    // REGRA DE RETENÇÃO AUTOMÁTICA DE ISS NA SIMULAÇÃO
+    let simRetencaoAuto = null
+    if (typeof determinarRetencaoIssAutomatica === 'function') {
+      try {
+        simRetencaoAuto = determinarRetencaoIssAutomatica(itensReais, simClienteRecord)
+      } catch (errSimRet) {
+        console.warn('[simulate-nfsen-payload] Erro na analise de retencao:', errSimRet)
+      }
+    }
+
+    let simplesInfoSim = { aliquotaIss: 2.0, aliquotaEfetivaTotal: 6.0 }
+    if (typeof calcularAliquotaSimplesAnexoIII === 'function') {
+      try {
+        simplesInfoSim = calcularAliquotaSimplesAnexoIII()
+      } catch (_) {}
+    }
+
+    const deveReterIssSim = simRetencaoAuto ? simRetencaoAuto.deveReterIss : false
+    const tipoRetencaoSim = simRetencaoAuto ? simRetencaoAuto.tipoRetencao : 1
+    const aliquotaIssEfetivaSim = simplesInfoSim.aliquotaIss || 2.0
+    const valorServicosNum = parseFloat(valorServicosCalculado.toFixed(2))
+
     const samplePayload = {
       data_emissao: new Date().toISOString().replace(/\.\d{3}Z$/, '-03:00'),
       data_competencia: new Date().toISOString().slice(0, 10),
@@ -4178,14 +4276,23 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       codigo_tributacao_nacional_iss: '100301',
       item_lista_servico: codMunItem,
       descricao_servico: discriminacaoReal.substring(0, 2000),
-      valor_servico: parseFloat(valorServicosCalculado.toFixed(2)),
-      valor_servicos: parseFloat(valorServicosCalculado.toFixed(2)),
-      aliquota_iss: 2.0,
-      valor_iss: parseFloat(((valorServicosCalculado * 2.0) / 100).toFixed(2)),
-      tributacao_iss: 1,
-      tipo_retencao_iss: 1,
-      iss_retido: false,
+      valor_servico: valorServicosNum,
+      valor_servicos: valorServicosNum,
+      aliquota_iss: aliquotaIssEfetivaSim,
+      valor_iss: parseFloat(((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2)),
+      aliquota_simples: simplesInfoSim.aliquotaEfetivaTotal || 6.0,
+      tributacao_iss: deveReterIssSim ? 2 : 1,
+      tipo_retencao_iss: tipoRetencaoSim,
+      iss_retido: deveReterIssSim,
       codigo_indicador_operacao: resolverCIndOpNfseNacional(discriminacaoReal),
+    }
+
+    if (deveReterIssSim) {
+      samplePayload.aliquota_iss_retida = aliquotaIssEfetivaSim
+      samplePayload.base_calculo_iss_retida = valorServicosNum
+      samplePayload.valor_iss_retido = parseFloat(
+        ((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2),
+      )
     }
 
     if (simDocCliente.length === 14) {

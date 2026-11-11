@@ -243,6 +243,42 @@ export const ContractValidationDialog: React.FC<ContractValidationDialogProps> =
                 </div>
               </div>
 
+              {/* CONFERÊNCIA AUTOMÁTICA DE RETENÇÃO DE ISS (Regra LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º) */}
+              {validationData.retencao_iss && (
+                <div
+                  className={`p-3 rounded-lg border text-xs space-y-1 ${
+                    validationData.retencao_iss.deveReter
+                      ? 'bg-amber-50/70 border-amber-200 text-amber-950 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200'
+                      : 'bg-emerald-50/60 border-emerald-200 text-emerald-950 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-200'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <span className="font-semibold flex items-center gap-1.5 flex-wrap">
+                      <span>Regra Fiscal de Retenção de ISS:</span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          validationData.retencao_iss.deveReter
+                            ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold'
+                            : 'bg-emerald-100 text-emerald-900 border-emerald-300 font-bold'
+                        }
+                      >
+                        {validationData.retencao_iss.deveReter
+                          ? `ISS retido pelo tomador — alíquota efetiva ${validationData.retencao_iss.aliquotaEfetivaIss.toFixed(2)}%`
+                          : 'Não retida'}
+                      </Badge>
+                    </span>
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      Anexo III: {validationData.retencao_iss.aliquotaSimplesTotal.toFixed(2)}% (ISS{' '}
+                      {validationData.retencao_iss.aliquotaEfetivaIss.toFixed(2)}%)
+                    </span>
+                  </div>
+                  <p className="text-[11px] opacity-90 leading-relaxed">
+                    {validationData.retencao_iss.motivo}
+                  </p>
+                </div>
+              )}
+
               {/* RESULTADO DA EXECUÇÃO SE OCORREU */}
               {executionResult && (
                 <div className="p-4 rounded-lg border bg-blue-50 border-blue-200 text-blue-950 space-y-2">

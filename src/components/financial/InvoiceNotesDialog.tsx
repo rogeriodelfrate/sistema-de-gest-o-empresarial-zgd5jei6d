@@ -14,6 +14,11 @@ import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
 import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
 import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
+import {
+  determinarRetencaoIssAutomatica,
+  calcularAliquotaSimplesAnexoIII,
+  AnaliseRetencaoIss,
+} from '@/lib/fiscalIssRetention'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import {
@@ -74,11 +79,12 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   const [canceling, setCanceling] = useState(false)
   const [emittingTipo, setEmittingTipo] = useState<'produto' | 'servico' | null>(null)
 
-  // Estados de retenção manual de ISS (decisão manual por nota para NFS-e)
+  // Estados de retenção de ISS (conferência automática com override se necessário)
   const [tipoRetencaoManual, setTipoRetencaoManual] = useState<'1' | '2' | '3'>('1')
   const [aliquotaRetencaoManual, setAliquotaRetencaoManual] = useState<number>(2.0)
   const [baseCalculoRetencaoManual, setBaseCalculoRetencaoManual] = useState<number>(0)
   const [showRetencaoSection, setShowRetencaoSection] = useState<boolean>(false)
+  const [retencaoAutoAnalise, setRetencaoAutoAnalise] = useState<AnaliseRetencaoIss | null>(null)
 
   // Estados de reenvio de e-mail
   const [resendingRef, setResendingRef] = useState<string | null>(null)
@@ -129,6 +135,24 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
     const baseServicos =
       Number(invoice.valor_servicos || (invoice.tipo === 'servico' ? invoice.valor : 0)) || 0
     setBaseCalculoRetencaoManual(baseServicos)
+
+    // Preenchimento automático da retenção de ISS baseado na LC 116 e tipo do cliente
+    try {
+      const itensFat = Array.isArray(invoice.itens_json)
+        ? invoice.itens_json
+        : typeof invoice.itens_json === 'string'
+          ? JSON.parse(invoice.itens_json || '[]')
+          : []
+      const clienteFat = invoice.expand?.cliente || null
+      const analise = determinarRetencaoIssAutomatica(itensFat, clienteFat)
+      setRetencaoAutoAnalise(analise)
+      setTipoRetencaoManual(String(analise.tipoRetencao) as '1' | '2' | '3')
+
+      const simplesCalc = calcularAliquotaSimplesAnexoIII()
+      setAliquotaRetencaoManual(simplesCalc.aliquotaIss || 2.0)
+    } catch (errAnaliseFat) {
+      console.warn('[InvoiceNotesDialog] Erro ao calcular retencao automatica:', errAnaliseFat)
+    }
 
     const loadRelated = async () => {
       try {
@@ -446,6 +470,16 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
         '[InvoiceNotesDialog] Aviso ao verificar itens antes de emitir metade:',
         checkErr,
       )
+    }
+
+    // Guarda de itens mistos conflitantes para emissão de serviços
+    if (tipo === 'servico' && retencaoAutoAnalise?.itensMistosConflitantes) {
+      toast({
+        title: 'Emissão com Itens Mistos Bloqueada',
+        description: retencaoAutoAnalise.mensagemConflitoMisto,
+        variant: 'destructive',
+      })
+      return
     }
 
     setEmittingTipo(tipo)
@@ -1057,10 +1091,24 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                     <div className="pt-1 flex flex-col items-end gap-2">
                       {!hasAutSrv && hasAutPrd && (
                         <div className="w-full bg-slate-50 border border-slate-200 rounded p-2 text-left space-y-1.5 mt-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-semibold text-slate-700">
-                              Retenção de ISS (Decisão Manual):
-                            </span>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[11px] font-semibold text-slate-700">
+                                Retenção de ISS:
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className={
+                                  tipoRetencaoManual === '2'
+                                    ? 'bg-amber-100 text-amber-900 border-amber-300 text-[10px] font-bold'
+                                    : 'bg-emerald-100 text-emerald-900 border-emerald-300 text-[10px] font-bold'
+                                }
+                              >
+                                {tipoRetencaoManual === '2'
+                                  ? `ISS retido pelo tomador — alíquota efetiva ${aliquotaRetencaoManual.toFixed(2)}%`
+                                  : 'Não retida'}
+                              </Badge>
+                            </div>
                             <select
                               value={tipoRetencaoManual}
                               onChange={(e) => setTipoRetencaoManual(e.target.value as any)}
@@ -1071,6 +1119,16 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                               <option value="3">3 - Retido pelo Intermediário</option>
                             </select>
                           </div>
+                          {retencaoAutoAnalise?.motivo && (
+                            <p className="text-[10px] text-muted-foreground leading-tight">
+                              {retencaoAutoAnalise.motivo}
+                            </p>
+                          )}
+                          {retencaoAutoAnalise?.itensMistosConflitantes && (
+                            <p className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded p-1">
+                              {retencaoAutoAnalise.mensagemConflitoMisto}
+                            </p>
+                          )}
                           {tipoRetencaoManual !== '1' && (
                             <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-200">
                               <div>
