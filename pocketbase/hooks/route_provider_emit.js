@@ -13,30 +13,33 @@
 // Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
 // VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
 // de produção v0.0.452): a carga via load() NÃO reconcilia escopos entre pools de VM do JSVM
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined). O mecanismo correto é require(`${__hooks}/...`),
+// suportado nativamente pelo JSVM (CommonJS, registry compartilhado entre runtimes).
 // (goja) — funções declaradas em fiscal_nfse_nacional_payload.js não são vistas aqui. Por
 // isso: (1) o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload);
 // (2) AQUI, no topo do callback, o export global é perceptado ANTES do uso (forward
 // declaration dereferenceGlobal) recriando os nomes como variáveis locais; e (3) se o export
-// ainda não existir (carga em outro pool), o módulo é carregado no momento pelo load().
-// A carga simples no fim do arquivo (load tardio) NÃO resolve — não é a fonte da função.
+// ainda não existir (carga em outro pool), o módulo é carregado no momento pelo require().
+// A carga simples no fim do arquivo (carga tardia) NÃO resolve — não é a fonte da função.
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
-  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
-  // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
-  // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
-  // só então dereferenciar globalThis. Não existe fallback divergente.
-  // Log EXPLÍCITO do caminho de resolução — prova do carregamento por caminho legítimo.
-  let libResEmitStatus = 'lib carregada via load() no callback (emissão manual)'
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.583):
+  // load() NÃO EXISTE no runtime Goja ([LIB_RESS] ReferenceError provado em v0.0.582).
+  // O mecanismo correto do JSVM é require(`${__hooks}/...`) — CommonJS com registry
+  // compartilhado entre os runtimes do pool; a lib resolve via module.exports e também
+  // publica globalThis dentro do próprio módulo carregado. Não existe fallback divergente.
+  let libResEmitStatus = 'lib carregada via require(__hooks) no callback (emissão manual)'
   try {
-    load('lib_fiscal_iss_retencao.js')
-  } catch (errLoadLibRetEmit1) {
-    try {
-      load('pocketbase/hooks/lib_fiscal_iss_retencao.js')
-      libResEmitStatus = 'lib carregada via load() (pocketbase/hooks/lib_fiscal_iss_retencao.js)'
-    } catch (errLoadLibRetEmit2) {
-      libResEmitStatus =
-        'FALHA ao carregar lib_fiscal_iss_retencao.js: ' + String(errLoadLibRetEmit2)
-      console.warn('[LIB_RESS] (emissão manual) ' + libResEmitStatus)
-    }
+    const __libIssRet = require('./lib_fiscal_iss_retencao.js')
+    libResEmitStatus =
+      'lib RESOLVIDA via require(__hooks)/module.exports' +
+      (__libIssRet && typeof __libIssRet.determinarRetencaoIssAutomatica === 'function'
+        ? ' (fn presente)'
+        : ' (module.exports SEM fn!)')
+  } catch (errLoadLibRetEmit2) {
+    libResEmitStatus =
+      'FALHA ao carregar lib_fiscal_iss_retencao.js via require: ' + String(errLoadLibRetEmit2)
+    console.warn('[LIB_RESS] (emissão manual) ' + libResEmitStatus)
   }
   console.log('[LIB_RESS] carga da lib na emissão manual: ' + libResEmitStatus)
   // Resolução do módulo canônico compartilhado lib_nfse_nacional.js
@@ -1660,7 +1663,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const aliquotaSimplesTotal = simplesInfo.aliquotaEfetivaTotal // ex.: 6.00 (%)
 
       // REGRA AUTOMÁTICA DE RETENÇÃO DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
-      // v0.0.581 — resolução GARANTIDA da lib canônica (carregada via load() no topo
+      // v0.0.583 — resolução GARANTIDA da lib canônica (carregada via require(__hooks) no topo
       // deste callback); dereferencia EXCLUSIVAMENTE o export canônico globalThis.
       const fnRetencaoEmit =
         (typeof globalThis !== 'undefined' &&
