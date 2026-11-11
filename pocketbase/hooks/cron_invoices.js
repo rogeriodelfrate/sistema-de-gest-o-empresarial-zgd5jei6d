@@ -4189,7 +4189,17 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           contractItems = JSON.parse(rawItens)
         } catch (_) {}
       } else if (Array.isArray(rawItens)) {
-        contractItems = rawItens
+        // PocketBase/Goja: campo JSON do SQLite pode chegar como []byte (array de números) —
+        // decodifica; se já vier como array de objetos, usa direto.
+        if (rawItens.length > 0 && typeof rawItens[0] === 'number') {
+          try {
+            const strFromBytes = String.fromCharCode.apply(null, rawItens)
+            const parsedBytes = JSON.parse(strFromBytes)
+            if (Array.isArray(parsedBytes)) contractItems = parsedBytes
+          } catch (_) {}
+        } else {
+          contractItems = rawItens
+        }
       } else if (rawItens && typeof rawItens === 'object') {
         try {
           const strItens = JSON.stringify(rawItens)
@@ -4197,10 +4207,39 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           if (Array.isArray(p)) contractItems = p
         } catch (_) {}
       }
+      console.log(
+        '[DEBUG_SIM] parse itens_json (montagem): fonte=' +
+          (Array.isArray(rawItens)
+            ? typeof rawItens[0] === 'number'
+              ? '[]byte'
+              : 'array-obj'
+            : typeof rawItens) +
+          ', itens_decodificados=' +
+          contractItems.length,
+      )
 
       if (Array.isArray(contractItems) && contractItems.length > 0) {
-        for (let ci = 0; ci < contractItems.length; ci++) {
-          const cit = contractItems[ci]
+        // DIAGNÓSTICO: contratos legados podem ter centenas de linhas vazias em itens_json
+        // (ex.: 584 linhas sem nome/valor, gerando itens fantasma "Serviço de Contrato (R$ 0.00)").
+        // A simulação usa SOMENTE linhas com nome real ou valor > 0 — nunca linhas vazias.
+        const validContractItems = contractItems.filter((citF) => {
+          if (!citF || typeof citF !== 'object') return false
+          const nomeF = String(citF.nome || citF.item || citF.descricao || '').trim()
+          const subF =
+            Number(citF.subtotal) || (Number(citF.quantidade) || 1) * (Number(citF.preco) || 0) || 0
+          return nomeF.length > 0 || subF > 0
+        })
+        console.log(
+          '[DEBUG_SIM] itens_json brutos=' +
+            contractItems.length +
+            ', válidos=' +
+            validContractItems.length +
+            ' (contrato ' +
+            contratoSimulado.getString('numero') +
+            ')',
+        )
+        for (let ci = 0; ci < validContractItems.length; ci++) {
+          const cit = validContractItems[ci]
           if (!cit) continue
           const citSub =
             Number(cit.subtotal) || (Number(cit.quantidade) || 1) * (Number(cit.preco) || 0) || 0
@@ -4372,7 +4411,17 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           parsed = JSON.parse(rawItens)
         } catch (_) {}
       } else if (Array.isArray(rawItens)) {
-        parsed = rawItens
+        // PocketBase/Goja: campo JSON do SQLite pode chegar como []byte (array de números) —
+        // decodifica; se já vier como array de objetos, usa direto.
+        if (rawItens.length > 0 && typeof rawItens[0] === 'number') {
+          try {
+            const strFromBytes = String.fromCharCode.apply(null, rawItens)
+            const parsedBytes = JSON.parse(strFromBytes)
+            if (Array.isArray(parsedBytes)) parsed = parsedBytes
+          } catch (_) {}
+        } else {
+          parsed = rawItens
+        }
       } else if (rawItens && typeof rawItens === 'object') {
         try {
           const strItens = JSON.stringify(rawItens)
