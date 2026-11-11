@@ -15,8 +15,8 @@ import pb from '@/lib/pocketbase/client'
 import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
 import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
 import {
-  determinarRetencaoIssAutomatica,
-  calcularAliquotaSimplesAnexoIII,
+  analisarRetencaoIss,
+  calcularAliquotaEfetivaSimplesAnexoIII,
   AnaliseRetencaoIss,
 } from '@/lib/fiscalIssRetention'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
@@ -144,11 +144,11 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
           ? JSON.parse(invoice.itens_json || '[]')
           : []
       const clienteFat = invoice.expand?.cliente || null
-      const analise = determinarRetencaoIssAutomatica(itensFat, clienteFat)
+      const analise = analisarRetencaoIss(itensFat, clienteFat)
       setRetencaoAutoAnalise(analise)
       setTipoRetencaoManual(String(analise.tipoRetencao) as '1' | '2' | '3')
 
-      const simplesCalc = calcularAliquotaSimplesAnexoIII()
+      const simplesCalc = calcularAliquotaEfetivaSimplesAnexoIII()
       setAliquotaRetencaoManual(simplesCalc.aliquotaIss || 2.0)
     } catch (errAnaliseFat) {
       console.warn('[InvoiceNotesDialog] Erro ao calcular retencao automatica:', errAnaliseFat)

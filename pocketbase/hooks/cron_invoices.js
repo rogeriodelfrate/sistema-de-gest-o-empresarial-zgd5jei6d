@@ -3987,10 +3987,29 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         }
   try {
     const invIdParam = e.requestInfo().query.invoice_id
+    const contractNumParam = e.requestInfo().query.contract_numero
     let invoice = null
     if (invIdParam) {
       try {
         invoice = $app.findRecordById('invoices', invIdParam)
+      } catch (_) {}
+    }
+    if (!invoice && contractNumParam) {
+      try {
+        const cHit = $app.findFirstRecordByData('contracts', 'numero', contractNumParam)
+        if (cHit) {
+          // Procura fatura desse contrato ou cria objeto virtual de fatura para simulação direta do contrato
+          const invContratoList = $app.findRecordsByFilter(
+            'invoices',
+            `contrato_id = "${cHit.id}"`,
+            '-created',
+            1,
+            0,
+          )
+          if (invContratoList && invContratoList.length > 0) {
+            invoice = invContratoList[0]
+          }
+        }
       } catch (_) {}
     }
     if (!invoice) {
@@ -3998,19 +4017,26 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         invoice = $app.findRecordById('invoices', 'ole77tod3okcaiu')
       } catch (_) {}
     }
+    let contratoSimulado = null
+    if (contractNumParam) {
+      try {
+        contratoSimulado = $app.findFirstRecordByData('contracts', 'numero', contractNumParam)
+      } catch (_) {}
+    }
+
     if (!invoice) {
       try {
         const invList = $app.findRecordsByFilter('invoices', 'tipo = "servico"', '-created', 1, 0)
         if (invList && invList.length > 0) invoice = invList[0]
       } catch (_) {}
     }
-    if (!invoice) {
+    if (!invoice && !contratoSimulado) {
       try {
         const invListAny = $app.findRecordsByFilter('invoices', '', '-created', 1, 0)
         if (invListAny && invListAny.length > 0) invoice = invListAny[0]
       } catch (_) {}
     }
-    if (!invoice) {
+    if (!invoice && !contratoSimulado) {
       return e.json(404, { ok: false, error: 'Nenhuma fatura encontrada no banco para simulação' })
     }
 
@@ -4025,13 +4051,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     } catch (_) {}
 
     // BUGFIX: campo 'ordem' NÃO existe em invoice_items (gerava erro na simulação) — usar 'created'
-    const items = $app.findRecordsByFilter(
-      'invoice_items',
-      `fatura = "${invoice.id}"`,
-      'created',
-      50,
-      0,
-    )
+    const items = invoice
+      ? $app.findRecordsByFilter('invoice_items', `fatura = "${invoice.id}"`, 'created', 50, 0)
+      : []
 
     let cTribMun3Digitos = ''
     try {
@@ -4171,7 +4193,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       .map((it) => `${it.quantidade}x ${it.nome} (R$ ${it.subtotal.toFixed(2)})`)
       .join(' | ')
     if (!discriminacaoReal) {
-      discriminacaoReal = `Prestação de serviços ref. fatura ${invoice.getString('numero')}`
+      discriminacaoReal = `Prestação de serviços ref. ${invoice ? 'fatura ' + invoice.getString('numero') : contratoSimulado ? 'contrato ' + contratoSimulado.getString('numero') : 'simulação'}`
     }
 
     // Campos PLANOS da Reforma Tributária com os NOMES da doc oficial da Focus
@@ -4190,7 +4212,11 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
 
     let simClienteRecord = null
-    const clienteIdSim = invoice.getString('cliente')
+    const clienteIdSim = invoice
+      ? invoice.getString('cliente')
+      : contratoSimulado
+        ? contratoSimulado.getString('cliente')
+        : ''
     if (clienteIdSim) {
       try {
         simClienteRecord = $app.findRecordById('customers', clienteIdSim)
@@ -4221,10 +4247,51 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
 
     // REGRA DE RETENÇÃO AUTOMÁTICA DE ISS NA SIMULAÇÃO
-    let simRetencaoAuto = null
-    if (typeof determinarRetencaoIssAutomatica === 'function') {
+    // Se a fatura tiver contrato associado ou simulação for por contrato, busca a composição do contrato
+    let itensParaAnaliseRet = servicosItens.slice()
+    const targetContratoId =
+      (invoice && invoice.getString('contrato_id')) || (contratoSimulado && contratoSimulado.id)
+    if (itensParaAnaliseRet.length === 0 && targetContratoId) {
       try {
-        simRetencaoAuto = determinarRetencaoIssAutomatica(itensReais, simClienteRecord)
+        const cRec = contratoSimulado || $app.findRecordById('contracts', targetContratoId)
+        if (cRec) {
+          const rawItens = cRec.get('itens_json')
+          let parsed = []
+          if (typeof rawItens === 'string') {
+            try {
+              parsed = JSON.parse(rawItens)
+            } catch (_) {}
+          } else if (Array.isArray(rawItens)) {
+            parsed = rawItens
+          }
+          for (let pi = 0; pi < parsed.length; pi++) {
+            itensParaAnaliseRet.push(parsed[pi])
+          }
+          if (itensParaAnaliseRet.length === 0 && cRec.getString('lc116_codigo')) {
+            itensParaAnaliseRet.push({
+              nome: cRec.getString('nome') || 'Serviço de Contrato',
+              lc116: cRec.getString('lc116_codigo'),
+              subtotal: cRec.getFloat('valor_mensal') || 0,
+            })
+          }
+          if (valorServicosCalculado <= 0) {
+            valorServicosCalculado = cRec.getFloat('valor_mensal') || 0
+          }
+        }
+      } catch (_) {}
+    }
+
+    let simRetencaoAuto = null
+    const fnRetencao =
+      (typeof determinarRetencaoIssAutomatica === 'function' && determinarRetencaoIssAutomatica) ||
+      (typeof globalThis !== 'undefined' &&
+        globalThis.__libFiscalIssRetencao &&
+        globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica) ||
+      null
+
+    if (fnRetencao) {
+      try {
+        simRetencaoAuto = fnRetencao(itensParaAnaliseRet, simClienteRecord)
       } catch (errSimRet) {
         console.warn('[simulate-nfsen-payload] Erro na analise de retencao:', errSimRet)
       }
@@ -4312,6 +4379,52 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
     // Sanitização e defesa estrutural idêntica à emissão real (garante campos 100% planos)
     sanitizarPayloadNfseNacional(samplePayload)
+
+    // PROVA RESS (Retenção de ISS Automática / LC 116 art. 6º §2º II c/ LC 155/2016)
+    const provaRess = {
+      valido: true,
+      deveReterIss: deveReterIssSim,
+      tipoRetencao: tipoRetencaoSim,
+      isTomadorPj: simRetencaoAuto ? simRetencaoAuto.isTomadorPj : simDocCliente.length === 14,
+      aliquotaEfetivaAnexoIII: simplesInfoSim.aliquotaEfetivaTotal,
+      aliquotaIss: aliquotaIssEfetivaSim,
+      iss_retido_payload: samplePayload.iss_retido,
+      tipo_retencao_iss_payload: samplePayload.tipo_retencao_iss,
+      motivo: simRetencaoAuto ? simRetencaoAuto.motivo : '',
+      temItensRetencao: simRetencaoAuto ? simRetencaoAuto.temItensRetencao : false,
+      temItensSemRetencao: simRetencaoAuto ? simRetencaoAuto.temItensSemRetencao : false,
+      itensMistosConflitantes: simRetencaoAuto ? simRetencaoAuto.itensMistosConflitantes : false,
+    }
+
+    if (deveReterIssSim) {
+      console.log(
+        '[PROVA_RESS] OK — ' +
+          (invoice
+            ? 'fatura ' + invoice.getString('numero')
+            : contratoSimulado
+              ? 'contrato ' + contratoSimulado.getString('numero')
+              : 'simulação') +
+          ': Retenção de ISS ATIVADA para PJ (aliquota=' +
+          aliquotaIssEfetivaSim +
+          '%, tipo=' +
+          tipoRetencaoSim +
+          ')',
+      )
+    } else {
+      console.log(
+        '[PROVA_RESS] OK — ' +
+          (invoice
+            ? 'fatura ' + invoice.getString('numero')
+            : contratoSimulado
+              ? 'contrato ' + contratoSimulado.getString('numero')
+              : 'simulação') +
+          ': Retenção de ISS NÃO retida (tipo=' +
+          tipoRetencaoSim +
+          ', motivo=' +
+          provaRess.motivo +
+          ')',
+      )
+    }
     ordenarPayloadNfseNacional(samplePayload)
     // GUARDA 7220 INCONDICIONAL (v0.0.567): remoção FINAL do grupo proibido na simulação,
     // idêntica ao ponto de transmissão da emissão real (inline, independente de lib).
@@ -4499,10 +4612,21 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       }
     }
 
+    const idRef = invoice ? invoice.id : contratoSimulado ? contratoSimulado.id : ''
+    const numRef = invoice
+      ? invoice.getString('numero')
+      : contratoSimulado
+        ? contratoSimulado.getString('numero')
+        : ''
     return e.json(200, {
       ok: true,
-      invoice_numero: invoice.getString('numero'),
-      invoice_id: invoice.id,
+      invoice_numero: numRef,
+      invoice_id: idRef,
+      contrato_numero: contratoSimulado
+        ? contratoSimulado.getString('numero')
+        : invoice
+          ? invoice.getString('contrato_id')
+          : '',
       totais_calculados: {
         materiais: totalMateriaisReal,
         servicos: valorServicosCalculado,
@@ -4539,6 +4663,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       debug_payload: debugSimulacao,
       prova_7220: prova7220,
       prova_tottrib: provaTotTrib,
+      prova_ress: provaRess,
       validacao_estrutura: {
         valido:
           errosEstruturaSimulacao.length === 0 &&

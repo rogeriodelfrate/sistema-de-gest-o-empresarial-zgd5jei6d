@@ -85,8 +85,8 @@ function determinarRetencaoIssAutomatica(itens, cliente) {
   if (cliente) {
     cpfCnpj =
       (typeof cliente.getString === 'function'
-        ? cliente.getString('cpf_cnpj')
-        : cliente.cpf_cnpj) || ''
+        ? cliente.getString('documento') || cliente.getString('cpf_cnpj')
+        : cliente.documento || cliente.cpf_cnpj) || ''
     regimeTomador = (
       (typeof cliente.getString === 'function'
         ? cliente.getString('regime_tributario_tomador')
@@ -190,4 +190,22 @@ function determinarRetencaoIssAutomatica(itens, cliente) {
     itensComRetencaoNomes: itensComRetencaoNomes,
     itensSemRetencaoNomes: itensSemRetencaoNomes,
   }
+}
+
+var __libFiscalIssRetencao = {
+  SUBITENS_LC116_RETENCAO_PJ: SUBITENS_LC116_RETENCAO_PJ,
+  normalizarCodigoLc116Backend: normalizarCodigoLc116Backend,
+  isLc116SujeitoRetencaoPjBackend: isLc116SujeitoRetencaoPjBackend,
+  isTomadorPessoaJuridicaBackend: isTomadorPessoaJuridicaBackend,
+  determinarRetencaoIssAutomatica: determinarRetencaoIssAutomatica,
+  analisarRetencaoIss: determinarRetencaoIssAutomatica,
+}
+
+if (typeof globalThis !== 'undefined') {
+  globalThis.determinarRetencaoIssAutomatica = determinarRetencaoIssAutomatica
+  globalThis.analisarRetencaoIss = determinarRetencaoIssAutomatica
+  globalThis.__libFiscalIssRetencao = __libFiscalIssRetencao
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = __libFiscalIssRetencao
 }

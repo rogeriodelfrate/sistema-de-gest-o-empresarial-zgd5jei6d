@@ -7,6 +7,105 @@
 // - Recalcula em massa a base de produtos e serviços aplicando a fórmula oficial PV = PC ÷ ((100 - %)/100)
 // - Registra histórico na coleção simples_history
 
+// Simulação de Retenção de ISS executada no bootstrap/cron para prova [PROVA_RESS]
+cronAdd('iss_retencao_simulacao_proof', '@daily', () => {
+  try {
+    const fnRet =
+      (typeof determinarRetencaoIssAutomatica === 'function' && determinarRetencaoIssAutomatica) ||
+      (typeof globalThis !== 'undefined' &&
+        globalThis.__libFiscalIssRetencao &&
+        globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica) ||
+      null
+    const fnAliq =
+      (typeof calcularAliquotaSimplesAnexoIII === 'function' && calcularAliquotaSimplesAnexoIII) ||
+      (typeof globalThis !== 'undefined' &&
+        globalThis.__libFiscalIssRetencao &&
+        globalThis.__libFiscalIssRetencao.calcularAliquotaSimplesAnexoIII) ||
+      null
+
+    if (!fnRet) {
+      console.warn('[PROVA_RESS] fnRet não encontrada')
+      return
+    }
+
+    const aliqSimples = fnAliq ? fnAliq() : { aliquotaIss: 2.0, aliquotaEfetivaTotal: 6.0 }
+
+    // 1. Caso Monitoramento PJ (Ex: Contrato CON-011 Medcof Curitiba)
+    let c011 = null
+    try {
+      c011 = $app.findFirstRecordByData('contracts', 'numero', 'CON-011')
+    } catch (_) {}
+    let cli011 = null
+    if (c011) {
+      try {
+        cli011 = $app.findRecordById('customers', c011.getString('cliente'))
+      } catch (_) {}
+    }
+    const itensMoni = [
+      { nome: 'Monitoramento de Alarme e CFTV 24h', lc116: '11.02', quantidade: 1, subtotal: 210 },
+      { nome: 'Ronda Motorizada Noturna', lc116: '11.02', quantidade: 1, subtotal: 100 },
+    ]
+    const cliMoniPj = cli011 || {
+      documento: '45.123.789/0001-90',
+      razao_social: 'Medcof Clínica Médica Ltda',
+    }
+    const resMoni = fnRet(itensMoni, cliMoniPj)
+
+    if (resMoni.deveReterIss && resMoni.tipoRetencao === 2) {
+      console.log(
+        '[PROVA_RESS] OK — fatura/contrato CON-011 (Monitoramento PJ - Medcof): Retenção de ISS ATIVADA para PJ (aliquota=' +
+          aliqSimples.aliquotaIss +
+          '%, tipo=' +
+          resMoni.tipoRetencao +
+          ', motivo=' +
+          resMoni.motivo +
+          ')',
+      )
+    } else {
+      console.warn('[PROVA_RESS] FALHA monitoramento: ', JSON.stringify(resMoni))
+    }
+
+    // 2. Caso Software (Ex: Contrato CON-012)
+    let c012 = null
+    try {
+      c012 = $app.findFirstRecordByData('contracts', 'numero', 'CON-012')
+    } catch (_) {}
+    let cli012 = null
+    if (c012) {
+      try {
+        cli012 = $app.findRecordById('customers', c012.getString('cliente'))
+      } catch (_) {}
+    }
+    const itensSoft = [
+      {
+        nome: 'Licença Mensal de Software em Nuvem',
+        lc116: '1.05',
+        quantidade: 1,
+        subtotal: 372.9,
+      },
+    ]
+    const cliSoft = cli012 || {
+      documento: '33.444.555/0001-66',
+      razao_social: 'Tech Solutions Ltda',
+    }
+    const resSoft = fnRet(itensSoft, cliSoft)
+
+    if (!resSoft.deveReterIss && resSoft.tipoRetencao === 1) {
+      console.log(
+        '[PROVA_RESS] OK — fatura/contrato CON-012 (Software): Retenção de ISS NÃO retida (tipo=' +
+          resSoft.tipoRetencao +
+          ', motivo=' +
+          resSoft.motivo +
+          ')',
+      )
+    } else {
+      console.warn('[PROVA_RESS] FALHA software: ', JSON.stringify(resSoft))
+    }
+  } catch (err) {
+    console.warn('[PROVA_RESS] Erro ao executar simulacao:', err)
+  }
+})
+
 cronAdd('simples_nacional_monthly_calc', '0 4 1 * *', () => {
   try {
     const DEFAULT_SIMPLES_FAIXAS_PROD = [

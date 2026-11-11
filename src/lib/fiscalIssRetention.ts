@@ -78,6 +78,12 @@ export function isTomadorPessoaJuridica(cpfCnpj?: string | null): boolean {
   return digits.length === 14
 }
 
+export function extrairDocumentoCliente(cliente?: ClienteParaAnaliseRetencao | null): string {
+  if (!cliente) return ''
+  const anyCli = cliente as Record<string, unknown>
+  return String(cliente.cpf_cnpj || anyCli.documento || anyCli.cnpj || anyCli.cpf || '').trim()
+}
+
 export interface ItemParaAnaliseRetencao {
   nome?: string
   lc116?: string | null
@@ -110,14 +116,126 @@ export interface ResultadoAnaliseRetencaoIss {
   itensSemRetencaoNomes: string[]
 }
 
+// Alias de tipo para retrocompatibilidade
+export type AnaliseRetencaoIss = ResultadoAnaliseRetencaoIss
+
+export interface FaixaSimplesAnexoIII {
+  faixa: number
+  limiteSuperior: number
+  aliquotaNominal: number
+  deducao: number
+  percentualIss: number
+}
+
+export const TABELA_SIMPLES_ANEXO_III: FaixaSimplesAnexoIII[] = [
+  {
+    faixa: 1,
+    limiteSuperior: 180000.0,
+    aliquotaNominal: 0.06,
+    deducao: 0.0,
+    percentualIss: 33.5,
+  },
+  {
+    faixa: 2,
+    limiteSuperior: 360000.0,
+    aliquotaNominal: 0.112,
+    deducao: 9360.0,
+    percentualIss: 32.0,
+  },
+  {
+    faixa: 3,
+    limiteSuperior: 720000.0,
+    aliquotaNominal: 0.135,
+    deducao: 17640.0,
+    percentualIss: 32.5,
+  },
+  {
+    faixa: 4,
+    limiteSuperior: 1800000.0,
+    aliquotaNominal: 0.16,
+    deducao: 35640.0,
+    percentualIss: 32.5,
+  },
+  {
+    faixa: 5,
+    limiteSuperior: 3600000.0,
+    aliquotaNominal: 0.21,
+    deducao: 125640.0,
+    percentualIss: 33.5,
+  },
+  {
+    faixa: 6,
+    limiteSuperior: 4800000.0,
+    aliquotaNominal: 0.33,
+    deducao: 648000.0,
+    percentualIss: 0.0,
+  },
+]
+
+export interface ResultadoCalculoAliquotaSimples {
+  rbt12: number
+  faixa: number
+  aliquotaNominal: number
+  aliquotaEfetivaTotal: number
+  aliquotaIss: number
+}
+
+/**
+ * Calcula a alíquota efetiva do Anexo III do Simples Nacional e a alíquota de ISS resultante.
+ * Se rbt12 não for informado, usa o piso da 1ª faixa (R$ 180.000 / 6% nominal / ~2.01% ISS -> 2% mínimo legal).
+ */
+export function calcularAliquotaEfetivaSimplesAnexoIII(
+  rbt12: number = 0,
+): ResultadoCalculoAliquotaSimples {
+  let faixaEncontrada = TABELA_SIMPLES_ANEXO_III[0]
+  for (let f = 0; f < TABELA_SIMPLES_ANEXO_III.length; f++) {
+    if (rbt12 <= TABELA_SIMPLES_ANEXO_III[f].limiteSuperior) {
+      faixaEncontrada = TABELA_SIMPLES_ANEXO_III[f]
+      break
+    }
+  }
+  if (rbt12 > TABELA_SIMPLES_ANEXO_III[TABELA_SIMPLES_ANEXO_III.length - 1].limiteSuperior) {
+    faixaEncontrada = TABELA_SIMPLES_ANEXO_III[TABELA_SIMPLES_ANEXO_III.length - 1]
+  }
+
+  let aliquotaEfetivaTotal = faixaEncontrada.aliquotaNominal
+  if (rbt12 > 180000.0 && faixaEncontrada.deducao > 0) {
+    aliquotaEfetivaTotal =
+      (rbt12 * faixaEncontrada.aliquotaNominal - faixaEncontrada.deducao) / rbt12
+  }
+  if (aliquotaEfetivaTotal < 0.06) {
+    aliquotaEfetivaTotal = 0.06
+  }
+
+  let aliquotaIss = aliquotaEfetivaTotal * (faixaEncontrada.percentualIss / 100)
+  if (aliquotaIss < 0.02) aliquotaIss = 0.02
+  if (aliquotaIss > 0.05) aliquotaIss = 0.05
+
+  const percentualTotalSimples = Number((aliquotaEfetivaTotal * 100).toFixed(2))
+  const percentualIssFinal = Number((aliquotaIss * 100).toFixed(2))
+
+  return {
+    rbt12,
+    faixa: faixaEncontrada.faixa,
+    aliquotaNominal: faixaEncontrada.aliquotaNominal,
+    aliquotaEfetivaTotal: percentualTotalSimples,
+    aliquotaIss: percentualIssFinal,
+  }
+}
+
 /**
  * Analisa os itens e o tomador para determinar automaticamente a retenção de ISS e validar guarda de itens mistos
  */
+// Alias retrocompatíveis com todas as convenções de nomes do projeto
+export const determinarRetencaoIssAutomatica = analisarRetencaoIss
+export const calcularAliquotaSimplesAnexoIII = calcularAliquotaEfetivaSimplesAnexoIII
+
 export function analisarRetencaoIss(
   itens: ItemParaAnaliseRetencao[],
   cliente?: ClienteParaAnaliseRetencao | null,
 ): ResultadoAnaliseRetencaoIss {
-  const isPj = isTomadorPessoaJuridica(cliente?.cpf_cnpj)
+  const doc = extrairDocumentoCliente(cliente)
+  const isPj = isTomadorPessoaJuridica(doc)
 
   const regimeTomador = (cliente?.regime_tributario_tomador || '').trim()
   const classif = (cliente?.classificacao || '').trim()
