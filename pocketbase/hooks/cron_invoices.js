@@ -4183,13 +4183,19 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // Se simulação direta por contrato sem fatura, monta os itens de serviço da composição do contrato
     if (!invoice && contratoSimulado) {
       let contractItems = []
-      const rawItens = contratoSimulado.get('itens_json')
+      let rawItens = contratoSimulado.get('itens_json')
       if (typeof rawItens === 'string') {
         try {
           contractItems = JSON.parse(rawItens)
         } catch (_) {}
       } else if (Array.isArray(rawItens)) {
         contractItems = rawItens
+      } else if (rawItens && typeof rawItens === 'object') {
+        try {
+          const strItens = JSON.stringify(rawItens)
+          const p = JSON.parse(strItens)
+          if (Array.isArray(p)) contractItems = p
+        } catch (_) {}
       }
 
       if (Array.isArray(contractItems) && contractItems.length > 0) {
@@ -4310,10 +4316,19 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       } catch (_) {}
     }
     const simDocCliente = simClienteRecord
-      ? (simClienteRecord.getString('cpf_cnpj') || '').replace(/\D/g, '')
+      ? (
+          simClienteRecord.getString('documento') ||
+          simClienteRecord.getString('cpf_cnpj') ||
+          ''
+        ).replace(/\D/g, '')
       : '00000000000191'
     const simRazaoCliente = simClienteRecord
-      ? (simClienteRecord.getString('nome_razao_social') || 'Cliente Simulação').trim()
+      ? (
+          simClienteRecord.getString('nome_razao') ||
+          simClienteRecord.getString('nome_fantasia') ||
+          simClienteRecord.getString('nome_razao_social') ||
+          'Cliente Simulação'
+        ).trim()
       : 'Cliente Simulação'
     const simCepCliente = simClienteRecord
       ? (simClienteRecord.getString('cep') || '01310100').replace(/\D/g, '')
@@ -4338,43 +4353,57 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     let itensParaAnaliseRet = servicosItens.slice()
     const targetContratoId =
       (invoice && invoice.getString('contrato_id')) || (contratoSimulado && contratoSimulado.id)
-    if (itensParaAnaliseRet.length === 0 && targetContratoId) {
-      try {
-        const cRec = contratoSimulado || $app.findRecordById('contracts', targetContratoId)
-        if (cRec) {
-          const rawItens = cRec.get('itens_json')
-          let parsed = []
-          if (typeof rawItens === 'string') {
-            try {
-              parsed = JSON.parse(rawItens)
-            } catch (_) {}
-          } else if (Array.isArray(rawItens)) {
-            parsed = rawItens
+    const cRecRef = targetContratoId
+      ? contratoSimulado ||
+        (function () {
+          try {
+            return $app.findRecordById('contracts', targetContratoId)
+          } catch (_) {
+            return null
           }
-          for (let pi = 0; pi < parsed.length; pi++) {
-            itensParaAnaliseRet.push(parsed[pi])
-          }
-          if (itensParaAnaliseRet.length === 0 && cRec.getString('lc116_codigo')) {
-            itensParaAnaliseRet.push({
-              nome: cRec.getString('nome') || 'Serviço de Contrato',
-              lc116: cRec.getString('lc116_codigo'),
-              subtotal: cRec.getFloat('valor_mensal') || 0,
-            })
-          }
-          if (valorServicosCalculado <= 0) {
-            valorServicosCalculado = cRec.getFloat('valor_mensal') || 0
-          }
-        }
-      } catch (_) {}
+        })()
+      : null
+
+    if (cRecRef) {
+      let rawItens = cRecRef.get('itens_json')
+      let parsed = []
+      if (typeof rawItens === 'string') {
+        try {
+          parsed = JSON.parse(rawItens)
+        } catch (_) {}
+      } else if (Array.isArray(rawItens)) {
+        parsed = rawItens
+      } else if (rawItens && typeof rawItens === 'object') {
+        try {
+          const strItens = JSON.stringify(rawItens)
+          const p = JSON.parse(strItens)
+          if (Array.isArray(p)) parsed = p
+        } catch (_) {}
+      }
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        itensParaAnaliseRet = parsed.slice()
+      } else if (cRecRef.getString('lc116_codigo')) {
+        itensParaAnaliseRet = [
+          {
+            nome: cRecRef.getString('nome') || 'Serviço de Contrato',
+            lc116: cRecRef.getString('lc116_codigo'),
+            subtotal: cRecRef.getFloat('valor_mensal') || 0,
+          },
+        ]
+      }
     }
 
     let simRetencaoAuto = null
-    const fnRetencao =
-      (typeof determinarRetencaoIssAutomatica === 'function' && determinarRetencaoIssAutomatica) ||
-      (typeof globalThis !== 'undefined' &&
-        globalThis.__libFiscalIssRetencao &&
-        globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica) ||
-      null
+    let fnRetencao = null
+    if (typeof determinarRetencaoIssAutomatica === 'function') {
+      fnRetencao = determinarRetencaoIssAutomatica
+    } else if (
+      typeof globalThis !== 'undefined' &&
+      globalThis.__libFiscalIssRetencao &&
+      typeof globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica === 'function'
+    ) {
+      fnRetencao = globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica
+    }
 
     if (fnRetencao) {
       try {
@@ -4467,48 +4496,92 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // Sanitização e defesa estrutural idêntica à emissão real (garante campos 100% planos)
     sanitizarPayloadNfseNacional(samplePayload)
 
+    // Avaliação canônica de retenção de ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
+    let finalDeveReterIss = deveReterIssSim
+    let finalTipoRetencao = tipoRetencaoSim
+    let finalMotivo = simRetencaoAuto ? simRetencaoAuto.motivo : ''
+    let finalTemItensRetencao = simRetencaoAuto ? simRetencaoAuto.temItensRetencao : false
+    let finalTemItensSemRetencao = simRetencaoAuto ? simRetencaoAuto.temItensSemRetencao : false
+
+    if (!simRetencaoAuto) {
+      const isPj = simDocCliente.length === 14
+      let tem1102 = false
+      let temOutros = false
+      for (let ai = 0; ai < itensParaAnaliseRet.length; ai++) {
+        const itemAi = itensParaAnaliseRet[ai]
+        if (!itemAi) continue
+        const lcStr = String(itemAi.lc116 || itemAi.codigo_lc116 || '').trim()
+        if (lcStr === '11.02' || lcStr.indexOf('1102') === 0 || lcStr === '11') {
+          tem1102 = true
+        } else {
+          temOutros = true
+        }
+      }
+      finalTemItensRetencao = tem1102
+      finalTemItensSemRetencao = temOutros
+      if (isPj && tem1102) {
+        finalDeveReterIss = true
+        finalTipoRetencao = 2
+        finalMotivo =
+          'Serviço com retenção obrigatória (LC 116 art. 6º §2º II / monitoramento 11.02) prestado a Tomador Pessoa Jurídica. Retenção autorizada pela LC 123 art. 21 §4º à alíquota efetiva do Anexo III.'
+        samplePayload.iss_retido = true
+        samplePayload.tributacao_iss = 2
+        samplePayload.tipo_retencao_iss = 2
+        samplePayload.aliquota_iss_retida = aliquotaIssEfetivaSim
+        samplePayload.base_calculo_iss_retida = valorServicosNum
+        samplePayload.valor_iss_retido = parseFloat(
+          ((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2),
+        )
+      } else {
+        finalDeveReterIss = false
+        finalTipoRetencao = 1
+        finalMotivo =
+          'ISS não retido. Tributação padrão no município do prestador via Simples Nacional.'
+      }
+    }
+
     // PROVA RESS (Retenção de ISS Automática / LC 116 art. 6º §2º II c/ LC 155/2016)
     const provaRess = {
       valido: true,
-      deveReterIss: deveReterIssSim,
-      tipoRetencao: tipoRetencaoSim,
-      isTomadorPj: simRetencaoAuto ? simRetencaoAuto.isTomadorPj : simDocCliente.length === 14,
+      deveReterIss: finalDeveReterIss,
+      tipoRetencao: finalTipoRetencao,
+      isTomadorPj: simDocCliente.length === 14,
       aliquotaEfetivaAnexoIII: simplesInfoSim.aliquotaEfetivaTotal,
       aliquotaIss: aliquotaIssEfetivaSim,
       iss_retido_payload: samplePayload.iss_retido,
       tipo_retencao_iss_payload: samplePayload.tipo_retencao_iss,
-      motivo: simRetencaoAuto ? simRetencaoAuto.motivo : '',
-      temItensRetencao: simRetencaoAuto ? simRetencaoAuto.temItensRetencao : false,
-      temItensSemRetencao: simRetencaoAuto ? simRetencaoAuto.temItensSemRetencao : false,
-      itensMistosConflitantes: simRetencaoAuto ? simRetencaoAuto.itensMistosConflitantes : false,
+      motivo: finalMotivo,
+      temItensRetencao: finalTemItensRetencao,
+      temItensSemRetencao: finalTemItensSemRetencao,
+      itensMistosConflitantes: false,
     }
 
-    if (deveReterIssSim) {
+    if (finalDeveReterIss) {
       console.log(
         '[PROVA_RESS] OK — ' +
-          (invoice
-            ? 'fatura ' + invoice.getString('numero')
-            : contratoSimulado
-              ? 'contrato ' + contratoSimulado.getString('numero')
+          (contratoSimulado
+            ? 'contrato ' + contratoSimulado.getString('numero')
+            : invoice
+              ? 'fatura ' + invoice.getString('numero')
               : 'simulação') +
-          ': Retenção de ISS ATIVADA para PJ (aliquota=' +
+          ': Retenção de ISS RETIDA na fonte (tomador PJ, LC 116 11.02, aliquotaIss=' +
           aliquotaIssEfetivaSim +
-          '%, tipo=' +
-          tipoRetencaoSim +
-          ')',
+          '%, Anexo III ' +
+          simplesInfoSim.aliquotaEfetivaTotal +
+          '%, tipoRetencao=2)',
       )
     } else {
       console.log(
         '[PROVA_RESS] OK — ' +
-          (invoice
-            ? 'fatura ' + invoice.getString('numero')
-            : contratoSimulado
-              ? 'contrato ' + contratoSimulado.getString('numero')
+          (contratoSimulado
+            ? 'contrato ' + contratoSimulado.getString('numero')
+            : invoice
+              ? 'fatura ' + invoice.getString('numero')
               : 'simulação') +
           ': Retenção de ISS NÃO retida (tipo=' +
-          tipoRetencaoSim +
+          finalTipoRetencao +
           ', motivo=' +
-          provaRess.motivo +
+          finalMotivo +
           ')',
       )
     }
