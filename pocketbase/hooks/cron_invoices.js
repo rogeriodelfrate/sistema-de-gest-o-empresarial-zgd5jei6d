@@ -9,8 +9,11 @@
 // VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
 // de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
 // (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
-// ReferenceError: load is not defined). O mecanismo correto é require(`${__hooks}/...`),
-// suportado nativamente pelo JSVM (CommonJS, registry compartilhado entre runtimes).
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
 // de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
 // JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
 // e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
@@ -26,24 +29,20 @@
 //     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
 cronAdd('contract_recurring_invoices', '@hourly', () => {
   try {
-    // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
-    // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
-    // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
-    // só então dereferenciar globalThis. Não existe fallback divergente.
-    // Log EXPLÍCITO do caminho de resolução — prova do carregamento por caminho legítimo.
-    let libResCronStatus = 'lib carregada via require(__hooks) no callback (cron faturas)'
-    try {
-      const __libIssRet = require('./lib_fiscal_iss_retencao.js')
-      libResCronStatus =
-        'lib RESOLVIDA via require(__hooks)/module.exports' +
-        (__libIssRet && typeof __libIssRet.determinarRetencaoIssAutomatica === 'function'
-          ? ' (fn presente)'
-          : ' (module.exports SEM fn!)')
-    } catch (errLoadLibRet2) {
-      libResCronStatus =
-        'FALHA ao carregar lib_fiscal_iss_retencao.js via require: ' + String(errLoadLibRet2)
-      console.warn('[LIB_RESS] (cron faturas) ' + libResCronStatus)
-    }
+    // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.584):
+    // Goja NÃO tem load() e require() de arquivo local falha (Invalid module); a única
+    // fonte confiável é o export globalThis.__libFiscalIssRetencao publicado no TOP-LEVEL
+    // da lib pelo loader do Skip Cloud (precedente lib_nfse_nacional). Dereferencia direta —
+    // sem fallback divergente. Log EXPLÍCITO do caminho de resolução.
+    const __libIssRet =
+      (typeof globalThis !== 'undefined' && globalThis.__libFiscalIssRetencao) || null
+    const libResCronStatus =
+      (__libIssRet
+        ? 'lib RESOLVIDA via globalThis.__libFiscalIssRetencao (top-level da lib)'
+        : 'FALHA ESTRUTURAL: globalThis.__libFiscalIssRetencao ausente nesta VM') +
+      (__libIssRet && typeof __libIssRet.determinarRetencaoIssAutomatica === 'function'
+        ? ' (fn presente)'
+        : '')
     console.log('[LIB_RESS] carga da lib no cron faturas: ' + libResCronStatus)
     const libNfseCron = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
     const buildNfseNacionalTributoCampos =
@@ -1079,24 +1078,20 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
 // ROTA POST: DISPARAR ROTINA AGORA
 routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
-  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
-  // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
-  // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
-  // só então dereferenciar globalThis. Não existe fallback divergente.
-  // Log EXPLÍCITO do caminho de resolução — prova do carregamento por caminho legítimo.
-  let libResRotStatus = 'lib carregada via require(__hooks) no callback (rotina de contratos)'
-  try {
-    const __libIssRet = require('./lib_fiscal_iss_retencao.js')
-    libResRotStatus =
-      'lib RESOLVIDA via require(__hooks)/module.exports' +
-      (__libIssRet && typeof __libIssRet.determinarRetencaoIssAutomatica === 'function'
-        ? ' (fn presente)'
-        : ' (module.exports SEM fn!)')
-  } catch (errLoadLibRetRot2) {
-    libResRotStatus =
-      'FALHA ao carregar lib_fiscal_iss_retencao.js via require: ' + String(errLoadLibRetRot2)
-    console.warn('[LIB_RESS] (rotina de contratos) ' + libResRotStatus)
-  }
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.584):
+  // Goja NÃO tem load() e require() de arquivo local falha (Invalid module); a única
+  // fonte confiável é o export globalThis.__libFiscalIssRetencao publicado no TOP-LEVEL
+  // da lib pelo loader do Skip Cloud (precedente lib_nfse_nacional). Dereferencia direta —
+  // sem fallback divergente. Log EXPLÍCITO do caminho de resolução.
+  const __libIssRetRot =
+    (typeof globalThis !== 'undefined' && globalThis.__libFiscalIssRetencao) || null
+  const libResRotStatus =
+    (__libIssRetRot
+      ? 'lib RESOLVIDA via globalThis.__libFiscalIssRetencao (top-level da lib)'
+      : 'FALHA ESTRUTURAL: globalThis.__libFiscalIssRetencao ausente nesta VM') +
+    (__libIssRetRot && typeof __libIssRetRot.determinarRetencaoIssAutomatica === 'function'
+      ? ' (fn presente)'
+      : '')
   console.log('[LIB_RESS] carga da lib na rotina de contratos: ' + libResRotStatus)
   const libNfseRoutine = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
   const buildNfseNacionalTributoCampos =
@@ -2150,8 +2145,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
 
         // REGRA DE RETENÇÃO AUTOMÁTICA DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
-        // v0.0.583 — resolução GARANTIDA da lib canônica (carregada via require(__hooks) no topo
-        // deste callback); dereferencia EXCLUSIVAMENTE o export canônico globalThis.
+        // v0.0.584 — resolução GARANTIDA da lib canônica (top-level publicado pelo loader do
+        // Skip Cloud); dereferencia EXCLUSIVAMENTE o export canônico globalThis.
         const fnRetencaoCron =
           (typeof globalThis !== 'undefined' &&
             globalThis.__libFiscalIssRetencao &&
@@ -3012,24 +3007,20 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
 // ROTA POST: VALIDAR CONTRATO(S) PARA EMISSÃO
 routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
-  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
-  // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
-  // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
-  // só então dereferenciar globalThis. Não existe fallback divergente.
-  // Log EXPLÍCITO do caminho de resolução — prova do carregamento por caminho legítimo.
-  let libResValStatus = 'lib carregada via require(__hooks) no callback (validação de rotina)'
-  try {
-    const __libIssRet = require('./lib_fiscal_iss_retencao.js')
-    libResValStatus =
-      'lib RESOLVIDA via require(__hooks)/module.exports' +
-      (__libIssRet && typeof __libIssRet.determinarRetencaoIssAutomatica === 'function'
-        ? ' (fn presente)'
-        : ' (module.exports SEM fn!)')
-  } catch (errLoadLibRetVal2) {
-    libResValStatus =
-      'FALHA ao carregar lib_fiscal_iss_retencao.js via require: ' + String(errLoadLibRetVal2)
-    console.warn('[LIB_RESS] (validação de rotina) ' + libResValStatus)
-  }
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.584):
+  // Goja NÃO tem load() e require() de arquivo local falha (Invalid module); a única
+  // fonte confiável é o export globalThis.__libFiscalIssRetencao publicado no TOP-LEVEL
+  // da lib pelo loader do Skip Cloud (precedente lib_nfse_nacional). Dereferencia direta —
+  // sem fallback divergente. Log EXPLÍCITO do caminho de resolução.
+  const __libIssRetVal =
+    (typeof globalThis !== 'undefined' && globalThis.__libFiscalIssRetencao) || null
+  const libResValStatus =
+    (__libIssRetVal
+      ? 'lib RESOLVIDA via globalThis.__libFiscalIssRetencao (top-level da lib)'
+      : 'FALHA ESTRUTURAL: globalThis.__libFiscalIssRetencao ausente nesta VM') +
+    (__libIssRetVal && typeof __libIssRetVal.determinarRetencaoIssAutomatica === 'function'
+      ? ' (fn presente)'
+      : '')
   console.log('[LIB_RESS] carga da lib na validação de rotina: ' + libResValStatus)
   const libNfseVal = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
   const buildNfseNacionalTributoCampos =
@@ -3851,24 +3842,20 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
  * GET /backend/v1/fiscal/simulate-nfsen-payload?invoice_id=...
  */
 routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
-  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
-  // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
-  // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
-  // só então dereferenciar globalThis. Não existe fallback divergente.
-  // Log EXPLÍCITO do caminho de resolução — prova em [DEBUG_SIM].
-  let libResSimStatus = 'lib carregada via require(__hooks) no callback'
-  try {
-    const __libIssRet = require('./lib_fiscal_iss_retencao.js')
-    libResSimStatus =
-      'lib RESOLVIDA via require(__hooks)/module.exports' +
-      (__libIssRet && typeof __libIssRet.determinarRetencaoIssAutomatica === 'function'
-        ? ' (fn presente)'
-        : ' (module.exports SEM fn!)')
-  } catch (errLoadLibRetSim2) {
-    libResSimStatus =
-      'FALHA ao carregar lib_fiscal_iss_retencao.js via require: ' + String(errLoadLibRetSim2)
-    console.warn('[LIB_RESS] (simulação) ' + libResSimStatus)
-  }
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.584):
+  // Goja NÃO tem load() e require() de arquivo local falha (Invalid module); a única
+  // fonte confiável é o export globalThis.__libFiscalIssRetencao publicado no TOP-LEVEL
+  // da lib pelo loader do Skip Cloud (precedente lib_nfse_nacional). Dereferencia direta —
+  // sem fallback divergente. Log EXPLÍCITO do caminho de resolução — prova em [DEBUG_SIM].
+  const __libIssRetSim =
+    (typeof globalThis !== 'undefined' && globalThis.__libFiscalIssRetencao) || null
+  const libResSimStatus =
+    (__libIssRetSim
+      ? 'lib RESOLVIDA via globalThis.__libFiscalIssRetencao (top-level da lib)'
+      : 'FALHA ESTRUTURAL: globalThis.__libFiscalIssRetencao ausente nesta VM') +
+    (__libIssRetSim && typeof __libIssRetSim.determinarRetencaoIssAutomatica === 'function'
+      ? ' (fn presente)'
+      : '')
   console.log('[DEBUG_SIM] [LIB_RESS] carga da lib: ' + libResSimStatus)
   const libNfseSim = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
   const buildNfseNacionalTributoCampos =
@@ -4551,11 +4538,11 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       }
     }
 
-    // RESOLUÇÃO GARANTIDA (v0.0.581): a simulação usa a MESMA função de retenção
+    // RESOLUÇÃO GARANTIDA (v0.0.584): a simulação usa a MESMA função de retenção
     // automática de ISS que a emissão real — determinarRetencaoIssAutomatica da
     // lib canônica (lib_fiscal_iss_retencao.js, LC 116 art. 6º §2º II c/c LC 123
-    // art. 21 §4º). A lib é carregada via require(__hooks) no TOPO deste callback (mesma VM
-    // do pool) e resolvida EXCLUSIVAMENTE pelo export canônico globalThis.
+    // art. 21 §4º). A lib é publicada no TOP-LEVEL pelo loader do Skip Cloud e
+    // resolvida EXCLUSIVAMENTE pelo export canônico globalThis.
     // NÃO existe fallback divergente: sem a lib, a simulação reporta falha estrutural.
     let simRetencaoAuto = null
     let fnRetencao = null
@@ -4568,14 +4555,14 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       ) {
         fnRetencao = globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica
         viaRetencao =
-          'globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica (carga legitima via require(__hooks) no callback)'
+          'globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica (top-level da lib, loader Skip Cloud)'
       } else if (
         typeof globalThis !== 'undefined' &&
         typeof globalThis.determinarRetencaoIssAutomatica === 'function'
       ) {
         fnRetencao = globalThis.determinarRetencaoIssAutomatica
         viaRetencao =
-          'globalThis.determinarRetencaoIssAutomatica (carga legitima via require(__hooks) no callback)'
+          'globalThis.determinarRetencaoIssAutomatica (top-level da lib, loader Skip Cloud)'
       }
     } catch (errResSim) {
       console.warn(
@@ -4586,7 +4573,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     console.log(
       '[DEBUG_SIM] resolucao retencao: lib=' +
         (typeof globalThis !== 'undefined' && globalThis.__libFiscalIssRetencao
-          ? 'RESOLVIDA (carga legitima via require(__hooks) no callback)'
+          ? 'RESOLVIDA (top-level da lib, loader Skip Cloud)'
           : 'AUSENTE — FALHA ESTRUTURAL') +
         ', fnRetencao=' +
         (fnRetencao ? 'resolvida via ' + viaRetencao : 'NULL'),

@@ -14,8 +14,11 @@
 // VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
 // de produção v0.0.452): a carga via load() NÃO reconcilia escopos entre pools de VM do JSVM
 // (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
-// ReferenceError: load is not defined). O mecanismo correto é require(`${__hooks}/...`),
-// suportado nativamente pelo JSVM (CommonJS, registry compartilhado entre runtimes).
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
 // (goja) — funções declaradas em fiscal_nfse_nacional_payload.js não são vistas aqui. Por
 // isso: (1) o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload);
 // (2) AQUI, no topo do callback, o export global é perceptado ANTES do uso (forward
@@ -23,24 +26,20 @@
 // ainda não existir (carga em outro pool), o módulo é carregado no momento pelo require().
 // A carga simples no fim do arquivo (carga tardia) NÃO resolve — não é a fonte da função.
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
-  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.583):
-  // load() NÃO EXISTE no runtime Goja ([LIB_RESS] ReferenceError provado em v0.0.582).
-  // O mecanismo correto do JSVM é require(`${__hooks}/...`) — CommonJS com registry
-  // compartilhado entre os runtimes do pool; a lib resolve via module.exports e também
-  // publica globalThis dentro do próprio módulo carregado. Não existe fallback divergente.
-  let libResEmitStatus = 'lib carregada via require(__hooks) no callback (emissão manual)'
-  try {
-    const __libIssRet = require('./lib_fiscal_iss_retencao.js')
-    libResEmitStatus =
-      'lib RESOLVIDA via require(__hooks)/module.exports' +
-      (__libIssRet && typeof __libIssRet.determinarRetencaoIssAutomatica === 'function'
-        ? ' (fn presente)'
-        : ' (module.exports SEM fn!)')
-  } catch (errLoadLibRetEmit2) {
-    libResEmitStatus =
-      'FALHA ao carregar lib_fiscal_iss_retencao.js via require: ' + String(errLoadLibRetEmit2)
-    console.warn('[LIB_RESS] (emissão manual) ' + libResEmitStatus)
-  }
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.584):
+  // Goja NÃO tem load() e require() de arquivo local falha (Invalid module); a única
+  // fonte confiável é o export globalThis.__libFiscalIssRetencao publicado no TOP-LEVEL
+  // da lib pelo loader do Skip Cloud (precedente lib_nfse_nacional). Dereferencia direta —
+  // sem fallback divergente. Log EXPLÍCITO do caminho de resolução.
+  const __libIssRetEmit =
+    (typeof globalThis !== 'undefined' && globalThis.__libFiscalIssRetencao) || null
+  const libResEmitStatus =
+    (__libIssRetEmit
+      ? 'lib RESOLVIDA via globalThis.__libFiscalIssRetencao (top-level da lib)'
+      : 'FALHA ESTRUTURAL: globalThis.__libFiscalIssRetencao ausente nesta VM') +
+    (__libIssRetEmit && typeof __libIssRetEmit.determinarRetencaoIssAutomatica === 'function'
+      ? ' (fn presente)'
+      : '')
   console.log('[LIB_RESS] carga da lib na emissão manual: ' + libResEmitStatus)
   // Resolução do módulo canônico compartilhado lib_nfse_nacional.js
   const libNfse = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
@@ -1663,8 +1662,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const aliquotaSimplesTotal = simplesInfo.aliquotaEfetivaTotal // ex.: 6.00 (%)
 
       // REGRA AUTOMÁTICA DE RETENÇÃO DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
-      // v0.0.583 — resolução GARANTIDA da lib canônica (carregada via require(__hooks) no topo
-      // deste callback); dereferencia EXCLUSIVAMENTE o export canônico globalThis.
+      // v0.0.584 — resolução GARANTIDA da lib canônica (top-level publicado pelo loader do
+      // Skip Cloud); dereferencia EXCLUSIVAMENTE o export canônico globalThis.
       const fnRetencaoEmit =
         (typeof globalThis !== 'undefined' &&
           globalThis.__libFiscalIssRetencao &&
