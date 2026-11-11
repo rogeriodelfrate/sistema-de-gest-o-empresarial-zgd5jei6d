@@ -20,6 +20,25 @@
 // ainda não existir (carga em outro pool), o módulo é carregado no momento pelo load().
 // A carga simples no fim do arquivo (load tardio) NÃO resolve — não é a fonte da função.
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
+  // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
+  // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
+  // só então dereferenciar globalThis. Não existe fallback divergente.
+  // Log EXPLÍCITO do caminho de resolução — prova do carregamento por caminho legítimo.
+  let libResEmitStatus = 'lib carregada via load() no callback (emissão manual)'
+  try {
+    load('lib_fiscal_iss_retencao.js')
+  } catch (errLoadLibRetEmit1) {
+    try {
+      load('pocketbase/hooks/lib_fiscal_iss_retencao.js')
+      libResEmitStatus = 'lib carregada via load() (pocketbase/hooks/lib_fiscal_iss_retencao.js)'
+    } catch (errLoadLibRetEmit2) {
+      libResEmitStatus =
+        'FALHA ao carregar lib_fiscal_iss_retencao.js: ' + String(errLoadLibRetEmit2)
+      console.warn('[LIB_RESS] (emissão manual) ' + libResEmitStatus)
+    }
+  }
+  console.log('[LIB_RESS] carga da lib na emissão manual: ' + libResEmitStatus)
   // Resolução do módulo canônico compartilhado lib_nfse_nacional.js
   const libNfse = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
   const buildNfseNacionalTributoCampos = libNfse
@@ -1641,16 +1660,45 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const aliquotaSimplesTotal = simplesInfo.aliquotaEfetivaTotal // ex.: 6.00 (%)
 
       // REGRA AUTOMÁTICA DE RETENÇÃO DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
+      // v0.0.581 — resolução GARANTIDA da lib canônica (carregada via load() no topo
+      // deste callback); dereferencia EXCLUSIVAMENTE o export canônico globalThis.
+      const fnRetencaoEmit =
+        (typeof globalThis !== 'undefined' &&
+          globalThis.__libFiscalIssRetencao &&
+          typeof globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica === 'function' &&
+          globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica) ||
+        (typeof globalThis !== 'undefined' &&
+          typeof globalThis.determinarRetencaoIssAutomatica === 'function' &&
+          globalThis.determinarRetencaoIssAutomatica) ||
+        null
       let analiseRetencaoAuto = null
-      if (typeof determinarRetencaoIssAutomatica === 'function') {
+      if (fnRetencaoEmit) {
         try {
-          analiseRetencaoAuto = determinarRetencaoIssAutomatica(listaSrv, cliente)
+          analiseRetencaoAuto = fnRetencaoEmit(listaSrv, cliente)
+          console.log(
+            '[LIB_RESS] (emissão manual) lib canônica de retenção aplicada: deveReterIss=' +
+              analiseRetencaoAuto.deveReterIss +
+              ', tipoRetencao=' +
+              analiseRetencaoAuto.tipoRetencao,
+          )
         } catch (errAnaliseRet) {
           console.warn(
             '[route_provider_emit] Erro na analise automatica de retencao:',
             errAnaliseRet,
           )
         }
+      }
+      // GUARDA ESTRUTURAL (v0.0.581): sem a lib canônica NÃO existe emissão manual —
+      // nenhum caminho pode emitir NFS-e sem a análise de retenção (fonte única de verdade).
+      if (!analiseRetencaoAuto) {
+        console.error(
+          '[LIB_RESS] FALHA (emissão manual): lib_fiscal_iss_retencao não resolvível nesta VM — emissão abortada.',
+        )
+        return e.json(500, {
+          sucesso: false,
+          erro: 'GUARDA LIB_RESS: lib canônica de retenção de ISS (lib_fiscal_iss_retencao.js) não resolvível — emissão abortada (v0.0.581).',
+          codigo_erro: 'LIB_RESS_INDISPONIVEL',
+        })
       }
 
       // GUARDA DE ITENS MISTOS (serviço com retenção vs sem retenção na mesma nota para cliente PJ)

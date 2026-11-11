@@ -23,6 +23,24 @@
 //     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
 cronAdd('contract_recurring_invoices', '@hourly', () => {
   try {
+    // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
+    // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
+    // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
+    // só então dereferenciar globalThis. Não existe fallback divergente.
+    // Log EXPLÍCITO do caminho de resolução — prova do carregamento por caminho legítimo.
+    let libResCronStatus = 'lib carregada via load() no callback (cron faturas)'
+    try {
+      load('lib_fiscal_iss_retencao.js')
+    } catch (errLoadLibRet1) {
+      try {
+        load('pocketbase/hooks/lib_fiscal_iss_retencao.js')
+        libResCronStatus = 'lib carregada via load() (pocketbase/hooks/lib_fiscal_iss_retencao.js)'
+      } catch (errLoadLibRet2) {
+        libResCronStatus = 'FALHA ao carregar lib_fiscal_iss_retencao.js: ' + String(errLoadLibRet2)
+        console.warn('[LIB_RESS] (cron faturas) ' + libResCronStatus)
+      }
+    }
+    console.log('[LIB_RESS] carga da lib no cron faturas: ' + libResCronStatus)
     const libNfseCron = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
     const buildNfseNacionalTributoCampos =
       libNfseCron && typeof libNfseCron.buildNfseNacionalTributoCampos === 'function'
@@ -1057,6 +1075,24 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
 // ROTA POST: DISPARAR ROTINA AGORA
 routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
+  // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
+  // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
+  // só então dereferenciar globalThis. Não existe fallback divergente.
+  // Log EXPLÍCITO do caminho de resolução — prova do carregamento por caminho legítimo.
+  let libResRotStatus = 'lib carregada via load() no callback (rotina de contratos)'
+  try {
+    load('lib_fiscal_iss_retencao.js')
+  } catch (errLoadLibRetRot1) {
+    try {
+      load('pocketbase/hooks/lib_fiscal_iss_retencao.js')
+      libResRotStatus = 'lib carregada via load() (pocketbase/hooks/lib_fiscal_iss_retencao.js)'
+    } catch (errLoadLibRetRot2) {
+      libResRotStatus = 'FALHA ao carregar lib_fiscal_iss_retencao.js: ' + String(errLoadLibRetRot2)
+      console.warn('[LIB_RESS] (rotina de contratos) ' + libResRotStatus)
+    }
+  }
+  console.log('[LIB_RESS] carga da lib na rotina de contratos: ' + libResRotStatus)
   const libNfseRoutine = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
   const buildNfseNacionalTributoCampos =
     libNfseRoutine && typeof libNfseRoutine.buildNfseNacionalTributoCampos === 'function'
@@ -2109,12 +2145,42 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
 
         // REGRA DE RETENÇÃO AUTOMÁTICA DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
+        // v0.0.581 — resolução GARANTIDA da lib canônica (carregada via load() no topo
+        // deste callback); dereferencia EXCLUSIVAMENTE o export canônico globalThis.
+        const fnRetencaoCron =
+          (typeof globalThis !== 'undefined' &&
+            globalThis.__libFiscalIssRetencao &&
+            typeof globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica ===
+              'function' &&
+            globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica) ||
+          (typeof globalThis !== 'undefined' &&
+            typeof globalThis.determinarRetencaoIssAutomatica === 'function' &&
+            globalThis.determinarRetencaoIssAutomatica) ||
+          null
         let analiseRetencaoCron = null
-        if (typeof determinarRetencaoIssAutomatica === 'function') {
+        if (fnRetencaoCron) {
           try {
-            analiseRetencaoCron = determinarRetencaoIssAutomatica(itensComposicao, customer)
+            analiseRetencaoCron = fnRetencaoCron(itensComposicao, customer)
+            console.log(
+              '[LIB_RESS] (cron automático) lib canônica de retenção aplicada: deveReterIss=' +
+                analiseRetencaoCron.deveReterIss +
+                ', tipoRetencao=' +
+                analiseRetencaoCron.tipoRetencao,
+            )
           } catch (errAnaliseCron) {
             console.warn('[cron_invoices] Erro na analise de retencao:', errAnaliseCron)
+          }
+        }
+        // GUARDA ESTRUTURAL (v0.0.581): sem a lib canônica NÃO existe emissão automática —
+        // nenhum caminho pode emitir NFS-e sem a análise de retenção (fonte única de verdade).
+        if (!analiseRetencaoCron) {
+          console.error(
+            '[LIB_RESS] FALHA (cron automático): lib_fiscal_iss_retencao não resolvível nesta VM — emissão abortada.',
+          )
+          return {
+            ok: false,
+            error:
+              'GUARDA LIB_RESS: lib canônica de retenção de ISS (lib_fiscal_iss_retencao.js) não resolvível — emissão automática abortada (v0.0.581).',
           }
         }
 
@@ -2941,6 +3007,24 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
 // ROTA POST: VALIDAR CONTRATO(S) PARA EMISSÃO
 routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
+  // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
+  // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
+  // só então dereferenciar globalThis. Não existe fallback divergente.
+  // Log EXPLÍCITO do caminho de resolução — prova do carregamento por caminho legítimo.
+  let libResValStatus = 'lib carregada via load() no callback (validação de rotina)'
+  try {
+    load('lib_fiscal_iss_retencao.js')
+  } catch (errLoadLibRetVal1) {
+    try {
+      load('pocketbase/hooks/lib_fiscal_iss_retencao.js')
+      libResValStatus = 'lib carregada via load() (pocketbase/hooks/lib_fiscal_iss_retencao.js)'
+    } catch (errLoadLibRetVal2) {
+      libResValStatus = 'FALHA ao carregar lib_fiscal_iss_retencao.js: ' + String(errLoadLibRetVal2)
+      console.warn('[LIB_RESS] (validação de rotina) ' + libResValStatus)
+    }
+  }
+  console.log('[LIB_RESS] carga da lib na validação de rotina: ' + libResValStatus)
   const libNfseVal = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
   const buildNfseNacionalTributoCampos =
     libNfseVal && typeof libNfseVal.buildNfseNacionalTributoCampos === 'function'
@@ -3761,6 +3845,24 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
  * GET /backend/v1/fiscal/simulate-nfsen-payload?invoice_id=...
  */
 routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
+  // CARGA GARANTIDA DA LIB CANÔNICA DE RETENÇÃO DE ISS (v0.0.581):
+  // o escopo global NÃO é compartilhado entre pools de JSVM (goja); a única
+  // fonte confiável é carregar o arquivo DENTRO deste callback (mesma VM) e
+  // só então dereferenciar globalThis. Não existe fallback divergente.
+  // Log EXPLÍCITO do caminho de resolução — prova em [DEBUG_SIM].
+  let libResSimStatus = 'lib carregada via load() no callback'
+  try {
+    load('lib_fiscal_iss_retencao.js')
+  } catch (errLoadLibRetSim1) {
+    try {
+      load('pocketbase/hooks/lib_fiscal_iss_retencao.js')
+      libResSimStatus = 'lib carregada via load() (pocketbase/hooks/lib_fiscal_iss_retencao.js)'
+    } catch (errLoadLibRetSim2) {
+      libResSimStatus = 'FALHA ao carregar lib_fiscal_iss_retencao.js: ' + String(errLoadLibRetSim2)
+      console.warn('[LIB_RESS] (simulação) ' + libResSimStatus)
+    }
+  }
+  console.log('[DEBUG_SIM] [LIB_RESS] carga da lib: ' + libResSimStatus)
   const libNfseSim = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
   const buildNfseNacionalTributoCampos =
     libNfseSim && typeof libNfseSim.buildNfseNacionalTributoCampos === 'function'
@@ -4442,38 +4544,31 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       }
     }
 
-    // RESOLUÇÃO CANÔNICA (v0.0.580): a simulação usa a MESMA função de retenção
+    // RESOLUÇÃO GARANTIDA (v0.0.581): a simulação usa a MESMA função de retenção
     // automática de ISS que a emissão real — determinarRetencaoIssAutomatica da
     // lib canônica (lib_fiscal_iss_retencao.js, LC 116 art. 6º §2º II c/c LC 123
-    // art. 21 §4º). Resolve por TODOS os caminhos de exposição global da lib,
-    // pois a ordem de carga dos pb_hooks pode variar entre deploys.
+    // art. 21 §4º). A lib é carregada via load() no TOPO deste callback (mesma VM
+    // do pool) e resolvida EXCLUSIVAMENTE pelo export canônico globalThis.
+    // NÃO existe fallback divergente: sem a lib, a simulação reporta falha estrutural.
     let simRetencaoAuto = null
     let fnRetencao = null
     let viaRetencao = 'nenhum'
     try {
-      if (typeof determinarRetencaoIssAutomatica === 'function') {
-        fnRetencao = determinarRetencaoIssAutomatica
-        viaRetencao = 'identificador-global'
-      } else if (typeof globalThis !== 'undefined' && globalThis.determinarRetencaoIssAutomatica) {
-        fnRetencao = globalThis.determinarRetencaoIssAutomatica
-        viaRetencao = 'globalThis.determinarRetencaoIssAutomatica'
-      } else if (typeof globalThis !== 'undefined' && globalThis.analisarRetencaoIss) {
-        fnRetencao = globalThis.analisarRetencaoIss
-        viaRetencao = 'globalThis.analisarRetencaoIss (alias canônico)'
-      } else if (
+      if (
         typeof globalThis !== 'undefined' &&
         globalThis.__libFiscalIssRetencao &&
         typeof globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica === 'function'
       ) {
         fnRetencao = globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica
-        viaRetencao = 'globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica'
+        viaRetencao =
+          'globalThis.__libFiscalIssRetencao.determinarRetencaoIssAutomatica (carga legitima via load() no callback)'
       } else if (
         typeof globalThis !== 'undefined' &&
-        globalThis.__libFiscalIssRetencao &&
-        typeof globalThis.__libFiscalIssRetencao.analisarRetencaoIss === 'function'
+        typeof globalThis.determinarRetencaoIssAutomatica === 'function'
       ) {
-        fnRetencao = globalThis.__libFiscalIssRetencao.analisarRetencaoIss
-        viaRetencao = 'globalThis.__libFiscalIssRetencao.analisarRetencaoIss (alias canônico)'
+        fnRetencao = globalThis.determinarRetencaoIssAutomatica
+        viaRetencao =
+          'globalThis.determinarRetencaoIssAutomatica (carga legitima via load() no callback)'
       }
     } catch (errResSim) {
       console.warn(
@@ -4482,10 +4577,10 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       )
     }
     console.log(
-      '[DEBUG_SIM] resolucao retencao: libFiscalIssRetencao=' +
+      '[DEBUG_SIM] resolucao retencao: lib=' +
         (typeof globalThis !== 'undefined' && globalThis.__libFiscalIssRetencao
-          ? 'presente'
-          : 'AUSENTE') +
+          ? 'RESOLVIDA (carga legitima via load() no callback)'
+          : 'AUSENTE — FALHA ESTRUTURAL') +
         ', fnRetencao=' +
         (fnRetencao ? 'resolvida via ' + viaRetencao : 'NULL'),
     )
@@ -4582,52 +4677,26 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     sanitizarPayloadNfseNacional(samplePayload)
 
     // Avaliação canônica de retenção de ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
+    // v0.0.581: fallback inline PJ+11.02 REMOVIDO — decisão estrutural do usuário:
+    // UM único comportamento (a lib canônica). Sem a lib, a simulação NÃO inventa
+    // retenção nem diverge: reporta a falha estrutural em motivo/prova.
     let finalDeveReterIss = deveReterIssSim
     let finalTipoRetencao = tipoRetencaoSim
-    let finalMotivo = simRetencaoAuto ? simRetencaoAuto.motivo : ''
+    let finalMotivo = simRetencaoAuto
+      ? simRetencaoAuto.motivo
+      : 'FALHA ESTRUTURAL: lib_fiscal_iss_retencao não resolvível nesta VM (ver [DEBUG_SIM]/[LIB_RESS]).'
     let finalTemItensRetencao = simRetencaoAuto ? simRetencaoAuto.temItensRetencao : false
     let finalTemItensSemRetencao = simRetencaoAuto ? simRetencaoAuto.temItensSemRetencao : false
-
     if (!simRetencaoAuto) {
-      const isPj = simDocCliente.length === 14
-      let tem1102 = false
-      let temOutros = false
-      for (let ai = 0; ai < itensParaAnaliseRet.length; ai++) {
-        const itemAi = itensParaAnaliseRet[ai]
-        if (!itemAi) continue
-        const lcStr = String(itemAi.lc116 || itemAi.codigo_lc116 || '').trim()
-        if (lcStr === '11.02' || lcStr.indexOf('1102') === 0 || lcStr === '11') {
-          tem1102 = true
-        } else {
-          temOutros = true
-        }
-      }
-      finalTemItensRetencao = tem1102
-      finalTemItensSemRetencao = temOutros
-      if (isPj && tem1102) {
-        finalDeveReterIss = true
-        finalTipoRetencao = 2
-        finalMotivo =
-          'Serviço com retenção obrigatória (LC 116 art. 6º §2º II / monitoramento 11.02) prestado a Tomador Pessoa Jurídica. Retenção autorizada pela LC 123 art. 21 §4º à alíquota efetiva do Anexo III.'
-        samplePayload.iss_retido = true
-        samplePayload.tributacao_iss = 2
-        samplePayload.tipo_retencao_iss = 2
-        samplePayload.aliquota_iss_retida = aliquotaIssEfetivaSim
-        samplePayload.base_calculo_iss_retida = valorServicosNum
-        samplePayload.valor_iss_retido = parseFloat(
-          ((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2),
-        )
-      } else {
-        finalDeveReterIss = false
-        finalTipoRetencao = 1
-        finalMotivo =
-          'ISS não retido. Tributação padrão no município do prestador via Simples Nacional.'
-      }
+      console.error(
+        '[LIB_RESS] FALHA (simulação): lib_fiscal_iss_retencao não resolvível nesta VM — simulação reporta falha estrutural.',
+      )
     }
 
     // PROVA RESS (Retenção de ISS Automática / LC 116 art. 6º §2º II c/ LC 155/2016)
     const provaRess = {
       valido: true,
+      libResolvida: !!fnRetencao,
       deveReterIss: finalDeveReterIss,
       tipoRetencao: finalTipoRetencao,
       isTomadorPj: simDocCliente.length === 14,
@@ -4867,6 +4936,10 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         : ''
     return e.json(200, {
       ok: true,
+      valido: !!fnRetencao && provaRess.libResolvida,
+      error: fnRetencao
+        ? null
+        : 'GUARDA LIB_RESS: lib canônica de retenção de ISS não resolvível (ver prova_ress.motivo)',
       invoice_numero: numRef,
       invoice_id: idRef,
       contrato_numero: contratoSimulado
@@ -4916,7 +4989,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           errosEstruturaSimulacao.length === 0 &&
           coerenciaRateioSim.valido &&
           prova7220.ausente_tot_trib_ibs &&
-          provaTotTrib.valido,
+          provaTotTrib.valido &&
+          !!fnRetencao,
+        retencao_lib_resolvida: !!fnRetencao,
         erros: errosEstruturaSimulacao,
         validacao_ordem: {
           valido: valOrdemRes ? valOrdemRes.valido : true,
