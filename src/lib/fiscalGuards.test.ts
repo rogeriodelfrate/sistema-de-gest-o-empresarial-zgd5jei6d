@@ -1,6 +1,42 @@
 // src/lib/fiscalGuards.test.ts
 import { describe, it, expect } from 'vitest'
-import { validarCoerenciaIeContribuinteDestinatario } from './fiscalGuards'
+import {
+  validarCoerenciaIeContribuinteDestinatario,
+  validarTotTribSimplesNfseNacional,
+} from './fiscalGuards'
+
+describe('validarTotTribSimplesNfseNacional', () => {
+  it('aprova payload com pTotTribSN e sem indTotTrib para optante Simples Nacional (E0712)', () => {
+    const res = validarTotTribSimplesNfseNacional({
+      isSimplesNacional: true,
+      percentualTotalTributosSimplesNacional: 2.0,
+      indicadorTotalTributacao: undefined,
+    })
+    expect(res.valido).toBe(true)
+    expect(res.inconsistencias).toHaveLength(0)
+  })
+
+  it('rejeita payload com indicador_total_tributacao para optante Simples Nacional (E0712)', () => {
+    const res = validarTotTribSimplesNfseNacional({
+      isSimplesNacional: true,
+      percentualTotalTributosSimplesNacional: 2.0,
+      indicadorTotalTributacao: 0,
+    })
+    expect(res.valido).toBe(false)
+    expect(res.codigo).toBe('E0712_TOTTRIB_INVALIDO')
+    expect(res.erro).toContain('indicador_total_tributacao')
+  })
+
+  it('rejeita payload sem percentual_total_tributos_simples_nacional para optante Simples Nacional', () => {
+    const res = validarTotTribSimplesNfseNacional({
+      isSimplesNacional: true,
+      percentualTotalTributosSimplesNacional: null,
+      indicadorTotalTributacao: undefined,
+    })
+    expect(res.valido).toBe(false)
+    expect(res.erro).toContain('percentual_total_tributos_simples_nacional')
+  })
+})
 
 describe('validarCoerenciaIeContribuinteDestinatario', () => {
   it('permite cliente PJ contribuinte com IE válida (caso IRIA pós-correção)', () => {

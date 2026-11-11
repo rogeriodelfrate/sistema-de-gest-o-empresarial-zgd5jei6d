@@ -28,18 +28,29 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       libNfseCron && typeof libNfseCron.buildNfseNacionalTributoCampos === 'function'
         ? libNfseCron.buildNfseNacionalTributoCampos
         : function (fs, cs, opSimpNacEnum) {
-            // GUARDA 7220 INCONDICIONAL (v0.0.567): o fallback NUNCA inclui os campos
-            // valor_total_tributos_* (montam totTrib/IBSTot/totTribSN — rejeição 7220
-            // para emitente Simples) nem inventa NBS/IBS-CBS. GUARDA 5103 (v0.0.570):
-            // totTrib é OBRIGATÓRIO no XSD (CHOICE c/ filho único) — SEMPRE indTotTrib=0.
-            return {
+            // REGRA E0712 / Simples Nacional (v0.0.573):
+            // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+            // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
+            const isOptanteSimples = String(opSimpNacEnum) !== '1'
+            const campos = {
               situacao_tributaria_pis_cofins: '01',
               finalidade_emissao: '0',
               consumidor_final: 0,
               indicador_destinatario: 0,
               codigo_indicador_operacao: '100301',
-              indicador_total_tributacao: 0,
             }
+            if (isOptanteSimples) {
+              let pctSN = 2.0
+              try {
+                if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+                else if (cs && cs.getFloat('aliquota_simples'))
+                  pctSN = cs.getFloat('aliquota_simples')
+              } catch (_) {}
+              campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+            } else {
+              campos.indicador_total_tributacao = 0
+            }
+            return campos
           }
     const debugNfseNacionalPayload =
       libNfseCron && typeof libNfseCron.debugNfseNacionalPayload === 'function'
@@ -57,29 +68,34 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       libNfseCron && typeof libNfseCron.sanitizarPayloadNfseNacional === 'function'
         ? libNfseCron.sanitizarPayloadNfseNacional
         : function (p) {
-            // GUARDA 7220 INCONDICIONAL (v0.0.566): fallback NUNCA é no-op — a limpeza
-            // do grupo totTrib/IBSTot/IBS-CBS/cNBS é inline, sem depender de lib.
+            // REGRA E0712 (v0.0.573): percentual_total_tributos_simples_nacional é PRESERVADO
+            // para emitente ME/EPP (Simples). Remove apenas lixo aninhado e indTotTrib proibido para ME/EPP.
             if (!p || typeof p !== 'object') return p
-            var proibidas7220 = [
-              'totTrib',
-              'tot_trib',
-              'totTribSN',
-              'tot_trib_sn',
-              'IBSTot',
-              'ibsTot',
-              'percentual_total_tributos_simples_nacional',
-              'percentual_total_tributos_federais',
-              'percentual_total_tributos_estaduais',
-              'percentual_total_tributos_municipais',
-              'valor_total_tributos_federais',
-              'valor_total_tributos_estaduais',
-              'valor_total_tributos_municipais',
-              'valor_total_tributos',
-              'ibs_cbs_classificacao_tributaria',
-              'ibs_cbs_situacao_tributaria',
-              'codigo_nbs',
-            ]
-            for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
+            delete p.totTrib
+            delete p.tot_trib
+            delete p.totTribSN
+            delete p.tot_trib_sn
+            delete p.IBSTot
+            delete p.ibsTot
+            delete p.indTotTrib
+            delete p.informar_valor_total_tributos
+            delete p.valor_total_tributos
+            delete p.indicador_total_tributos
+            delete p.percentual_total_tributos_federais
+            delete p.percentual_total_tributos_estaduais
+            delete p.percentual_total_tributos_municipais
+            delete p.valor_total_tributos_federais
+            delete p.valor_total_tributos_estaduais
+            delete p.valor_total_tributos_municipais
+            delete p.ibs_cbs_classificacao_tributaria
+            delete p.ibs_cbs_situacao_tributaria
+            delete p.codigo_nbs
+            const isSimples =
+              String(p.optante_simples_nacional) !== '1' ||
+              String(p.codigo_opcao_simples_nacional || '') === '3'
+            if (isSimples) {
+              delete p.indicador_total_tributacao
+            }
             return p
           }
     const resolverCIndOpNfseNacional =
@@ -1046,17 +1062,23 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     libNfseRoutine && typeof libNfseRoutine.buildNfseNacionalTributoCampos === 'function'
       ? libNfseRoutine.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
-          // GUARDA 7220 (v0.0.563): fallback espelha a lib — emitente Simples NÃO envia
-          // NENHUM campo do grupo totTrib/IBSTot nem IBS/CBS (totTribSN rejeitado pelo XSD).
+          // REGRA E0712 / Simples Nacional (v0.0.573):
+          // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+          // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
           if (String(opSimpNacEnum) !== '1') {
+            let pctSN = 2.0
+            try {
+              if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+              else if (cs && cs.getFloat('aliquota_simples'))
+                pctSN = cs.getFloat('aliquota_simples')
+            } catch (_) {}
             return {
               situacao_tributaria_pis_cofins: '01',
               finalidade_emissao: '0',
               consumidor_final: 0,
               indicador_destinatario: 0,
               codigo_indicador_operacao: '100301',
-              // GUARDA 5103 (v0.0.570): totTrib obrigatório no XSD (filho único) — indTotTrib=0.
-              indicador_total_tributacao: 0,
+              percentual_total_tributos_simples_nacional: Math.round(pctSN * 100) / 100,
             }
           }
           return {
@@ -1067,8 +1089,6 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             consumidor_final: 0,
             indicador_destinatario: 0,
             codigo_indicador_operacao: '100301',
-            // GUARDA 5103 (v0.0.570): espelha a lib — valor_total_tributos_* NUNCA sai
-            // aqui (são descartados pelo sanitize e montam totTrib extra no XML).
             indicador_total_tributacao: 0,
           }
         }
@@ -1088,45 +1108,50 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     libNfseRoutine && typeof libNfseRoutine.sanitizarPayloadNfseNacional === 'function'
       ? libNfseRoutine.sanitizarPayloadNfseNacional
       : function (p) {
-          // GUARDA 7220 INCONDICIONAL (v0.0.567): fallback NUNCA é no-op — a limpeza do
-          // grupo totTrib/IBSTot/IBS-CBS/cNBS é inline, sem depender de lib carregada.
+          // REGRA E0712 (v0.0.573): percentual_total_tributos_simples_nacional é PRESERVADO
+          // para emitente ME/EPP (Simples). Remove apenas lixo aninhado e indTotTrib proibido para ME/EPP.
           if (!p || typeof p !== 'object') return p
-          var proibidas7220 = [
-            'totTrib',
-            'tot_trib',
-            'totTribSN',
-            'tot_trib_sn',
-            'IBSTot',
-            'ibsTot',
-            'percentual_total_tributos_simples_nacional',
-            'percentual_total_tributos_federais',
-            'percentual_total_tributos_estaduais',
-            'percentual_total_tributos_municipais',
-            'valor_total_tributos_federais',
-            'valor_total_tributos_estaduais',
-            'valor_total_tributos_municipais',
-            'valor_total_tributos',
-            'ibs_cbs_classificacao_tributaria',
-            'ibs_cbs_situacao_tributaria',
-            'codigo_nbs',
-          ]
-          for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
+          delete p.totTrib
+          delete p.tot_trib
+          delete p.totTribSN
+          delete p.tot_trib_sn
+          delete p.IBSTot
+          delete p.ibsTot
+          delete p.indTotTrib
+          delete p.informar_valor_total_tributos
+          delete p.valor_total_tributos
+          delete p.indicador_total_tributos
+          delete p.percentual_total_tributos_federais
+          delete p.percentual_total_tributos_estaduais
+          delete p.percentual_total_tributos_municipais
+          delete p.valor_total_tributos_federais
+          delete p.valor_total_tributos_estaduais
+          delete p.valor_total_tributos_municipais
+          delete p.ibs_cbs_classificacao_tributaria
+          delete p.ibs_cbs_situacao_tributaria
+          delete p.codigo_nbs
+          const isSimples =
+            String(p.optante_simples_nacional) !== '1' ||
+            String(p.codigo_opcao_simples_nacional || '') === '3'
+          if (isSimples) {
+            delete p.indicador_total_tributacao
+          }
           return p
         }
-  // GUARDA 7220 INCONDICIONAL (v0.0.567): varredura FINAL inline (não depende de lib).
+  // REGRA E0712 / Simples Nacional (v0.0.573): varredura inline.
   const removerGrupoTotTribIbsCbsNfseNacional =
     libNfseRoutine && typeof libNfseRoutine.removerGrupoTotTribIbsCbsNfseNacional === 'function'
       ? libNfseRoutine.removerGrupoTotTribIbsCbsNfseNacional
       : function (p) {
           if (!p || typeof p !== 'object') return []
-          var proibidas7220 = [
+          var proibidasGeral = [
             'totTrib',
             'tot_trib',
             'totTribSN',
             'tot_trib_sn',
             'IBSTot',
             'ibsTot',
-            'percentual_total_tributos_simples_nacional',
+            'indTotTrib',
             'percentual_total_tributos_federais',
             'percentual_total_tributos_estaduais',
             'percentual_total_tributos_municipais',
@@ -1139,24 +1164,36 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             'codigo_nbs',
           ]
           var presentes = []
-          for (var i = 0; i < proibidas7220.length; i++) {
-            if (Object.prototype.hasOwnProperty.call(p, proibidas7220[i])) {
-              presentes.push(proibidas7220[i])
-              delete p[proibidas7220[i]]
+          for (var i = 0; i < proibidasGeral.length; i++) {
+            if (Object.prototype.hasOwnProperty.call(p, proibidasGeral[i])) {
+              presentes.push(proibidasGeral[i])
+              delete p[proibidasGeral[i]]
             }
           }
-          // GUARDA 5103 (v0.0.570): após a limpeza GARANTE totTrib = { indTotTrib: 0 }
-          // (campo plano indicador_total_tributacao = 0) — o XSD exige o grupo presente
-          // com exatamente um filho. Espelha removerGrupoTotTribIbsCbsNfseNacional da lib.
-          p.indicador_total_tributacao = 0
+          const isSimples =
+            String(p.optante_simples_nacional) !== '1' ||
+            String(p.codigo_opcao_simples_nacional || '') === '3'
+          if (isSimples) {
+            if (Object.prototype.hasOwnProperty.call(p, 'indicador_total_tributacao')) {
+              presentes.push('indicador_total_tributacao')
+              delete p.indicador_total_tributacao
+            }
+            if (!p.percentual_total_tributos_simples_nacional) {
+              p.percentual_total_tributos_simples_nacional = 2.0
+            }
+          } else {
+            delete p.percentual_total_tributos_simples_nacional
+            p.indicador_total_tributacao = 0
+          }
           return presentes
         }
-  // GUARDA 7220 INCONDICIONAL (v0.0.567): assert final — se alguma chave proibida do
-  // grupo totTrib/IBSTot/IBS-CBS sobreviver à limpeza, aborta com erro claro no
-  // histórico da fatura (payload sujo NUNCA vai ao portal).
+  // REGRA E0712 (v0.0.573): assert final — preserva percentual_total_tributos_simples_nacional para ME/EPP
   function assertPayloadLimpoNfseNacionalRotina(payload, invoice, contexto) {
     var sobras = []
     if (payload && typeof payload === 'object') {
+      var isSimples =
+        String(payload.optante_simples_nacional) !== '1' ||
+        String(payload.codigo_opcao_simples_nacional || '') === '3'
       var chaves = Object.keys(payload)
       for (var i = 0; i < chaves.length; i++) {
         var k = String(chaves[i])
@@ -1166,7 +1203,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           k === 'tot_trib_sn' ||
           k === 'codigo_nbs' ||
           k === 'valor_total_tributos' ||
-          /^percentual_total_tributos_/.test(k) ||
+          (isSimples && k === 'indicador_total_tributacao') ||
+          (/^percentual_total_tributos_/.test(k) &&
+            k !== 'percentual_total_tributos_simples_nacional') ||
           /^valor_total_tributos_(federais|estaduais|municipais)$/.test(k) ||
           /^ibs_cbs_(classificacao|situacao)_tributaria$/.test(k)
         ) {
@@ -2869,17 +2908,23 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
     libNfseVal && typeof libNfseVal.buildNfseNacionalTributoCampos === 'function'
       ? libNfseVal.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
-          // GUARDA 7220 (v0.0.563): fallback espelha a lib — emitente Simples NÃO envia
-          // NENHUM campo do grupo totTrib/IBSTot nem IBS/CBS (totTribSN rejeitado pelo XSD).
+          // REGRA E0712 / Simples Nacional (v0.0.573):
+          // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+          // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
           if (String(opSimpNacEnum) !== '1') {
+            let pctSN = 2.0
+            try {
+              if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+              else if (cs && cs.getFloat('aliquota_simples'))
+                pctSN = cs.getFloat('aliquota_simples')
+            } catch (_) {}
             return {
               situacao_tributaria_pis_cofins: '01',
               finalidade_emissao: '0',
               consumidor_final: 0,
               indicador_destinatario: 0,
               codigo_indicador_operacao: '100301',
-              // GUARDA 5103 (v0.0.570): totTrib obrigatório no XSD (filho único) — indTotTrib=0.
-              indicador_total_tributacao: 0,
+              percentual_total_tributos_simples_nacional: Math.round(pctSN * 100) / 100,
             }
           }
           return {
@@ -2909,29 +2954,34 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
     libNfseVal && typeof libNfseVal.sanitizarPayloadNfseNacional === 'function'
       ? libNfseVal.sanitizarPayloadNfseNacional
       : function (p) {
-          // GUARDA 7220 INCONDICIONAL (v0.0.567): fallback NUNCA é no-op — limpeza
-          // inline do grupo totTrib/IBSTot/IBS-CBS/cNBS sem depender de lib carregada.
+          // REGRA E0712 (v0.0.573): percentual_total_tributos_simples_nacional é PRESERVADO
+          // para emitente ME/EPP (Simples). Remove apenas lixo aninhado e indTotTrib proibido para ME/EPP.
           if (!p || typeof p !== 'object') return p
-          var proibidas7220 = [
-            'totTrib',
-            'tot_trib',
-            'totTribSN',
-            'tot_trib_sn',
-            'IBSTot',
-            'ibsTot',
-            'percentual_total_tributos_simples_nacional',
-            'percentual_total_tributos_federais',
-            'percentual_total_tributos_estaduais',
-            'percentual_total_tributos_municipais',
-            'valor_total_tributos_federais',
-            'valor_total_tributos_estaduais',
-            'valor_total_tributos_municipais',
-            'valor_total_tributos',
-            'ibs_cbs_classificacao_tributaria',
-            'ibs_cbs_situacao_tributaria',
-            'codigo_nbs',
-          ]
-          for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
+          delete p.totTrib
+          delete p.tot_trib
+          delete p.totTribSN
+          delete p.tot_trib_sn
+          delete p.IBSTot
+          delete p.ibsTot
+          delete p.indTotTrib
+          delete p.informar_valor_total_tributos
+          delete p.valor_total_tributos
+          delete p.indicador_total_tributos
+          delete p.percentual_total_tributos_federais
+          delete p.percentual_total_tributos_estaduais
+          delete p.percentual_total_tributos_municipais
+          delete p.valor_total_tributos_federais
+          delete p.valor_total_tributos_estaduais
+          delete p.valor_total_tributos_municipais
+          delete p.ibs_cbs_classificacao_tributaria
+          delete p.ibs_cbs_situacao_tributaria
+          delete p.codigo_nbs
+          const isSimples =
+            String(p.optante_simples_nacional) !== '1' ||
+            String(p.codigo_opcao_simples_nacional || '') === '3'
+          if (isSimples) {
+            delete p.indicador_total_tributacao
+          }
           return p
         }
   const resolverCIndOpNfseNacional =
@@ -3640,9 +3690,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     libNfseSim && typeof libNfseSim.buildNfseNacionalTributoCampos === 'function'
       ? libNfseSim.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
-          // GUARDA 7220 INCONDICIONAL (v0.0.567): o fallback NUNCA inclui os campos
-          // valor_total_tributos_* (montam totTrib/IBSTot/totTribSN no XML — rejeição 7220
-          // para emitente Simples). Para NÃO optantes o grupo é opcional: não re-adicionar.
+          // REGRA E0712 / Simples Nacional (v0.0.573):
+          // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+          // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
           const isOptanteSimples = String(opSimpNacEnum) !== '1'
           const campos = {
             situacao_tributaria_pis_cofins: '01',
@@ -3650,10 +3700,17 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
             consumidor_final: 0,
             indicador_destinatario: 0,
             codigo_indicador_operacao: '100301',
-            // GUARDA 5103 (v0.0.570): totTrib obrigatório no XSD (CHOICE c/ filho único).
-            indicador_total_tributacao: 0,
           }
-          if (!isOptanteSimples) {
+          if (isOptanteSimples) {
+            let pctSN = 2.0
+            try {
+              if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+              else if (cs && cs.getFloat('aliquota_simples'))
+                pctSN = cs.getFloat('aliquota_simples')
+            } catch (_) {}
+            campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+          } else {
+            campos.indicador_total_tributacao = 0
             campos.ibs_cbs_classificacao_tributaria = '000001'
             campos.ibs_cbs_situacao_tributaria = '000'
           }
@@ -3675,29 +3732,34 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     libNfseSim && typeof libNfseSim.sanitizarPayloadNfseNacional === 'function'
       ? libNfseSim.sanitizarPayloadNfseNacional
       : function (p) {
-          // GUARDA 7220 INCONDICIONAL (v0.0.567): fallback NUNCA é no-op — limpeza
-          // inline do grupo totTrib/IBSTot/IBS-CBS/cNBS sem depender de lib carregada.
+          // REGRA E0712 (v0.0.573): percentual_total_tributos_simples_nacional é PRESERVADO
+          // para emitente ME/EPP (Simples). Remove apenas lixo aninhado e indTotTrib proibido para ME/EPP.
           if (!p || typeof p !== 'object') return p
-          var proibidas7220 = [
-            'totTrib',
-            'tot_trib',
-            'totTribSN',
-            'tot_trib_sn',
-            'IBSTot',
-            'ibsTot',
-            'percentual_total_tributos_simples_nacional',
-            'percentual_total_tributos_federais',
-            'percentual_total_tributos_estaduais',
-            'percentual_total_tributos_municipais',
-            'valor_total_tributos_federais',
-            'valor_total_tributos_estaduais',
-            'valor_total_tributos_municipais',
-            'valor_total_tributos',
-            'ibs_cbs_classificacao_tributaria',
-            'ibs_cbs_situacao_tributaria',
-            'codigo_nbs',
-          ]
-          for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
+          delete p.totTrib
+          delete p.tot_trib
+          delete p.totTribSN
+          delete p.tot_trib_sn
+          delete p.IBSTot
+          delete p.ibsTot
+          delete p.indTotTrib
+          delete p.informar_valor_total_tributos
+          delete p.valor_total_tributos
+          delete p.indicador_total_tributos
+          delete p.percentual_total_tributos_federais
+          delete p.percentual_total_tributos_estaduais
+          delete p.percentual_total_tributos_municipais
+          delete p.valor_total_tributos_federais
+          delete p.valor_total_tributos_estaduais
+          delete p.valor_total_tributos_municipais
+          delete p.ibs_cbs_classificacao_tributaria
+          delete p.ibs_cbs_situacao_tributaria
+          delete p.codigo_nbs
+          const isSimples =
+            String(p.optante_simples_nacional) !== '1' ||
+            String(p.codigo_opcao_simples_nacional || '') === '3'
+          if (isSimples) {
+            delete p.indicador_total_tributacao
+          }
           return p
         }
   const resolverCIndOpNfseNacional =
@@ -3797,9 +3859,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           for (var d = 0; d < ordK.length; d++) p[ordK[d]] = ord[ordK[d]]
           return p
         }
-  // GUARDA 7220 INCONDICIONAL (v0.0.567): varredura FINAL inline na simulação —
-  // NÃO depende de lib carregada e NUNCA é no-op (bug da v0.0.566: a função era
-  // usada aqui sem estar definida neste escopo, derrubando a simulação com 500).
+  // REGRA E0712 / Simples Nacional (v0.0.573): varredura FINAL inline na simulação —
+  // NÃO depende de lib carregada e NUNCA é no-op.
   const removerGrupoTotTribIbsCbsNfseNacional =
     libNfseSim && typeof libNfseSim.removerGrupoTotTribIbsCbsNfseNacional === 'function'
       ? libNfseSim.removerGrupoTotTribIbsCbsNfseNacional
@@ -3812,7 +3873,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
             'tot_trib_sn',
             'IBSTot',
             'ibsTot',
-            'percentual_total_tributos_simples_nacional',
+            'indTotTrib',
             'percentual_total_tributos_federais',
             'percentual_total_tributos_estaduais',
             'percentual_total_tributos_municipais',
@@ -3831,10 +3892,21 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
               delete p[proibidas7220Sim[iSim]]
             }
           }
-          // GUARDA 5103 (v0.0.570): após a limpeza GARANTE totTrib = { indTotTrib: 0 }
-          // (campo plano indicador_total_tributacao = 0) — o XSD exige o grupo presente
-          // com exatamente um filho. Espelha removerGrupoTotTribIbsCbsNfseNacional da lib.
-          p.indicador_total_tributacao = 0
+          const isSimples =
+            String(p.optante_simples_nacional) !== '1' ||
+            String(p.codigo_opcao_simples_nacional || '') === '3'
+          if (isSimples) {
+            if (Object.prototype.hasOwnProperty.call(p, 'indicador_total_tributacao')) {
+              presentesSim.push('indicador_total_tributacao')
+              delete p.indicador_total_tributacao
+            }
+            if (!p.percentual_total_tributos_simples_nacional) {
+              p.percentual_total_tributos_simples_nacional = 2.0
+            }
+          } else {
+            delete p.percentual_total_tributos_simples_nacional
+            p.indicador_total_tributacao = 0
+          }
           return presentesSim
         }
   try {
@@ -4145,9 +4217,10 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
     const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
-    // PROVA 7220/E0322 (v0.0.565): auditoria explícita da guarda totTrib/IBSTot/IBS-CBS
-    // para emitente Simples — a resposta da simulação traz `prova_7220` com o resultado,
-    // e o log [PROVA_7220] registra a evidência no backend implantado.
+    // REGRA E0712 / Simples Nacional (v0.0.573):
+    // Para ME/EPP do Simples Nacional, totTrib OBRIGATÓRIO leva pTotTribSN (percentual_total_tributos_simples_nacional)
+    // e NUNCA indTotTrib (indicador_total_tributacao).
+    const isSimplesAuditoria = String(opSimpNacEnum) !== '1'
     const chavesProibidas7220 = [
       'totTrib',
       'tot_trib',
@@ -4155,7 +4228,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       'totTribSN',
       'IBSTot',
       'ibsTot',
-      'percentual_total_tributos_simples_nacional',
+      'indTotTrib',
       'percentual_total_tributos_federais',
       'percentual_total_tributos_estaduais',
       'percentual_total_tributos_municipais',
@@ -4167,24 +4240,24 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       'ibs_cbs_situacao_tributaria',
       'codigo_nbs',
     ]
-    const chavesProibidasNaoSimples = []
-    const auditProibidas7220 =
-      String(opSimpNacEnum) !== '1' ? chavesProibidas7220 : chavesProibidasNaoSimples
-    const presentes7220 = auditProibidas7220.filter(function (k) {
+    if (isSimplesAuditoria) {
+      chavesProibidas7220.push('indicador_total_tributacao')
+    }
+    const presentes7220 = chavesProibidas7220.filter(function (k) {
       return Object.prototype.hasOwnProperty.call(samplePayload, k)
     })
     const prova7220 = {
-      emitente_simples: String(opSimpNacEnum) !== '1',
+      emitente_simples: isSimplesAuditoria,
       opSimpNac: opSimpNacEnum,
       ausente_tot_trib_ibs: presentes7220.length === 0,
       chaves_proibidas_presentes: presentes7220,
-      chaves_auditadas: auditProibidas7220,
+      chaves_auditadas: chavesProibidas7220,
     }
     if (presentes7220.length > 0) {
       console.error(
         '[PROVA_7220] FALHA: payload da simulação (' +
           invoice.getString('numero') +
-          ') ainda contém chaves do grupo totTrib/IBSTot/IBS-CBS: ' +
+          ') ainda contém chaves proibidas: ' +
           presentes7220.join(', '),
       )
     } else {
@@ -4193,98 +4266,56 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           invoice.getString('numero') +
           ' (opSimpNac=' +
           opSimpNacEnum +
-          '): NENHUMA chave do grupo totTrib/IBSTot/IBS-CBS no payload (' +
-          JSON.stringify(samplePayload) +
-          ')',
+          '): payload limpo',
       )
     }
 
-    // PROVA TOTTRIB/5103 (v0.0.570): o grupo totTrib é OBRIGATÓRIO no XSD
-    // (DPS/infDPS/valores/trib) e é CHOICE — EXATAMENTE UM filho. Com indTotTrib=0
-    // (indicador_total_tributacao=0) o emitente não informa valores estimados de
-    // tributos (Decreto 8.264/2014). vTotTrib/pTotTrib/pTotTribSN devem estar ausentes.
-    const detectarTotTribVazioSim =
-      libNfseSim && typeof libNfseSim.detectarTotTribVazioNfseNacional === 'function'
-        ? libNfseSim.detectarTotTribVazioNfseNacional
-        : function (pTot) {
-            var problemasTot = []
-            if (!pTot || typeof pTot !== 'object') return problemasTot
-            var indTot = pTot.indicador_total_tributacao
-            if (indTot === undefined || indTot === null || indTot === '') {
-              problemasTot.push(
-                'totTrib ausente: indicador_total_tributacao (indTotTrib) não informado — o XSD exige totTrib com exatamente um filho (erro 5103)',
-              )
-            } else if (Number(indTot) !== 0) {
-              problemasTot.push(
-                'totTrib inválido: indicador_total_tributacao (indTotTrib) deve ser 0, recebido: ' +
-                  JSON.stringify(indTot),
-              )
-            }
-            var outrosFilhosTot = [
-              'totTrib',
-              'tot_trib',
-              'totTribSN',
-              'tot_trib_sn',
-              'IBSTot',
-              'ibsTot',
-              'valor_total_tributos',
-              'valor_total_tributos_federais',
-              'valor_total_tributos_estaduais',
-              'valor_total_tributos_municipais',
-              'percentual_total_tributos_federais',
-              'percentual_total_tributos_estaduais',
-              'percentual_total_tributos_municipais',
-              'percentual_total_tributos_simples_nacional',
-              'informar_valor_total_tributos',
-              'indicador_total_tributos',
-            ]
-            for (var iTot = 0; iTot < outrosFilhosTot.length; iTot++) {
-              if (Object.prototype.hasOwnProperty.call(pTot, outrosFilhosTot[iTot])) {
-                problemasTot.push(
-                  'totTrib com filho extra proibido: ' +
-                    outrosFilhosTot[iTot] +
-                    ' (a CHOICE do XSD aceita somente indTotTrib)',
-                )
-              }
-            }
-            return problemasTot
-          }
-    const problemasTotTrib = detectarTotTribVazioSim(samplePayload)
+    // PROVA TOTTRIB / REGRA E0712 (v0.0.573):
+    // totTrib OBRIGATÓRIO no XSD (filho único). Para ME/EPP o filho é pTotTribSN.
+    const pctSN = Number(samplePayload.percentual_total_tributos_simples_nacional)
+    const indTribPresente = Object.prototype.hasOwnProperty.call(
+      samplePayload,
+      'indicador_total_tributacao',
+    )
+    const problemasTotTrib = []
+    if (isSimplesAuditoria) {
+      if (isNaN(pctSN) || pctSN <= 0) {
+        problemasTotTrib.push(
+          'pTotTribSN (percentual_total_tributos_simples_nacional) ausente ou <= 0',
+        )
+      }
+      if (indTribPresente) {
+        problemasTotTrib.push(
+          'indicador_total_tributacao (indTotTrib) PRESENTE — proibido para ME/EPP (erro E0712)',
+        )
+      }
+    } else {
+      if (!indTribPresente || Number(samplePayload.indicador_total_tributacao) !== 0) {
+        problemasTotTrib.push(
+          'indicador_total_tributacao ausente ou diferente de 0 para não optante',
+        )
+      }
+    }
+
     const provaTotTrib = {
       exigencia_xsd:
         'totTrib OBRIGATÓRIO em DPS/infDPS/valores/trib — CHOICE com exatamente UM filho',
-      filho_unico: 'indTotTrib',
-      totTrib: { indTotTrib: Number(samplePayload.indicador_total_tributacao) || 0 },
-      vTotTrib_ausente: !Object.prototype.hasOwnProperty.call(
-        samplePayload,
-        'valor_total_tributos',
-      ),
-      pTotTrib_ausente:
-        !Object.prototype.hasOwnProperty.call(
-          samplePayload,
-          'percentual_total_tributos_federais',
-        ) &&
-        !Object.prototype.hasOwnProperty.call(
-          samplePayload,
-          'percentual_total_tributos_estaduais',
-        ) &&
-        !Object.prototype.hasOwnProperty.call(
-          samplePayload,
-          'percentual_total_tributos_municipais',
-        ),
-      pTotTribSN_ausente: !Object.prototype.hasOwnProperty.call(
-        samplePayload,
-        'percentual_total_tributos_simples_nacional',
-      ),
+      regra_e0712: 'Para ME/EPP (Simples) totTrib leva pTotTribSN e NUNCA indTotTrib',
+      filho_unico: isSimplesAuditoria ? 'pTotTribSN' : 'indTotTrib',
+      percentual_total_tributos_simples_nacional: isSimplesAuditoria ? pctSN : null,
+      indicador_total_tributacao_presente: indTribPresente,
+      indicador_total_tributacao: indTribPresente ? samplePayload.indicador_total_tributacao : null,
       problemas: problemasTotTrib,
-      valido:
-        problemasTotTrib.length === 0 && Number(samplePayload.indicador_total_tributacao) === 0,
+      valido: problemasTotTrib.length === 0,
     }
+
     if (provaTotTrib.valido) {
       console.log(
         '[PROVA_TOTTRIB] OK — fatura ' +
           invoice.getString('numero') +
-          ': totTrib com filho único indTotTrib=0',
+          ': totTrib válido (pTotTribSN=' +
+          pctSN +
+          ', indicador_total_tributacao ausente)',
       )
     } else {
       console.error(

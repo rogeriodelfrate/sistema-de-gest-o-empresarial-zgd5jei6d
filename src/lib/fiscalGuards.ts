@@ -82,3 +82,45 @@ export function validarCoerenciaIeContribuinteDestinatario(
   // 3. Destinatário PJ com tipo_contribuinte_icms = "isento": IE pode ser omitida, válido.
   return { valido: true, inconsistencias: [] }
 }
+
+export interface TotTribNfseNacionalContext {
+  isSimplesNacional: boolean
+  percentualTotalTributosSimplesNacional?: number | null
+  indicadorTotalTributacao?: number | null
+}
+
+/**
+ * Guarda E0712 NFS-e Nacional:
+ * Para emitente ME/EPP optante pelo Simples Nacional, o grupo totTrib leva
+ * pTotTribSN (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
+ */
+export function validarTotTribSimplesNfseNacional(
+  ctx: TotTribNfseNacionalContext,
+): ResultadoGuardaFiscal {
+  const inconsistencias: string[] = []
+
+  if (ctx.isSimplesNacional) {
+    if (
+      ctx.percentualTotalTributosSimplesNacional === undefined ||
+      ctx.percentualTotalTributosSimplesNacional === null ||
+      isNaN(Number(ctx.percentualTotalTributosSimplesNacional)) ||
+      Number(ctx.percentualTotalTributosSimplesNacional) <= 0
+    ) {
+      inconsistencias.push(
+        'percentual_total_tributos_simples_nacional (pTotTribSN) ausente ou inválido',
+      )
+    }
+    if (ctx.indicadorTotalTributacao !== undefined && ctx.indicadorTotalTributacao !== null) {
+      inconsistencias.push(
+        'indicador_total_tributacao (indTotTrib) não pode ser informado para ME/EPP (regra E0712)',
+      )
+    }
+  }
+
+  return {
+    valido: inconsistencias.length === 0,
+    erro: inconsistencias.length > 0 ? inconsistencias[0] : undefined,
+    inconsistencias,
+    codigo: inconsistencias.length > 0 ? 'E0712_TOTTRIB_INVALIDO' : undefined,
+  }
+}

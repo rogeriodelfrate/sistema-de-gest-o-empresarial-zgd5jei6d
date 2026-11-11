@@ -25,11 +25,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   const buildNfseNacionalTributoCampos = libNfse
     ? libNfse.buildNfseNacionalTributoCampos
     : function (fs, cs, opSimpNacEnum) {
-        // GUARDA 7220 INCONDICIONAL (v0.0.571): o fallback NUNCA inclui os campos
-        // valor_total_tributos_* (montam totTrib/IBSTot/totTribSN — rejeição 7220
-        // para emitente Simples). Espelho EXATO da regra da lib (buildNfseNacionalTributoCampos):
-        // GUARDA 5103: totTrib é OBRIGATÓRIO no XSD (CHOICE c/ filho único indTotTrib) —
-        // SEMPRE indicador_total_tributacao = 0 (número zero), nunca vTotTrib/pTotTrib.
+        // REGRA E0712 / Simples Nacional (v0.0.573):
+        // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+        // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
         const isOptanteSimples = String(opSimpNacEnum) !== '1'
         const campos = {
           situacao_tributaria_pis_cofins: '01',
@@ -37,12 +35,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           consumidor_final: 0,
           indicador_destinatario: 0,
           codigo_indicador_operacao: '100301',
-          indicador_total_tributacao: 0,
         }
-        // GUARDA 7220 (v0.0.563): emitente Simples NÃO envia NENHUM campo do grupo
-        // totTrib/IBSTot (percentual_total_tributos_simples_nacional -> totTribSN rejeitado
-        // pelo XSD com erro 7220) nem IBS/CBS.
-        if (!isOptanteSimples) {
+        if (isOptanteSimples) {
+          let pctSN = 2.0
+          try {
+            if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+            else if (cs && cs.getFloat('aliquota_simples')) pctSN = cs.getFloat('aliquota_simples')
+          } catch (_) {}
+          campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+        } else {
+          campos.indicador_total_tributacao = 0
           campos.ibs_cbs_classificacao_tributaria = '000001'
           campos.ibs_cbs_situacao_tributaria = '000'
         }
@@ -59,18 +61,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         delete p.tribFed
         delete p.tot_trib
         delete p.totTrib
+        delete p.tot_trib_sn
+        delete p.totTribSN
+        delete p.IBSTot
+        delete p.ibsTot
         delete p.indTotTrib
         delete p.informar_valor_total_tributos
         delete p.valor_total_tributos
         delete p.indicador_total_tributos
-        // GUARDA 7220 INCONDICIONAL (v0.0.567): fallback NUNCA é no-op — a limpeza do
-        // grupo totTrib/IBSTot/IBS-CBS/cNBS é inline, sem depender de lib carregada.
-        var proibidas7220 = [
-          'tot_trib_sn',
-          'totTribSN',
-          'IBSTot',
-          'ibsTot',
-          'percentual_total_tributos_simples_nacional',
+        // REGRA E0712 (v0.0.573): percentual_total_tributos_simples_nacional é PRESERVADO
+        // para emitente ME/EPP (Simples). Remove apenas impostos segregados e indTotTrib proibido para ME/EPP.
+        var proibidasSegregadas = [
           'percentual_total_tributos_federais',
           'percentual_total_tributos_estaduais',
           'percentual_total_tributos_municipais',
@@ -81,25 +82,29 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           'ibs_cbs_situacao_tributaria',
           'codigo_nbs',
         ]
-        for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
+        for (var i = 0; i < proibidasSegregadas.length; i++) delete p[proibidasSegregadas[i]]
+        const isSimples =
+          String(p.optante_simples_nacional) !== '1' ||
+          String(p.codigo_opcao_simples_nacional || '') === '3'
+        if (isSimples) {
+          delete p.indicador_total_tributacao
+        }
         return p
       }
-  // GUARDA 7220 INCONDICIONAL (v0.0.567): varredura FINAL inline (não depende de lib).
-  // Roda em TODO payload NFS-e Nacional logo antes da guarda pré-transmissão, remove o
-  // grupo totTrib/IBSTot/IBS-CBS/cNBS e devolve a lista de chaves que estavam presentes.
+  // REGRA E0712 / Simples Nacional (v0.0.573): varredura FINAL inline (não depende de lib).
   const removerGrupoTotTribIbsCbsNfseNacional =
     libNfse && typeof libNfse.removerGrupoTotTribIbsCbsNfseNacional === 'function'
       ? libNfse.removerGrupoTotTribIbsCbsNfseNacional
       : function (p) {
           if (!p || typeof p !== 'object') return []
-          var proibidas7220 = [
+          var proibidas = [
             'totTrib',
             'tot_trib',
             'totTribSN',
             'tot_trib_sn',
             'IBSTot',
             'ibsTot',
-            'percentual_total_tributos_simples_nacional',
+            'indTotTrib',
             'percentual_total_tributos_federais',
             'percentual_total_tributos_estaduais',
             'percentual_total_tributos_municipais',
@@ -112,58 +117,37 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             'codigo_nbs',
           ]
           var presentes = []
-          for (var i = 0; i < proibidas7220.length; i++) {
-            if (Object.prototype.hasOwnProperty.call(p, proibidas7220[i])) {
-              presentes.push(proibidas7220[i])
-              delete p[proibidas7220[i]]
+          for (var i = 0; i < proibidas.length; i++) {
+            if (Object.prototype.hasOwnProperty.call(p, proibidas[i])) {
+              presentes.push(proibidas[i])
+              delete p[proibidas[i]]
             }
           }
-          // GUARDA 55:0 (v0.0.568): um totTrib que sobreviveu como objeto VAZIO (sem
-          // nenhum filho preenchido) gera <totTrib> sem filhos no XML e a rejeição
-          // 55:0 "Missing child element(s). Expected is ( totTrib )" — remove também.
-          for (var tt = 0; tt < ['totTrib', 'tot_trib'].length; tt++) {
-            var kTt = ['totTrib', 'tot_trib'][tt]
-            if (Object.prototype.hasOwnProperty.call(p, kTt)) {
-              var vTt = p[kTt]
-              var vazio =
-                vTt === undefined ||
-                vTt === null ||
-                vTt === '' ||
-                (typeof vTt === 'object' &&
-                  !(function (o) {
-                    var ks = Object.keys(o)
-                    for (var q = 0; q < ks.length; q++) {
-                      var fv = o[ks[q]]
-                      if (
-                        fv !== undefined &&
-                        fv !== null &&
-                        fv !== '' &&
-                        fv !== 0 &&
-                        fv !== '0' &&
-                        fv !== false
-                      )
-                        return true
-                    }
-                    return false
-                  })(vTt))
-              if (vazio) {
-                presentes.push(kTt + ' (vazio)')
-                delete p[kTt]
-              }
+          const isSimples =
+            String(p.optante_simples_nacional) !== '1' ||
+            String(p.codigo_opcao_simples_nacional || '') === '3'
+          if (isSimples) {
+            if (Object.prototype.hasOwnProperty.call(p, 'indicador_total_tributacao')) {
+              presentes.push('indicador_total_tributacao')
+              delete p.indicador_total_tributacao
             }
+            if (!p.percentual_total_tributos_simples_nacional) {
+              p.percentual_total_tributos_simples_nacional = 2.0
+            }
+          } else {
+            delete p.percentual_total_tributos_simples_nacional
+            p.indicador_total_tributacao = 0
           }
-          // GUARDA 5103 (v0.0.571): após a limpeza GARANTE totTrib = { indTotTrib: 0 }
-          // (campo plano indicador_total_tributacao = 0) — o XSD exige o grupo presente
-          // com exatamente um filho. Espelha removerGrupoTotTribIbsCbsNfseNacional da lib.
-          p.indicador_total_tributacao = 0
           return presentes
         }
-  // GUARDA 7220 INCONDICIONAL (v0.0.567): assert final — se alguma chave proibida do
-  // grupo totTrib/IBSTot/IBS-CBS sobreviver à limpeza, aborta a transmissão com erro
-  // claro no histórico da fatura (payload sujo NUNCA vai ao portal).
+  // REGRA E0712 (v0.0.573): assert final — para emitente Simples, indTotTrib é proibido e
+  // percentual_total_tributos_simples_nacional é PERMITIDO/OBRIGATÓRIO.
   function assertPayloadLimpoNfseNacional(payload, invoice, contexto) {
     var sobras = []
     if (payload && typeof payload === 'object') {
+      const isSimples =
+        String(payload.optante_simples_nacional) !== '1' ||
+        String(payload.codigo_opcao_simples_nacional || '') === '3'
       var chaves = Object.keys(payload)
       for (var i = 0; i < chaves.length; i++) {
         var k = String(chaves[i])
@@ -173,9 +157,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           k === 'tot_trib_sn' ||
           k === 'codigo_nbs' ||
           k === 'valor_total_tributos' ||
-          /^percentual_total_tributos_/.test(k) ||
+          k === 'indTotTrib' ||
+          /^percentual_total_tributos_(federais|estaduais|municipais)$/.test(k) ||
           /^valor_total_tributos_(federais|estaduais|municipais)$/.test(k) ||
-          /^ibs_cbs_(classificacao|situacao)_tributaria$/.test(k)
+          /^ibs_cbs_(classificacao|situacao)_tributaria$/.test(k) ||
+          (isSimples && k === 'indicador_total_tributacao') ||
+          (!isSimples && k === 'percentual_total_tributos_simples_nacional')
         ) {
           sobras.push(k)
         }
@@ -401,26 +388,29 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       cstIbsFinal = cClassPref.length === 3 ? cClassPref : '000'
     }
 
+    const isOptanteSimples = String(opSimpNacEnum) !== '1'
     const campos = {
-      ibs_cbs_classificacao_tributaria: cClassFinal,
-      ibs_cbs_situacao_tributaria: cstIbsFinal,
       situacao_tributaria_pis_cofins:
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
       finalidade_emissao: '0',
       consumidor_final: 0,
       indicador_destinatario: 0,
       codigo_indicador_operacao: '100301',
-      // GUARDA 5103 (v0.0.570): totTrib é OBRIGATÓRIO no XSD (DPS/infDPS/valores/trib,
-      // CHOICE com EXATAMENTE UM filho). Campo PLANO oficial da Focus para indTotTrib:
-      // 0 = emitente não informa valores estimados (Decreto 8.264/2014, permitido).
-      // NUNCA enviar valor_total_tributos_* / percentual_total_tributos_* — montam
-      // totTrib/IBSTot/totTribSN extras e o XSD rejeita (erros 7220/5103/55:0).
-      indicador_total_tributacao: 0,
     }
 
-    // GUARDA 7220 (v0.0.563): emitente Simples NÃO envia NENHUM campo do grupo
-    // totTrib/IBSTot (percentual_total_tributos_simples_nacional -> totTribSN rejeitado
-    // pelo XSD com erro 7220) — campo removido do caminho do Simples.
+    if (isOptanteSimples) {
+      let pctSN = 2.0
+      try {
+        if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+        else if (cs && cs.getFloat('aliquota_simples')) pctSN = cs.getFloat('aliquota_simples')
+      } catch (_) {}
+      campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+    } else {
+      campos.indicador_total_tributacao = 0
+      campos.ibs_cbs_classificacao_tributaria = cClassFinal
+      campos.ibs_cbs_situacao_tributaria = cstIbsFinal
+    }
+
     return campos
   }
 
