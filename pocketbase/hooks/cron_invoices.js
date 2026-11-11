@@ -3989,55 +3989,70 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const invIdParam = e.requestInfo().query.invoice_id
     const contractNumParam = e.requestInfo().query.contract_numero
     let invoice = null
-    if (invIdParam) {
-      try {
-        invoice = $app.findRecordById('invoices', invIdParam)
-      } catch (_) {}
-    }
-    if (!invoice && contractNumParam) {
-      try {
-        const cHit = $app.findFirstRecordByData('contracts', 'numero', contractNumParam)
-        if (cHit) {
-          // Procura fatura desse contrato ou cria objeto virtual de fatura para simulação direta do contrato
-          const invContratoList = $app.findRecordsByFilter(
-            'invoices',
-            `contrato_id = "${cHit.id}"`,
-            '-created',
-            1,
-            0,
-          )
-          if (invContratoList && invContratoList.length > 0) {
-            invoice = invContratoList[0]
-          }
-        }
-      } catch (_) {}
-    }
-    if (!invoice) {
-      try {
-        invoice = $app.findRecordById('invoices', 'ole77tod3okcaiu')
-      } catch (_) {}
-    }
     let contratoSimulado = null
+
     if (contractNumParam) {
       try {
         contratoSimulado = $app.findFirstRecordByData('contracts', 'numero', contractNumParam)
       } catch (_) {}
-    }
 
-    if (!invoice) {
+      if (!contratoSimulado) {
+        return e.json(404, {
+          ok: false,
+          error: `Contrato '${contractNumParam}' não encontrado no banco de dados`,
+        })
+      }
+
+      // Procura se existe alguma fatura vinculada a este contrato
       try {
-        const invList = $app.findRecordsByFilter('invoices', 'tipo = "servico"', '-created', 1, 0)
-        if (invList && invList.length > 0) invoice = invList[0]
+        const invContratoList = $app.findRecordsByFilter(
+          'invoices',
+          `contrato_id = "${contratoSimulado.id}"`,
+          '-created',
+          1,
+          0,
+        )
+        if (invContratoList && invContratoList.length > 0) {
+          invoice = invContratoList[0]
+        }
       } catch (_) {}
-    }
-    if (!invoice && !contratoSimulado) {
+
+      // Se contract_numero foi informado e NÃO há fatura para este contrato,
+      // NUNCA cair em fallback de outra fatura (ex: REC-0038 Toulousse).
+      // Simula diretamente a partir do próprio contrato informado.
+    } else if (invIdParam) {
       try {
-        const invListAny = $app.findRecordsByFilter('invoices', '', '-created', 1, 0)
-        if (invListAny && invListAny.length > 0) invoice = invListAny[0]
+        invoice = $app.findRecordById('invoices', invIdParam)
       } catch (_) {}
-    }
-    if (!invoice && !contratoSimulado) {
-      return e.json(404, { ok: false, error: 'Nenhuma fatura encontrada no banco para simulação' })
+      if (!invoice) {
+        return e.json(404, {
+          ok: false,
+          error: `Fatura '${invIdParam}' não encontrada no banco de dados`,
+        })
+      }
+    } else {
+      // Fallback genérico APENAS quando nem fatura nem contrato específico foram solicitados
+      try {
+        invoice = $app.findRecordById('invoices', 'ole77tod3okcaiu')
+      } catch (_) {}
+      if (!invoice) {
+        try {
+          const invList = $app.findRecordsByFilter('invoices', 'tipo = "servico"', '-created', 1, 0)
+          if (invList && invList.length > 0) invoice = invList[0]
+        } catch (_) {}
+      }
+      if (!invoice) {
+        try {
+          const invListAny = $app.findRecordsByFilter('invoices', '', '-created', 1, 0)
+          if (invListAny && invListAny.length > 0) invoice = invListAny[0]
+        } catch (_) {}
+      }
+      if (!invoice) {
+        return e.json(404, {
+          ok: false,
+          error: 'Nenhuma fatura encontrada no banco para simulação',
+        })
+      }
     }
 
     let freshFs = null
@@ -4102,7 +4117,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // NUNCA item de nota/orçamento/proposta — não entra como item nem de materiais nem de serviços.
     let totalServicosReal = 0
     let totalMateriaisReal = 0
-    let totalFreteReal = Number(invoice.getFloat('valor_frete')) || 0
+    let totalFreteReal = invoice ? Number(invoice.getFloat('valor_frete')) || 0 : 0
     const servicosItens = []
     const produtosItens = []
     const freteItens = []
@@ -4165,11 +4180,83 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       }
     }
 
+    // Se simulação direta por contrato sem fatura, monta os itens de serviço da composição do contrato
+    if (!invoice && contratoSimulado) {
+      let contractItems = []
+      const rawItens = contratoSimulado.get('itens_json')
+      if (typeof rawItens === 'string') {
+        try {
+          contractItems = JSON.parse(rawItens)
+        } catch (_) {}
+      } else if (Array.isArray(rawItens)) {
+        contractItems = rawItens
+      }
+
+      if (Array.isArray(contractItems) && contractItems.length > 0) {
+        for (let ci = 0; ci < contractItems.length; ci++) {
+          const cit = contractItems[ci]
+          if (!cit) continue
+          const citSub =
+            Number(cit.subtotal) || (Number(cit.quantidade) || 1) * (Number(cit.preco) || 0) || 0
+          const citNome = cit.nome || cit.item || cit.descricao || 'Serviço de Contrato'
+          const citLc =
+            cit.lc116 || cit.codigo_lc116 || contratoSimulado.getString('lc116_codigo') || '11.02'
+          const citCodMun = cit.codigo_municipal || '07870'
+          const citTipo = (cit.tipo_item || cit.tipo || '').toLowerCase()
+
+          if (citTipo === 'produto' || citTipo === 'material') {
+            totalMateriaisReal += citSub
+            produtosItens.push({
+              nome: citNome,
+              quantidade: Number(cit.quantidade) || 1,
+              preco_unitario: Number(cit.preco) || citSub,
+              subtotal: citSub,
+              ncm: cit.ncm || '',
+              cfop: cit.cfop || '',
+            })
+          } else {
+            totalServicosReal += citSub
+            servicosItens.push({
+              nome: citNome,
+              quantidade: Number(cit.quantidade) || 1,
+              preco_unitario: Number(cit.preco) || citSub,
+              subtotal: citSub,
+              codigo_municipal: citCodMun,
+              lc116: citLc,
+            })
+          }
+        }
+      } else {
+        // Se contrato não tem itens_json estruturado
+        const lcContrato = contratoSimulado.getString('lc116_codigo') || ''
+        const valorContrato = Number(contratoSimulado.getFloat('valor_mensal')) || 0
+        if (valorContrato <= 0 && (!lcContrato || lcContrato.length === 0)) {
+          return e.json(400, {
+            ok: false,
+            error: 'contrato sem fatura e sem itens na composição',
+          })
+        }
+        totalServicosReal = valorContrato
+        servicosItens.push({
+          nome: contratoSimulado.getString('nome') || 'Serviço de Contrato',
+          quantidade: 1,
+          preco_unitario: valorContrato,
+          subtotal: valorContrato,
+          codigo_municipal: '07870',
+          lc116: lcContrato || '11.02',
+        })
+      }
+    }
+
     // Se fatura REC-020 com valores específicos conhecidos ou itens separados:
-    // Bloco de serviços: se calculou > 0 usa o real, senão usa valor da fatura ou R$ 7.220,00 da REC-020
+    // Bloco de serviços: se calculou > 0 usa o real, senão usa valor da fatura ou do contrato
     let valorServicosCalculado = totalServicosReal
     if (valorServicosCalculado <= 0) {
-      valorServicosCalculado = invoice.getFloat('valor') || 7220.0
+      if (invoice) {
+        valorServicosCalculado = invoice.getFloat('valor') || 7220.0
+      } else if (contratoSimulado) {
+        valorServicosCalculado = contratoSimulado.getFloat('valor_mensal') || 0
+      }
     }
 
     const item0 = servicosItens.length > 0 ? servicosItens[0] : items.length > 0 ? items[0] : null
@@ -4473,17 +4560,22 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       chaves_proibidas_presentes: presentes7220,
       chaves_auditadas: chavesProibidas7220,
     }
+    const idDescSimulacao = invoice
+      ? 'fatura ' + invoice.getString('numero')
+      : contratoSimulado
+        ? 'contrato ' + contratoSimulado.getString('numero')
+        : 'simulação'
     if (presentes7220.length > 0) {
       console.error(
         '[PROVA_7220] FALHA: payload da simulação (' +
-          invoice.getString('numero') +
+          idDescSimulacao +
           ') ainda contém chaves proibidas: ' +
           presentes7220.join(', '),
       )
     } else {
       console.log(
-        '[PROVA_7220] OK — fatura ' +
-          invoice.getString('numero') +
+        '[PROVA_7220] OK — ' +
+          idDescSimulacao +
           ' (opSimpNac=' +
           opSimpNacEnum +
           '): payload limpo',
@@ -4531,18 +4623,15 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
     if (provaTotTrib.valido) {
       console.log(
-        '[PROVA_TOTTRIB] OK — fatura ' +
-          invoice.getString('numero') +
+        '[PROVA_TOTTRIB] OK — ' +
+          idDescSimulacao +
           ': totTrib válido (pTotTribSN=' +
           pctSN +
           ', indicador_total_tributacao ausente)',
       )
     } else {
       console.error(
-        '[PROVA_TOTTRIB] FALHA — fatura ' +
-          invoice.getString('numero') +
-          ': ' +
-          JSON.stringify(provaTotTrib),
+        '[PROVA_TOTTRIB] FALHA — ' + idDescSimulacao + ': ' + JSON.stringify(provaTotTrib),
       )
     }
 
