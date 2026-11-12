@@ -17,6 +17,139 @@ function sanitizarPayloadNfseNacionalPlanos(payload) {
   return payload
 }
 
+// ============================================================================
+// GUARDA ESTRUTURAL DE CONCILIAÇÃO (v0.0.600) — contaminação REC-0052
+// Uma nota AUTORIZADA só pode ter numero/chave/URL/status gravados na fatura se
+// os dados da nota CONFERIREM com a fatura:
+//   (1) ref retornada pela Focus, quando presente, deve ser a ref da fatura;
+//   (2) para NFS-e (serviço), o numero retornado deve casar com o numero_rps
+//       OU com o numero_nfse_oficial/numero_nfe_oficial esperado da fatura
+//       (fatura limpa/pós-descontaminação, sem nenhum número esperado, NUNCA
+//       recebe conciliação — toda autorização nasce da própria emissão, que
+//       grava o RPS antes de transmitir);
+//   (3) o tomador, QUANDO a resposta o traz, deve conferir com o cliente da
+//       fatura (a /v2/nfsen normalmente não traz tomador — cheque só dispara
+//       se o campo existir).
+// Divergência => resultado.permitido=false e NADA é gravado na fatura; o
+// chamador registra apenas a divergência em historico_status. Estrutural: vale
+// para qualquer fatura nos dois caminhos de conciliação (rota consultar e
+// nfse-conciliar). O contador proximo_numero_nfse não é tocado aqui.
+// ============================================================================
+// Registrada em globalThis (padrão do projeto, cf. __generateBipartiteInstallmentsForBlock):
+// declarações top-level não são visíveis dentro de callbacks no JSVM do PocketBase.
+globalThis.__guardaConciliacaoNfse = function (invoice, focusData) {
+  const resultado = { permitido: true, motivo: '' }
+  if (!invoice || !focusData) return resultado
+  const statusF = String(focusData.status || '')
+  const isAutorizada = statusF === 'autorizado' || statusF === 'emitido' || statusF === 'aprovado'
+  if (!isAutorizada) return resultado
+  const digitos = function (v) {
+    return String(v || '').replace(/\D+/g, '')
+  }
+  const motivos = []
+
+  // (1) Conferência de ref: a nota consultada deve ser a da própria fatura
+  const refNota = String(focusData.ref || '').trim()
+  const refFatura = String(invoice.getString('numero_provedor') || '').trim()
+  const refConferem = !!refNota && !!refFatura && refNota === refFatura
+  if (refNota && refFatura && !refConferem) {
+    motivos.push(
+      'ref da nota consultada (' +
+        refNota +
+        ') nao corresponde a ref da fatura (' +
+        refFatura +
+        ')',
+    )
+  }
+
+  // (2) Conferência de número para NFS-e (serviço), quando a ref não provou a correspondência
+  const isServicoGuard =
+    refFatura.indexOf('_SRV_') >= 0 ||
+    refFatura.indexOf('NFS') >= 0 ||
+    String(invoice.getString('tipo') || '') === 'servico'
+  if (isServicoGuard && !refConferem) {
+    // Números candidatos da nota consultada (RPS e/ou oficial — a Focus retorna um
+    // subconjunto deles conforme o padrão; a /v2/nfsen normalmente só traz 'numero').
+    const candidatosNota = [
+      focusData.numero,
+      focusData.numero_nfse,
+      focusData.numero_dps,
+      focusData.numero_rps,
+    ]
+      .map(function (n) {
+        return String(n || '').trim()
+      })
+      .filter(function (n) {
+        return !!n
+      })
+    // Números esperados pela fatura (RPS alocado na emissão e/ou nº oficial já conciliado)
+    const esperados = [
+      invoice.getString('numero_rps'),
+      invoice.getString('numero_nfse_oficial'),
+      invoice.getString('numero_nfe_oficial'),
+    ]
+      .map(function (n) {
+        return String(n || '').trim()
+      })
+      .filter(function (n) {
+        return !!n
+      })
+    // Fatura limpa (sem NENHUM número esperado) NUNCA recebe conciliação: toda
+    // autorização nasce da própria emissão, que grava o RPS antes de transmitir.
+    if (!esperados.length) {
+      motivos.push(
+        'fatura sem numero_rps/numero oficial esperado (fatura limpa/reemissao pendente): conciliacao de nota autorizada nao permitida',
+      )
+    } else if (!candidatosNota.length) {
+      motivos.push('nota autorizada sem numero retornado e sem ref conferivel com a fatura')
+    } else if (
+      !candidatosNota.some(function (c) {
+        return esperados.indexOf(c) !== -1
+      })
+    ) {
+      motivos.push(
+        'numero da nota consultada (' +
+          candidatosNota.join('/') +
+          ') nao confere com o RPS/numero oficial esperado da fatura (' +
+          esperados.join('/') +
+          ')',
+      )
+    }
+  }
+
+  // (3) Conferência de tomador — somente quando a resposta traz o documento do tomador
+  let tomadorDoc = ''
+  if (focusData.tomador && typeof focusData.tomador === 'object') {
+    tomadorDoc = digitos(
+      focusData.tomador.cpf_cnpj || focusData.tomador.cnpj || focusData.tomador.cpf,
+    )
+  } else if (focusData.cpf_cnpj_tomador || focusData.cnpj_tomador || focusData.cpf_tomador) {
+    tomadorDoc = digitos(
+      focusData.cpf_cnpj_tomador || focusData.cnpj_tomador || focusData.cpf_tomador,
+    )
+  }
+  if (tomadorDoc) {
+    let clienteDoc = ''
+    try {
+      const cli = $app.findRecordById('customers', invoice.getString('cliente'))
+      if (cli) clienteDoc = digitos(cli.getString('documento'))
+    } catch (_) {}
+    if (clienteDoc && tomadorDoc !== clienteDoc) {
+      motivos.push(
+        'tomador da nota consultada (doc ' +
+          tomadorDoc +
+          ') nao confere com o cliente da fatura (doc ' +
+          clienteDoc +
+          ')',
+      )
+    }
+  }
+
+  resultado.permitido = motivos.length === 0
+  resultado.motivo = motivos.join('; ')
+  return resultado
+}
+
 routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
   try {
     const numProvedorParam = (e.request.pathValue('numero_provedor') || '').trim()
@@ -665,6 +798,12 @@ routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
       JSON.stringify(respData),
     )
 
+    // GUARDA v0.0.600 (contaminação REC-0052): esta rota é de REEMISSÃO de NF-e de
+    // MATERIAIS da fatura-mãe. NUNCA gravar dados de NFS-e (numero_rps/
+    // numero_nfse_oficial) aqui — essa fatura tem a nota de SERVIÇO em outra ref.
+    // A gravação de RPS/numOficial em fatura-mãe por conciliação é bloqueada pela
+    // __guardaConciliacaoNfse nos caminhos de consulta.
+
     const currentNumeroProvedor = invoice.getString('numero_provedor') || ''
     const parts = currentNumeroProvedor
       .split(';')
@@ -808,10 +947,17 @@ routerAdd(
       const invoiceNumProvedor = numProvedorParam || invoice.getString('numero_provedor')
       let currentUrlProvedor = invoice.getString('url_provedor') || ''
 
+      // GUARDA v0.0.600 (contaminação REC-0052): a fatura limpa (sem RPS/sem URL da
+      // prefeitura) NÃO recebe URL de nota aqui — a URL só é gravada após consulta
+      // CONFERIDA pela guarda de conciliação, que prova que a nota é da própria fatura.
+      const faturaLimpaSemRps =
+        String(invoice.getString('numero_rps') || '').trim() === '' &&
+        String(invoice.getString('numero_nfse_oficial') || '').trim() === ''
       if (
-        !currentUrlProvedor ||
-        currentUrlProvedor.indexOf('fiscal.focus_nfe.com.br') >= 0 ||
-        currentUrlProvedor.indexOf('focus_nfe.com.br') >= 0
+        !faturaLimpaSemRps &&
+        (!currentUrlProvedor ||
+          currentUrlProvedor.indexOf('fiscal.focus_nfe.com.br') >= 0 ||
+          currentUrlProvedor.indexOf('focus_nfe.com.br') >= 0)
       ) {
         currentUrlProvedor =
           '/backend/v1/fiscal/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe'
@@ -926,7 +1072,29 @@ routerAdd(
             }
           }
 
+          // GUARDA ESTRUTURAL DE CONCILIAÇÃO (v0.0.600, contaminação REC-0052):
+          // antes de gravar QUALQUER dado do provedor na fatura, conferir que a nota
+          // consultada é da própria fatura (RPS/numero oficial/tomador). Divergência =>
+          // nada é gravado (url, status, RPS, numero oficial); registra só a divergência.
+          let conciliacaoBloqueada = false
+          let guardResMotivo = ''
           if (focusData) {
+            const guardRes = __guardaConciliacaoNfse(invoice, focusData)
+            if (!guardRes.permitido) {
+              conciliacaoBloqueada = true
+              guardResMotivo = guardRes.motivo
+              console.log(
+                '[CONCILIACAO_BLOQUEADA] fatura ' +
+                  invoice.getString('numero') +
+                  ' (ref param ' +
+                  invoiceNumProvedor +
+                  '): ' +
+                  guardRes.motivo,
+              )
+            }
+          }
+
+          if (focusData && !conciliacaoBloqueada) {
             // Preservar url da prefeitura se vier da Focus (focusData.url) ou já existir
             if (focusData.url && focusData.url.indexOf('http') === 0) {
               currentUrlProvedor = focusData.url
@@ -1268,6 +1436,16 @@ routerAdd(
             } else {
               consultaMensagem = 'Situação na Focus: ' + (focusData.status || 'Registrada')
             }
+          }
+
+          // Divergência de conciliação (guarda estrutural v0.0.600 / contaminação REC-0052):
+          // NADA do provedor foi gravado na fatura; a divergência cai no historico_status
+          // pelo bloco de histórico padrão abaixo (consultaMensagem já contém o motivo).
+          if (conciliacaoBloqueada) {
+            consultaMensagem =
+              'Conciliação bloqueada: nota consultada não corresponde ao RPS/tomador da fatura (' +
+              guardResMotivo +
+              '). Nenhum dado do provedor foi gravado nesta fatura.'
           } else if (lastStatusCode === 404) {
             consultaMensagem =
               'Nota registrada no ERP com identificador ' +
@@ -1500,23 +1678,62 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
         (invoice.getString('numero_nfse_oficial') || ''),
     )
 
-    // Aplicar a MESMA lógica de conciliação da rota de consulta padrão
+    // Aplicar a MESMA lógica de conciliação da rota de consulta padrão.
+    // GUARDA ESTRUTURAL (v0.0.600, contaminação REC-0052): divergência => NADA é
+    // gravado na fatura; registra somente a divergência em historico_status.
     const isServico = refAlvo.indexOf('_SRV_') >= 0
     let acao = 'indefinido'
+    const guardConc = __guardaConciliacaoNfse(invoice, focusData)
     if (
       statusProvedor === 'autorizado' ||
       statusProvedor === 'emitido' ||
       statusProvedor === 'aprovado'
     ) {
-      acao = 'conciliar_autorizada'
-      if (isServico) {
-        invoice.set('status_servico', 'Autorizada')
-        if (focusData.numero) invoice.set('numero_rps', String(focusData.numero))
-        const numOf = focusData.numero_nfse || focusData.numero || ''
-        if (numOf) invoice.set('numero_nfse_oficial', String(numOf))
+      if (!guardConc.permitido) {
+        acao = 'conciliacao_bloqueada_divergencia'
+        console.log(
+          '[CONCILIACAO_BLOQUEADA][REC0034_CONCILIA] fatura ' +
+            invoice.getString('numero') +
+            ' (ref ' +
+            refAlvo +
+            '): ' +
+            guardConc.motivo,
+        )
+        try {
+          let histDiverg = []
+          try {
+            histDiverg = JSON.parse(invoice.getString('historico_status') || '[]')
+          } catch (_) {}
+          if (!Array.isArray(histDiverg)) histDiverg = []
+          histDiverg.unshift({
+            data: new Date().toISOString(),
+            status_anterior: invoice.getString('status') || 'Emitida',
+            novo_status: invoice.getString('status') || 'Emitida',
+            situacao_provedor: statusProvedor,
+            motivo:
+              'Conciliação bloqueada: nota consultada não corresponde ao RPS/tomador da fatura (' +
+              guardConc.motivo +
+              '). Nenhum dado do provedor foi gravado nesta fatura.',
+          })
+          invoice.set('historico_status', JSON.stringify(histDiverg.slice(0, 30)))
+          $app.save(invoice)
+        } catch (histDivergErr) {
+          console.warn(
+            '[REC0034_CONCILIA] falha ao registrar divergência no histórico:',
+            histDivergErr,
+          )
+        }
+      } else {
+        acao = 'conciliar_autorizada'
+        if (isServico) {
+          invoice.set('status_servico', 'Autorizada')
+          if (focusData.numero) invoice.set('numero_rps', String(focusData.numero))
+          const numOf = focusData.numero_nfse || focusData.numero || ''
+          if (numOf) invoice.set('numero_nfse_oficial', String(numOf))
+        }
+        const urlD = focusData.url_danfse || focusData.url_danfe || focusData.url || ''
+        if (urlD && String(urlD).indexOf('http') === 0) invoice.set('url_provedor', urlD)
       }
-      const urlD = focusData.url_danfse || focusData.url_danfe || focusData.url || ''
-      if (urlD && String(urlD).indexOf('http') === 0) invoice.set('url_provedor', urlD)
     } else if (
       statusProvedor === 'erro_autorizacao' ||
       statusProvedor === 'rejeitado' ||
