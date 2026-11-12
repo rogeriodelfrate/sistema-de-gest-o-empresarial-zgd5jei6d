@@ -2098,18 +2098,56 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         '[route_provider_emit] POST Focus NFS-e Nacional (/v2/nfsen):',
         baseUrl + endpoint,
       )
-      const res = $http.send({
-        url: baseUrl + endpoint,
-        method: 'POST',
-        body: JSON.stringify(payload),
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional /v2/nfsen)',
-        },
-        timeout: 120,
-      })
+      // GUARDA [PROVA_NUMERACAO] (v0.0.597): nunca transmitir RPS <= 1629 (já consumido na SEFAZ — E0014)
+      if (Number(nfseNumberingInfo.usedRpsNumero) <= 1629) {
+        const msgProvaNum =
+          'GUARDA PROVA_NUMERACAO: RPS ' +
+          nfseNumberingInfo.usedRpsNumero +
+          ' já consumido na SEFAZ (<= 1629) — transmissão ao Focus BLOQUEADA (E0014).'
+        console.error('[PROVA_NUMERACAO] ' + msgProvaNum)
+        registrarFalhaFatura(invoice, 'Guarda Numeração RPS', msgProvaNum, true)
+        throw new Error(msgProvaNum)
+      }
+      const sendNfsenRpe = () =>
+        $http.send({
+          url: baseUrl + endpoint,
+          method: 'POST',
+          body: JSON.stringify(payload),
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional /v2/nfsen)',
+          },
+          timeout: 120,
+        })
+      let res = sendNfsenRpe()
+
+      // E0014 ("DPS já existe"): avança o contador e retransmite UMA ÚNICA vez com o número seguinte.
+      const rawRespRpe = String(res.raw || '')
+      const isE0014Rpe =
+        res.statusCode !== 200 &&
+        res.statusCode !== 201 &&
+        res.statusCode !== 202 &&
+        rawRespRpe.indexOf('E0014') >= 0
+      if (isE0014Rpe) {
+        const novoRpsRpe = Number(nfseNumberingInfo.usedRpsNumero) + 1
+        try {
+          const fsAvanco = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+          if (fsAvanco && fsAvanco.getInt('proximo_numero_nfse') < novoRpsRpe) {
+            fsAvanco.set('proximo_numero_nfse', novoRpsRpe)
+            $app.save(fsAvanco)
+          }
+        } catch (_) {}
+        if (novoRpsRpe <= 1629) {
+          throw new Error('GUARDA PROVA_NUMERACAO: retransmissão com RPS <= 1629 bloqueada.')
+        }
+        nfseNumberingInfo.usedRpsNumero = novoRpsRpe
+        payload.numero_dps = String(novoRpsRpe)
+        payload.numero_rps = String(novoRpsRpe)
+        console.log('[PROVA_NUMERACAO] E0014 recebido — retransmissão única com RPS ' + novoRpsRpe)
+        res = sendNfsenRpe()
+      }
       return res
     }
 

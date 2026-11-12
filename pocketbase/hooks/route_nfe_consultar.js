@@ -1521,17 +1521,8 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
       acao = 'liberar_reemissao'
       if (isServico) invoice.set('status_servico', 'Erro')
       // Guarda de duplicidade levantada: não há nota autorizada no provedor.
-      try {
-        const rpsRej = invoice.getString('numero_rps') || ''
-        const rpsInt = parseInt(rpsRej, 10)
-        const proxAtual = fs.getInt('proximo_numero_nfse') || 0
-        const ultAut = fs.getInt('ultimo_numero_nfse_autorizado') || 0
-        // Nunca regredir abaixo do último RPS AUTORIZADO (evita E0014 por colisão)
-        if (rpsInt > 0 && proxAtual > rpsInt && rpsInt > ultAut) {
-          fs.set('proximo_numero_nfse', rpsInt)
-          $app.save(fs)
-        }
-      } catch (_) {}
+      // Numeração RPS NUNCA regride nesta conciliação: o número de uma nota rejeitada
+      // pode já ter sido consumido na SEFAZ (E0014). Contador só avança (v0.0.597).
     }
 
     try {

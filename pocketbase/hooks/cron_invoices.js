@@ -2234,7 +2234,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       if (!freshFs) freshFs = fs
 
       if (isServico) {
-        const usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1
+        let usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1
         const usedRpsSerie = freshFs.getString('serie_nfse') || '1'
 
         let discriminacao = items
@@ -2529,40 +2529,82 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           return { ok: false, error: msgValCron }
         }
 
-        // Endpoint NFS-e Nacional /v2/nfsen
-        let res = $http.send({
-          url: baseUrl + '/v2/nfsen?ref=' + encodeURIComponent(refNota),
-          method: 'POST',
-          body: JSON.stringify(payload),
-          headers: {
-            Authorization: authHeader,
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional /v2/nfsen)',
-          },
-          timeout: 30,
-        })
+        // GUARDA [PROVA_NUMERACAO] (v0.0.597): nunca transmitir RPS <= 1629 (já consumido na SEFAZ — E0014)
+        if (Number(usedRpsNum) <= 1629) {
+          const msgProvaNumCron =
+            'GUARDA PROVA_NUMERACAO: RPS ' +
+            usedRpsNum +
+            ' já consumido na SEFAZ (<= 1629) — transmissão ao Focus BLOQUEADA (E0014).'
+          console.error('[PROVA_NUMERACAO] ' + msgProvaNumCron)
+          return { ok: false, error: msgProvaNumCron }
+        }
+        console.log('[PROVA_NUMERACAO] RPS a transmitir (rotina): ' + usedRpsNum)
 
-        // Se o endpoint nacional retornar 404, fallback para /v2/nfse
-        if (res.statusCode === 404) {
-          res = $http.send({
-            url: baseUrl + '/v2/nfse?ref=' + encodeURIComponent(refNota),
+        // Endpoint NFS-e Nacional /v2/nfsen (com fallback 404 -> /v2/nfse)
+        const enviarNfsenCron = () => {
+          let r = $http.send({
+            url: baseUrl + '/v2/nfsen?ref=' + encodeURIComponent(refNota),
             method: 'POST',
             body: JSON.stringify(payload),
             headers: {
               Authorization: authHeader,
               'Content-Type': 'application/json',
               Accept: 'application/json',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional /v2/nfsen)',
             },
             timeout: 30,
           })
+          if (r.statusCode === 404) {
+            r = $http.send({
+              url: baseUrl + '/v2/nfse?ref=' + encodeURIComponent(refNota),
+              method: 'POST',
+              body: JSON.stringify(payload),
+              headers: {
+                Authorization: authHeader,
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+              },
+              timeout: 30,
+            })
+          }
+          return r
+        }
+        const parseRespCron = (r) => {
+          try {
+            return JSON.parse(r.raw)
+          } catch (_) {
+            return r.json || {}
+          }
         }
 
-        let respData = null
-        try {
-          respData = JSON.parse(res.raw)
-        } catch (_) {
-          respData = res.json || {}
+        let res = enviarNfsenCron()
+        let respData = parseRespCron(res)
+
+        // E0014 ("DPS já existe"): o número já foi consumido na SEFAZ. Avança o contador
+        // e retransmite UMA ÚNICA vez com o número seguinte (guarda [PROVA_NUMERACAO] antes do POST).
+        const isE0014Cron =
+          res.statusCode !== 200 &&
+          res.statusCode !== 201 &&
+          res.statusCode !== 202 &&
+          JSON.stringify(respData || {}).indexOf('E0014') >= 0
+        if (isE0014Cron) {
+          usedRpsNum = usedRpsNum + 1
+          freshFs.set('proximo_numero_nfse', usedRpsNum)
+          $app.save(freshFs)
+          if (usedRpsNum <= 1629) {
+            return {
+              ok: false,
+              error: 'GUARDA PROVA_NUMERACAO: retransmissão com RPS <= 1629 bloqueada.',
+            }
+          }
+          payload.numero_dps = String(usedRpsNum)
+          payload.numero_rps = String(usedRpsNum)
+          console.log(
+            '[PROVA_NUMERACAO] E0014 recebido na rotina — retransmissão única com RPS ' +
+              usedRpsNum,
+          )
+          res = enviarNfsenCron()
+          respData = parseRespCron(res)
         }
 
         const isSuccess = res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202
