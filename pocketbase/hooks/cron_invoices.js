@@ -151,6 +151,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         'tipo_ente_governamental',
         'indicador_destinatario',
         'valor_servicos',
+        'percentual_aliquota_relativa_municipio',
         'aliquota_iss',
         'valor_iss',
         'aliquota_simples',
@@ -1497,6 +1498,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       'tipo_ente_governamental',
       'indicador_destinatario',
       'valor_servicos',
+      'percentual_aliquota_relativa_municipio',
       'aliquota_iss',
       'valor_iss',
       'aliquota_simples',
@@ -2407,12 +2409,20 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           descricao_servico: discriminacao.substring(0, 2000),
           valor_servico: valorServicoNum,
           valor_servicos: valorServicoNum,
-          // FIX E0621/E1023/E0625 (v0.0.590+): aliquota_iss SÓ vai na nota quando há
-          // retenção (tpRetISSQN=2, mínimo legal 1,8% — alíquota efetiva Anexo III).
-          // SEM retenção (tpRetISSQN=1) a alíquota NÃO vai (E0625 da NFS-e Nacional).
-          aliquota_iss: deveReterIssCron ? aliquotaIssEfetivaCron : undefined,
+          // FIX E0621/E1023/E0625 (v0.0.594): o leiaute da NFS-e Nacional espera a
+          // alíquota no campo percentual_aliquota_relativa_municipio (tag XML pAliq,
+          // grupo $.servico da Focus). O campo aliquota_iss NÃO existe no leiaute e é
+          // IGNORADO silenciosamente pela Focus — causa raiz do E0621 crônico.
+          // Retida (tpRetISSQN=2, mínimo legal 1,8% — alíquota efetiva Anexo III):
+          // o campo novo VAI no payload; SEM retenção (tpRetISSQN=1) NEM o campo novo
+          // NEM aliquota_iss/valor_iss vão (E0625 — delete explícito, v0.0.593).
           valor_iss: deveReterIssCron
             ? parseFloat(((valorServicoNum * aliquotaIssEfetivaCron) / 100).toFixed(2))
+            : undefined,
+          // FIX E0621 (v0.0.594): transmissão usa percentual_aliquota_relativa_municipio
+          // (pAliq) — aliquota_iss não existe no leiaute NFS-e Nacional e é ignorado.
+          percentual_aliquota_relativa_municipio: deveReterIssCron
+            ? aliquotaIssEfetivaCron
             : undefined,
           // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN (1 =
           // Operação tributável, 2 = Imunidade) — NUNCA condicional à retenção.
@@ -2472,31 +2482,38 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         debugNfseNacionalPayload(payload)
 
-        // GUARDA [PROVA_ALIQ] (v0.0.590+) — E0621/E1023/E0625, caminho da rotina:
-        // Retida => aliquota_iss PRECISA estar no payload final de transmissão
-        // (mínimo legal 1,8%); Não retida => NÃO pode haver alíquota (E0625).
+        // GUARDA [PROVA_ALIQ] (v0.0.594) — E0621/E1023/E0625, caminho da rotina:
+        // Retida => percentual_aliquota_relativa_municipio (pAliq) PRECISA estar no
+        // payload final de transmissão (mínimo legal 1,8%); Não retida => NEM o campo
+        // novo NEM aliquota_iss/valor_iss podem restar (E0625 — delete explícito).
         if (deveReterIssCron) {
-          if (!(Number(payload.aliquota_iss) >= 1.8)) {
+          if (!(Number(payload.percentual_aliquota_relativa_municipio) >= 1.8)) {
             const msgProvaAliqCron =
               'GUARDA PROVA_ALIQ (rotina): NFS-e com retenção (tpRetISSQN=' +
               tipoRetencaoCron +
-              ') sem aliquota_iss válida no payload final (mínimo 1,8%) — transmissão ao Focus BLOQUEADA (E0621/E1023).'
+              ') sem percentual_aliquota_relativa_municipio válida no payload final (mínimo 1,8%) — transmissão ao Focus BLOQUEADA (E0621/E1023).'
             console.error('[PROVA_ALIQ] ' + msgProvaAliqCron)
             return { ok: false, error: msgProvaAliqCron }
           }
           console.log(
-            '[PROVA_ALIQ] payload final de transmissão (rotina /v2/nfsen): aliquota_iss=' +
-              payload.aliquota_iss +
+            '[PROVA_ALIQ] payload final de transmissão (rotina /v2/nfsen): percentual_aliquota_relativa_municipio=' +
+              payload.percentual_aliquota_relativa_municipio +
               ', tipo_retencao_iss=' +
               payload.tipo_retencao_iss +
               ', iss_retido=' +
-              payload.iss_retido,
+              payload.iss_retido +
+              ', aliquota_iss ausente=' +
+              !Object.prototype.hasOwnProperty.call(payload, 'aliquota_iss'),
           )
-        } else if (Object.prototype.hasOwnProperty.call(payload, 'aliquota_iss')) {
+        } else if (
+          Object.prototype.hasOwnProperty.call(payload, 'aliquota_iss') ||
+          Object.prototype.hasOwnProperty.call(payload, 'percentual_aliquota_relativa_municipio')
+        ) {
+          delete payload.percentual_aliquota_relativa_municipio
           delete payload.aliquota_iss
           delete payload.valor_iss
           console.log(
-            '[PROVA_ALIQ] rotina sem retenção (tpRetISSQN=1): aliquota_iss/valor_iss removidos do payload final (E0625).',
+            '[PROVA_ALIQ] rotina sem retenção (tpRetISSQN=1): percentual_aliquota_relativa_municipio/aliquota_iss/valor_iss removidos do payload final (E0625).',
           )
         }
 
@@ -4586,6 +4603,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       'tipo_ente_governamental',
       'indicador_destinatario',
       'valor_servicos',
+      'percentual_aliquota_relativa_municipio',
       'aliquota_iss',
       'valor_iss',
       'aliquota_simples',
@@ -5187,10 +5205,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       descricao_servico: discriminacaoReal.substring(0, 2000),
       valor_servico: valorServicosNum,
       valor_servicos: valorServicosNum,
-      // FIX E0621/E1023/E0625 (v0.0.590+): a simulação espelha a regra da
-      // TRANSMISSÃO real — aliquota_iss SÓ quando há retenção (E0621/E1023),
-      // ausente quando não há (E0625).
-      aliquota_iss: deveReterIssSim ? aliquotaIssEfetivaSim : undefined,
+      // FIX E0621/E1023/E0625 (v0.0.594): a simulação espelha a regra da
+      // TRANSMISSÃO real campo a campo — alíquota vai em
+      // percentual_aliquota_relativa_municipio (pAliq) SÓ quando há retenção
+      // (E0621/E1023); aliquota_iss NÃO existe no leiaute e NUNCA vai; sem
+      // retenção NEM o campo novo NEM valor_iss/aliquota_iss (E0625).
+      percentual_aliquota_relativa_municipio: deveReterIssSim ? aliquotaIssEfetivaSim : undefined,
       valor_iss: deveReterIssSim
         ? parseFloat(((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2))
         : undefined,
@@ -5209,8 +5229,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         ((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2),
       )
     } else {
-      // E0625: `aliquota_iss: undefined` mantém a CHAVE no objeto (hasOwnProperty=true),
-      // o que falsificaria provaAliqOk/aliquota_iss_ausente_e0625_ok — remover de fato.
+      // E0625: chave com `undefined` MANTÉM a entrada no objeto (hasOwnProperty=true),
+      // o que falsificaria provaAliqOk/e0625_ok — remover de fato (v0.0.593/594).
+      delete samplePayload.percentual_aliquota_relativa_municipio
       delete samplePayload.aliquota_iss
       delete samplePayload.valor_iss
       delete samplePayload.aliquota_iss_retida
@@ -5240,13 +5261,23 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // retenção nem diverge: reporta a falha estrutural em motivo/prova.
     let finalDeveReterIss = deveReterIssSim
     let finalTipoRetencao = tipoRetencaoSim
-    // GUARDA [PROVA_ALIQ] (v0.0.590+) na SIMULAÇÃO — espelha a guarda pré-transmissão:
+    // GUARDA [PROVA_ALIQ] (v0.0.594) na SIMULAÇÃO — espelha a guarda pré-transmissão
+    // campo a campo: retida exige percentual_aliquota_relativa_municipio (pAliq) >= 1,8
+    // e NENHUM aliquota_iss sobrando; não retida exige ausência total (E0625).
+    const pAliqPresenteSim = Object.prototype.hasOwnProperty.call(
+      samplePayload,
+      'percentual_aliquota_relativa_municipio',
+    )
     const provaAliqOk = finalDeveReterIss
-      ? Number(samplePayload.aliquota_iss) >= 1.8
-      : !Object.prototype.hasOwnProperty.call(samplePayload, 'aliquota_iss')
+      ? pAliqPresenteSim &&
+        Number(samplePayload.percentual_aliquota_relativa_municipio) >= 1.8 &&
+        !Object.prototype.hasOwnProperty.call(samplePayload, 'aliquota_iss')
+      : !pAliqPresenteSim && !Object.prototype.hasOwnProperty.call(samplePayload, 'aliquota_iss')
     console.log(
       '[PROVA_ALIQ] simulação: retenção=' +
         finalDeveReterIss +
+        ', percentual_aliquota_relativa_municipio=' +
+        (pAliqPresenteSim ? samplePayload.percentual_aliquota_relativa_municipio : 'AUSENTE') +
         ', aliquota_iss=' +
         (Object.prototype.hasOwnProperty.call(samplePayload, 'aliquota_iss')
           ? samplePayload.aliquota_iss
@@ -5278,6 +5309,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       tipo_retencao_iss_payload: samplePayload.tipo_retencao_iss,
       aliquota_iss_payload: Object.prototype.hasOwnProperty.call(samplePayload, 'aliquota_iss')
         ? samplePayload.aliquota_iss
+        : null,
+      percentual_aliquota_relativa_municipio_payload: pAliqPresenteSim
+        ? samplePayload.percentual_aliquota_relativa_municipio
         : null,
       aliquota_iss_ausente_e0625_ok: !Object.prototype.hasOwnProperty.call(
         samplePayload,
@@ -5540,7 +5574,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       error: !retencaoAvaliada
         ? 'GUARDA LIB_RESS: regra canônica de retenção de ISS não avaliável (ver prova_ress.motivo)'
         : !provaAliqOk
-          ? 'GUARDA PROVA_ALIQ: divergência de aliquota_iss entre cálculo e payload final'
+          ? 'GUARDA PROVA_ALIQ: divergência de percentual_aliquota_relativa_municipio (pAliq) entre cálculo e payload final'
           : null,
       prova_aliquota_ok: provaAliqOk,
       invoice_numero: numRef,

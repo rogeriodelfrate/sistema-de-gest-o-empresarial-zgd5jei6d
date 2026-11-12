@@ -422,6 +422,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       'descricao_servico',
       'indicador_destinatario',
       'valor_servicos',
+      'percentual_aliquota_relativa_municipio',
       'aliquota_iss',
       'valor_iss',
       'aliquota_simples',
@@ -1958,10 +1959,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
         valor_servico: valorTotalSrv,
         valor_servicos: valorTotalSrv,
-        // FIX E0621/E1023/E0625 (v0.0.590+): aliquota_iss SÓ vai na nota quando há
-        // retenção (tpRetISSQN=2/3). Sem retenção o padrão nacional PROÍBE alíquota
-        // (E0625) — undefined é descartado no JSON.stringify do POST ao Focus.
-        aliquota_iss: deveReterIss ? aliquotaIssEfetiva : undefined,
+        // FIX E0621 (v0.0.594): transmissão usa percentual_aliquota_relativa_municipio
+        // (pAliq) — aliquota_iss NÃO existe no leiaute NFS-e Nacional e é ignorado
+        // silenciosamente pela Focus. SÓ vai quando há retenção (tpRetISSQN=2/3);
+        // sem retenção NEM o campo novo NEM valor_iss vão (E0625).
+        percentual_aliquota_relativa_municipio: deveReterIss ? aliquotaIssEfetiva : undefined,
         valor_iss: deveReterIss
           ? parseFloat(((valorTotalSrv * aliquotaIssEfetiva) / 100).toFixed(2))
           : undefined,
@@ -2056,32 +2058,39 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         throw errValidacaoEstrutura
       }
 
-      // GUARDA [PROVA_ALIQ] (v0.0.590+) — E0621/E1023/E0625:
-      // Retida => aliquota_iss PRECISA estar no payload final de transmissão
-      // (mínimo legal 1,8%); Não retida => NÃO pode haver alíquota (E0625).
+      // GUARDA [PROVA_ALIQ] (v0.0.594) — E0621/E1023/E0625:
+      // Retida => percentual_aliquota_relativa_municipio (pAliq) PRECISA estar no
+      // payload final de transmissão (mínimo legal 1,8%); Não retida => NEM o campo
+      // novo NEM aliquota_iss/valor_iss podem restar (E0625 — delete explícito).
       if (deveReterIss) {
-        if (!(Number(payload.aliquota_iss) >= 1.8)) {
+        if (!(Number(payload.percentual_aliquota_relativa_municipio) >= 1.8)) {
           const msgProvaAliq =
             'GUARDA PROVA_ALIQ: NFS-e com retenção (tpRetISSQN=' +
             tipoRetencaoCalculado +
-            ') sem aliquota_iss válida no payload final (mínimo 1,8%) — transmissão ao Focus BLOQUEADA (E0621/E1023).'
+            ') sem percentual_aliquota_relativa_municipio válida no payload final (mínimo 1,8%) — transmissão ao Focus BLOQUEADA (E0621/E1023).'
           console.error('[PROVA_ALIQ] ' + msgProvaAliq)
           registrarFalhaFatura(invoice, 'Guarda Alíquota ISS Retida', msgProvaAliq, true)
           throw new Error(msgProvaAliq)
         }
         console.log(
-          '[PROVA_ALIQ] payload final de transmissão (/v2/nfsen): aliquota_iss=' +
-            payload.aliquota_iss +
+          '[PROVA_ALIQ] payload final de transmissão (/v2/nfsen): percentual_aliquota_relativa_municipio=' +
+            payload.percentual_aliquota_relativa_municipio +
             ', tipo_retencao_iss=' +
             payload.tipo_retencao_iss +
             ', iss_retido=' +
-            payload.iss_retido,
+            payload.iss_retido +
+            ', aliquota_iss ausente=' +
+            !Object.prototype.hasOwnProperty.call(payload, 'aliquota_iss'),
         )
-      } else if (Object.prototype.hasOwnProperty.call(payload, 'aliquota_iss')) {
+      } else if (
+        Object.prototype.hasOwnProperty.call(payload, 'aliquota_iss') ||
+        Object.prototype.hasOwnProperty.call(payload, 'percentual_aliquota_relativa_municipio')
+      ) {
+        delete payload.percentual_aliquota_relativa_municipio
         delete payload.aliquota_iss
         delete payload.valor_iss
         console.log(
-          '[PROVA_ALIQ] emissão sem retenção (tpRetISSQN=1): aliquota_iss/valor_iss removidos do payload final (E0625).',
+          '[PROVA_ALIQ] emissão sem retenção (tpRetISSQN=1): percentual_aliquota_relativa_municipio/aliquota_iss/valor_iss removidos do payload final (E0625).',
         )
       }
 
