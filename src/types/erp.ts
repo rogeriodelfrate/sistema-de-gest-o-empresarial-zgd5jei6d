@@ -2168,6 +2168,10 @@ export interface InvoiceModel extends RecordModel {
   carteira?: string
   carteira_produto?: string
   carteira_servico?: string
+  st_confirmado?: boolean
+  st_data_recolhimento?: string
+  st_guia_numero?: string
+  st_observacoes?: string
   expand?: {
     cliente?: CustomerModel
     endereco_execucao?: ClientAddressModel

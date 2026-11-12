@@ -1113,6 +1113,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           } catch (_) {}
         }
 
+        let sujeitoStItem = false
+        let estadosStItem = []
+        if (prodRecord) {
+          try {
+            sujeitoStItem = !!prodRecord.getBool('sujeito_a_st')
+            const rawEst = prodRecord.get('estados_st')
+            if (Array.isArray(rawEst)) {
+              estadosStItem = rawEst
+            } else if (typeof rawEst === 'string' && rawEst.trim()) {
+              try {
+                const parsed = JSON.parse(rawEst)
+                if (Array.isArray(parsed)) estadosStItem = parsed
+                else
+                  estadosStItem = rawEst
+                    .split(',')
+                    .map((s) => s.trim().toUpperCase())
+                    .filter(Boolean)
+              } catch (_) {
+                estadosStItem = rawEst
+                  .split(',')
+                  .map((s) => s.trim().toUpperCase())
+                  .filter(Boolean)
+              }
+            }
+          } catch (_) {}
+        }
+
         const itemObj = {
           item: it.getString('nome_item') || 'Item',
           quantidade: it.getFloat('quantidade') || 1,
@@ -1125,6 +1152,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           lc116: codLc116,
           lc116_codigo6: codLc116_6 || it.getString('lc116_codigo6') || '',
           cnae: cnaeItem,
+          sujeito_a_st: sujeitoStItem,
+          estados_st: estadosStItem,
+          produto_id: prodId || '',
         }
 
         if (classifyItemIsServico(itemObj.item, prodRecord, null, itemObj)) {
@@ -1175,6 +1205,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             }
 
             const itemTipoQi = qi.getString('tipo_item') || ''
+            let sujeitoStQi = false
+            let estadosStQi = []
+            if (prodRecord) {
+              try {
+                sujeitoStQi = !!prodRecord.getBool('sujeito_a_st')
+                const rawEstQi = prodRecord.get('estados_st')
+                if (Array.isArray(rawEstQi)) {
+                  estadosStQi = rawEstQi
+                } else if (typeof rawEstQi === 'string' && rawEstQi.trim()) {
+                  try {
+                    const parsedQi = JSON.parse(rawEstQi)
+                    if (Array.isArray(parsedQi)) estadosStQi = parsedQi
+                    else
+                      estadosStQi = rawEstQi
+                        .split(',')
+                        .map((s) => s.trim().toUpperCase())
+                        .filter(Boolean)
+                  } catch (_) {
+                    estadosStQi = rawEstQi
+                      .split(',')
+                      .map((s) => s.trim().toUpperCase())
+                      .filter(Boolean)
+                  }
+                }
+              } catch (_) {}
+            }
+
             const itemObj = {
               item: qi.getString('nome_item') || 'Item',
               quantidade: qi.getFloat('quantidade') || 1,
@@ -1186,6 +1243,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               lc116: codLc116,
               lc116_codigo6: codLc116_6_qi || qi.getString('lc116_codigo6') || '',
               cnae: cnaeItem,
+              sujeito_a_st: sujeitoStQi,
+              estados_st: estadosStQi,
+              produto_id: prodId || '',
             }
 
             if (classifyItemIsServico(itemObj.item, prodRecord, itemTipoQi, itemObj)) {
@@ -2270,6 +2330,40 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             const erroMsgCfop = `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${itemProd.item || 'Item ' + (checkIdx + 1)}" possui CFOP ${cfopItem} em operação para ${ufDestinatario} com contribuinte ICMS).`
             registrarFalhaFatura(invoice, 'Trava CFOP Interestadual', erroMsgCfop, true)
             throw new Error(erroMsgCfop)
+          }
+        }
+      }
+
+      // REGRA 2: TRAVA DE ICMS-ST INTERESTADUAL (NF-e Materiais / CFOP 6xxx)
+      // Quando a operação for interestadual (CFOP 6xxx) e algum produto estiver marcado como
+      // sujeito à Substituição Tributária (sujeito_a_st = true) cobrindo a UF de destino
+      // (estados_st vazio/[] cobre todos os estados, ou contém ufDestinatario), a emissão é
+      // BLOQUEADA antes da Focus NFe até que o recolhimento do ICMS-ST esteja confirmado e
+      // gravado na fatura (campo st_confirmado = true).
+      if (isInterestadual) {
+        const itensComSt = []
+        for (let stIdx = 0; stIdx < listaProd.length; stIdx++) {
+          const itSt = listaProd[stIdx]
+          const finalCfopSt = getCfopForItem(itSt.cfop, isInterestadual, tipoContribuinteIcms)
+          if (finalCfopSt && finalCfopSt.startsWith('6') && itSt.sujeito_a_st === true) {
+            const ufs = Array.isArray(itSt.estados_st)
+              ? itSt.estados_st.map((u) => String(u).trim().toUpperCase())
+              : []
+            const aplicaUf =
+              ufs.length === 0 || ufs.includes(String(ufDestinatario).trim().toUpperCase())
+            if (aplicaUf) {
+              itensComSt.push(itSt.item || 'Item ' + (stIdx + 1))
+            }
+          }
+        }
+
+        if (itensComSt.length > 0) {
+          const stJaConfirmado =
+            invoice && typeof invoice.getBool === 'function' && invoice.getBool('st_confirmado')
+          if (!stJaConfirmado) {
+            const erroMsgSt = `Emissão interestadual bloqueada: o documento contém produtos sujeitos à Substituição Tributária (ICMS-ST) para o estado de destino (${ufDestinatario}) [${itensComSt.join(', ')}]. Conforme a legislação fiscal, antes de emitir a NF-e interestadual é obrigatório confirmar e registrar o recolhimento/isenção do ICMS-ST na fatura (campo st_confirmado).`
+            registrarFalhaFatura(invoice, 'Trava ICMS-ST Interestadual', erroMsgSt, true)
+            throw new Error(erroMsgSt)
           }
         }
       }

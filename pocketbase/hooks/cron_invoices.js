@@ -2765,15 +2765,51 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               }
 
         // Mapeia itens crus em formato padronizado com subtotal para o rateio
-        const itensMateriaisCru = items.map((it) => ({
-          record: it,
-          subtotal: it.getFloat('subtotal'),
-          quantidade: it.getFloat('quantidade') || 1,
-          preco_unitario: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
-          nome_item: it.getString('nome_item') || 'Item',
-          ncm: sanitizeCleanDigits(it.getString('ncm')) || '85437099',
-          cfop: sanitizeCleanDigits(it.getString('cfop')),
-        }))
+        const itensMateriaisCru = items.map((it) => {
+          let sujeitoSt = false
+          let estadosSt = []
+          const prodId = it.getString('produto')
+          if (prodId) {
+            try {
+              const pRec = $app.findFirstRecordByData('products', 'id', prodId)
+              if (pRec) {
+                sujeitoSt = !!pRec.getBool('sujeito_a_st')
+                const rawEst = pRec.get('estados_st')
+                if (Array.isArray(rawEst)) {
+                  estadosSt = rawEst
+                } else if (typeof rawEst === 'string' && rawEst.trim()) {
+                  try {
+                    const parsed = JSON.parse(rawEst)
+                    if (Array.isArray(parsed)) estadosSt = parsed
+                    else
+                      estadosSt = rawEst
+                        .split(',')
+                        .map((s) => s.trim().toUpperCase())
+                        .filter(Boolean)
+                  } catch (_) {
+                    estadosSt = rawEst
+                      .split(',')
+                      .map((s) => s.trim().toUpperCase())
+                      .filter(Boolean)
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+
+          return {
+            record: it,
+            subtotal: it.getFloat('subtotal'),
+            quantidade: it.getFloat('quantidade') || 1,
+            preco_unitario: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
+            nome_item: it.getString('nome_item') || 'Item',
+            ncm: sanitizeCleanDigits(it.getString('ncm')) || '85437099',
+            cfop: sanitizeCleanDigits(it.getString('cfop')),
+            sujeito_a_st: sujeitoSt,
+            estados_st: estadosSt,
+            produto_id: prodId || '',
+          }
+        })
 
         let itensMateriaisComFrete = itensMateriaisCru
         if (freteTotalCron > 0) {
@@ -2811,8 +2847,40 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             icms_situacao_tributaria: '102',
             pis_situacao_tributaria: '07',
             cofins_situacao_tributaria: '07',
+            sujeito_a_st: it.sujeito_a_st,
+            estados_st: it.estados_st,
           }
         })
+
+        // REGRA 2: TRAVA DE ICMS-ST INTERESTADUAL (NF-e Materiais Cron)
+        if (isInterCron) {
+          const itensComStCron = []
+          for (let stcIdx = 0; stcIdx < itemsNfe.length; stcIdx++) {
+            const itStc = itemsNfe[stcIdx]
+            if (itStc.cfop && itStc.cfop.startsWith('6') && itStc.sujeito_a_st === true) {
+              const ufs = Array.isArray(itStc.estados_st)
+                ? itStc.estados_st.map((u) => String(u).trim().toUpperCase())
+                : []
+              const aplicaUf =
+                ufs.length === 0 || ufs.includes(String(ufDestCron).trim().toUpperCase())
+              if (aplicaUf) {
+                itensComStCron.push(itStc.descricao || 'Item ' + (stcIdx + 1))
+              }
+            }
+          }
+
+          if (itensComStCron.length > 0) {
+            const stConfirmadoCron =
+              invoice && typeof invoice.getBool === 'function' && invoice.getBool('st_confirmado')
+            if (!stConfirmadoCron) {
+              const erroMsgStCron = `Emissão interestadual bloqueada: o documento contém produtos sujeitos à Substituição Tributária (ICMS-ST) para o estado de destino (${ufDestCron}) [${itensComStCron.join(', ')}]. Conforme a legislação fiscal, antes de emitir a NF-e interestadual é obrigatório confirmar e registrar o recolhimento/isenção do ICMS-ST na fatura (campo st_confirmado).`
+              return {
+                ok: false,
+                error: erroMsgStCron,
+              }
+            }
+          }
+        }
 
         // GUARDA DE COERÊNCIA PRÉ-TRANSMISSÃO (NT 2013/005 / Rejeição 535)
         if (freteTotalCron > 0) {
@@ -5876,6 +5944,220 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-frete-payload', (e) => {
         nome_item: it.nome_item,
         subtotal: it.subtotal,
         valor_frete: it.valor_frete,
+      })),
+    })
+  } catch (err) {
+    return e.json(500, { ok: false, error: String(err) })
+  }
+})
+
+/**
+ * Endpoint de simulação de NF-e de Materiais / Produtos:
+ * GET /backend/v1/fiscal/simulate-nfe-payload?invoice_id=...&invoice_numero=...
+ *
+ * Avalia o documento sem realizar chamadas reais à Focus NFe:
+ * - Valida itens de materiais e cálculo de CFOP interestadual
+ * - Aplica a TRAVA DE ICMS-ST INTERESTADUAL (CFOP 6xxx e produto com sujeito_a_st=true)
+ * - Retorna se a nota seria emitida com sucesso (valido=true) ou bloqueada (bloqueado_st=true, valido=false)
+ */
+routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-payload', (e) => {
+  try {
+    const invIdParam = e.requestInfo().query.invoice_id
+    const invNumParam = e.requestInfo().query.invoice_numero
+    let invoice = null
+
+    if (invIdParam) {
+      try {
+        invoice = $app.findRecordById('invoices', invIdParam)
+      } catch (_) {}
+    } else if (invNumParam) {
+      try {
+        invoice = $app.findFirstRecordByData('invoices', 'numero', invNumParam)
+      } catch (_) {}
+    }
+
+    if (!invoice) {
+      return e.json(404, {
+        ok: false,
+        error: 'Fatura não encontrada. Forneça ?invoice_id= ou ?invoice_numero=',
+      })
+    }
+
+    let fs = null
+    try {
+      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'default')
+    } catch (_) {}
+
+    let cliente = null
+    try {
+      const cliId = invoice.getString('cliente')
+      if (cliId) cliente = $app.findRecordById('customers', cliId)
+    } catch (_) {}
+
+    const ufEmitente = 'SP'
+    let ufDestinatario = 'SP'
+    let tipoContribuinteIcms = 'nao_contribuinte'
+    if (cliente) {
+      const ufCli = (cliente.getString('uf') || cliente.getString('estado') || '')
+        .trim()
+        .toUpperCase()
+      if (ufCli) ufDestinatario = ufCli
+      const tpContr = (cliente.getString('tipo_contribuinte_icms') || '').trim().toLowerCase()
+      if (tpContr) tipoContribuinteIcms = tpContr
+      else if (
+        cliente.getString('inscricao_estadual') &&
+        cliente.getString('inscricao_estadual').trim()
+      ) {
+        tipoContribuinteIcms = 'contribuinte'
+      }
+    }
+
+    const isInterestadual = ufEmitente !== ufDestinatario
+
+    // Itens da fatura
+    let items = []
+    try {
+      items = $app.findRecordsByFilter(
+        'invoice_items',
+        `fatura = "${invoice.id}"`,
+        'created',
+        100,
+        0,
+      )
+    } catch (_) {}
+
+    // Fallback: orçamento
+    if ((!items || items.length === 0) && invoice.getString('link_orcamento')) {
+      try {
+        items = $app.findRecordsByFilter(
+          'quote_items',
+          `orcamento = "${invoice.getString('link_orcamento')}"`,
+          'created',
+          100,
+          0,
+        )
+      } catch (_) {}
+    }
+
+    const itensMateriais = []
+    const itensServicos = []
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      const ncm = it.getString('ncm') || ''
+      const lc116 = it.getString('lc116') || ''
+      const subtotal =
+        it.getFloat('subtotal') || it.getFloat('quantidade') * it.getFloat('preco_unitario') || 0
+      const prodId = it.getString('produto')
+
+      let sujeitoSt = false
+      let estadosSt = []
+      if (prodId) {
+        try {
+          const pRec = $app.findFirstRecordByData('products', 'id', prodId)
+          if (pRec) {
+            sujeitoSt = !!pRec.getBool('sujeito_a_st')
+            const rawEst = pRec.get('estados_st')
+            if (Array.isArray(rawEst)) {
+              estadosSt = rawEst
+            } else if (typeof rawEst === 'string' && rawEst.trim()) {
+              try {
+                const parsed = JSON.parse(rawEst)
+                if (Array.isArray(parsed)) estadosSt = parsed
+                else
+                  estadosSt = rawEst
+                    .split(',')
+                    .map((s) => s.trim().toUpperCase())
+                    .filter(Boolean)
+              } catch (_) {
+                estadosSt = rawEst
+                  .split(',')
+                  .map((s) => s.trim().toUpperCase())
+                  .filter(Boolean)
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      let cfopItem = it.getString('cfop') || ''
+      if (isInterestadual) {
+        cfopItem = tipoContribuinteIcms === 'contribuinte' ? '6102' : '6108'
+      } else {
+        cfopItem = cfopItem || '5102'
+      }
+
+      const itemData = {
+        item: it.getString('nome_item') || 'Item ' + (i + 1),
+        quantidade: it.getFloat('quantidade') || 1,
+        preco_unitario: it.getFloat('preco_unitario') || subtotal,
+        subtotal: subtotal,
+        ncm: ncm,
+        cfop: cfopItem,
+        sujeito_a_st: sujeitoSt,
+        estados_st: estadosSt,
+        produto_id: prodId || '',
+      }
+
+      if (lc116 || !ncm) {
+        itensServicos.push(itemData)
+      } else {
+        itensMateriais.push(itemData)
+      }
+    }
+
+    // Avaliação da TRAVA DE ICMS-ST INTERESTADUAL
+    const itensComSt = []
+    if (isInterestadual) {
+      for (let s = 0; s < itensMateriais.length; s++) {
+        const mat = itensMateriais[s]
+        if (mat.cfop && mat.cfop.startsWith('6') && mat.sujeito_a_st === true) {
+          const ufs = Array.isArray(mat.estados_st)
+            ? mat.estados_st.map((u) => String(u).trim().toUpperCase())
+            : []
+          const aplicaUf =
+            ufs.length === 0 || ufs.includes(String(ufDestinatario).trim().toUpperCase())
+          if (aplicaUf) {
+            itensComSt.push(mat.item)
+          }
+        }
+      }
+    }
+
+    const stConfirmado =
+      invoice && typeof invoice.getBool === 'function' ? invoice.getBool('st_confirmado') : false
+    const bloqueadoPorSt = isInterestadual && itensComSt.length > 0 && !stConfirmado
+    const motivoBloqueioSt = bloqueadoPorSt
+      ? `Emissão interestadual bloqueada: o documento contém produtos sujeitos à Substituição Tributária (ICMS-ST) para o estado de destino (${ufDestinatario}) [${itensComSt.join(', ')}]. Conforme a legislação fiscal, antes de emitir a NF-e interestadual é obrigatório confirmar e registrar o recolhimento/isenção do ICMS-ST na fatura (campo st_confirmado).`
+      : null
+
+    const valido = itensMateriais.length > 0 && !bloqueadoPorSt
+
+    return e.json(200, {
+      ok: true,
+      valido: valido,
+      bloqueado_st: bloqueadoPorSt,
+      motivo_bloqueio_st: motivoBloqueioSt,
+      invoice_id: invoice.id,
+      invoice_numero: invoice.getString('numero'),
+      cliente: cliente ? cliente.getString('razao_social') : null,
+      uf_emitente: ufEmitente,
+      uf_destinatario: ufDestinatario,
+      is_interestadual: isInterestadual,
+      tipo_contribuinte_icms: tipoContribuinteIcms,
+      st_confirmado: stConfirmado,
+      st_data_recolhimento: invoice.getString('st_data_recolhimento') || null,
+      st_guia_numero: invoice.getString('st_guia_numero') || null,
+      itens_materiais_qtd: itensMateriais.length,
+      itens_com_st: itensComSt,
+      itens: itensMateriais.map((m, idx) => ({
+        numero_item: idx + 1,
+        descricao: m.item,
+        cfop: m.cfop,
+        ncm: m.ncm,
+        subtotal: m.subtotal,
+        sujeito_a_st: m.sujeito_a_st,
+        estados_st: m.estados_st,
       })),
     })
   } catch (err) {
