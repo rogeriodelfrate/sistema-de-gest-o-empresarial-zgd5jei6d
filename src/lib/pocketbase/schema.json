@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-12T21:39:43.572Z",
+  "generatedAt": "2026-11-12T22:38:22.199Z",
   "collections": [
     {
       "name": "users",
@@ -2742,6 +2742,18 @@
         },
         {
           "name": "st_observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "verificacao_status",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "verificacao_json",
           "type": "text",
           "required": false,
           "system": false
