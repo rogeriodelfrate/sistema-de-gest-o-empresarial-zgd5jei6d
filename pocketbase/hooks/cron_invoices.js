@@ -2529,14 +2529,29 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           return { ok: false, error: msgValCron }
         }
 
-        // GUARDA [PROVA_NUMERACAO] (v0.0.597): nunca transmitir RPS <= 1629 (já consumido na SEFAZ — E0014)
+        // GUARDA [PROVA_NUMERACAO] (v0.0.598) — RENUMERAÇÃO AUTOMÁTICA (não aborta mais):
+        // RPS <= 1629 já foi consumido na SEFAZ (E0014). Em vez de bloquear, aloca o
+        // próximo número livre do contador fiscal (garantindo > 1629, avanço atômico),
+        // GRAVA o novo RPS na fatura e transmite com ele. Estrutural: vale para qualquer
+        // fatura pendente com RPS queimado, em qualquer caminho de emissão.
         if (Number(usedRpsNum) <= 1629) {
-          const msgProvaNumCron =
-            'GUARDA PROVA_NUMERACAO: RPS ' +
-            usedRpsNum +
-            ' já consumido na SEFAZ (<= 1629) — transmissão ao Focus BLOQUEADA (E0014).'
-          console.error('[PROVA_NUMERACAO] ' + msgProvaNumCron)
-          return { ok: false, error: msgProvaNumCron }
+          let proxLivreCron = freshFs.getInt('proximo_numero_nfse') || 1
+          if (proxLivreCron <= 1629) proxLivreCron = 1630
+          usedRpsNum = proxLivreCron
+          try {
+            freshFs.set('proximo_numero_nfse', usedRpsNum + 1)
+            $app.save(freshFs)
+          } catch (_) {}
+          try {
+            invoice.set('numero_rps', String(usedRpsNum))
+            invoice.set('serie_rps', String(usedRpsSerie))
+            $app.save(invoice)
+          } catch (_) {}
+          console.log(
+            '[PROVA_NUMERACAO] RPS queimado (<= 1629) RENUMERADO para ' +
+              usedRpsNum +
+              ' — transmissão prossegue (v0.0.598).',
+          )
         }
         console.log('[PROVA_NUMERACAO] RPS a transmitir (rotina): ' + usedRpsNum)
 
@@ -2580,17 +2595,23 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         let res = enviarNfsenCron()
         let respData = parseRespCron(res)
 
-        // E0014 ("DPS já existe"): o número já foi consumido na SEFAZ. Avança o contador
-        // e retransmite UMA ÚNICA vez com o número seguinte (guarda [PROVA_NUMERACAO] antes do POST).
-        const isE0014Cron =
-          res.statusCode !== 200 &&
-          res.statusCode !== 201 &&
-          res.statusCode !== 202 &&
-          JSON.stringify(respData || {}).indexOf('E0014') >= 0
-        if (isE0014Cron) {
+        // E0014 ("DPS já existe"): o número já foi consumido na SEFAZ. Incrementa o RPS,
+        // GRAVA o novo número na fatura e retransmite — MÁXIMO 2 tentativas extras
+        // (nunca loop infinito; guarda [PROVA_NUMERACAO] mantém piso > 1629).
+        for (let tentE0014Cron = 0; tentE0014Cron < 2; tentE0014Cron++) {
+          const isE0014Cron =
+            res.statusCode !== 200 &&
+            res.statusCode !== 201 &&
+            res.statusCode !== 202 &&
+            JSON.stringify(respData || {}).indexOf('E0014') >= 0
+          if (!isE0014Cron) break
           usedRpsNum = usedRpsNum + 1
-          freshFs.set('proximo_numero_nfse', usedRpsNum)
-          $app.save(freshFs)
+          try {
+            if ((freshFs.getInt('proximo_numero_nfse') || 1) < usedRpsNum) {
+              freshFs.set('proximo_numero_nfse', usedRpsNum)
+              $app.save(freshFs)
+            }
+          } catch (_) {}
           if (usedRpsNum <= 1629) {
             return {
               ok: false,
@@ -2599,8 +2620,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           }
           payload.numero_dps = String(usedRpsNum)
           payload.numero_rps = String(usedRpsNum)
+          try {
+            invoice.set('numero_rps', String(usedRpsNum))
+            invoice.set('serie_rps', String(usedRpsSerie))
+            $app.save(invoice)
+          } catch (_) {}
           console.log(
-            '[PROVA_NUMERACAO] E0014 recebido na rotina — retransmissão única com RPS ' +
+            '[PROVA_NUMERACAO] E0014 (' +
+              (tentE0014Cron + 1) +
+              '/2) na rotina — retransmissão com RPS ' +
               usedRpsNum,
           )
           res = enviarNfsenCron()
@@ -2615,9 +2643,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           }
         }
 
-        freshFs.set('ultimo_numero_nfse_autorizado', usedRpsNum)
-        freshFs.set('proximo_numero_nfse', usedRpsNum + 1)
-        $app.save(freshFs)
+        // Contador NUNCA regride: só avança pós-sucesso (proteção v0.0.598 —
+        // uma gravação incondicional aqui podia derrubar o contador abaixo do piso
+        // em corrida concorrente; a renumeração v0.0.598 já avançou o contador antes).
+        try {
+          if ((freshFs.getInt('ultimo_numero_nfse_autorizado') || 0) < usedRpsNum) {
+            freshFs.set('ultimo_numero_nfse_autorizado', usedRpsNum)
+          }
+          if ((freshFs.getInt('proximo_numero_nfse') || 0) < usedRpsNum + 1) {
+            freshFs.set('proximo_numero_nfse', usedRpsNum + 1)
+          }
+          $app.save(freshFs)
+        } catch (_) {}
 
         invoice.set('status', 'Emitida')
         invoice.set('provedor', 'focus_nfe')
@@ -5211,12 +5248,44 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const aliquotaIssEfetivaSim = simplesInfoSim.aliquotaIss || 2.0
     const valorServicosNum = parseFloat(valorServicosCalculado.toFixed(2))
 
+    // NÚMERO DE RPS NA SIMULAÇÃO (v0.0.598): usa o RPS gravado na fatura (LEITURA — sem
+    // persistir, sem avançar o contador); quando <= 1629 (queimado), reporta o número que
+    // a renumeração automática alocaria (próximo do contador, piso 1630) — espelho da
+    // guarda [PROVA_NUMERACAO] dos caminhos de emissão (cron + "Tentar novamente").
+    let rpsSimulado = '1'
+    let rpsSimuladoRenumerado = false
+    try {
+      if (invoice && invoice.getString('numero_rps')) {
+        rpsSimulado = String(parseInt(invoice.getString('numero_rps'), 10) || 1)
+      }
+    } catch (_) {}
+    if (Number(rpsSimulado) <= 1629) {
+      rpsSimuladoRenumerado = true
+      let proxLivreSim = 1630
+      try {
+        const fsSim = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+        if (fsSim) {
+          const pSim = fsSim.getInt('proximo_numero_nfse') || 0
+          if (pSim > 1629) proxLivreSim = pSim
+        }
+      } catch (_) {}
+      rpsSimulado = String(proxLivreSim)
+    }
+    console.log(
+      '[PROVA_NUMERACAO] simulação: RPS gravado na fatura=' +
+        (invoice ? invoice.getString('numero_rps') || '1' : '—') +
+        ', RPS simulado a transmitir=' +
+        rpsSimulado +
+        ', renumerado=' +
+        rpsSimuladoRenumerado,
+    )
+
     const samplePayload = {
       data_emissao: new Date().toISOString().replace(/\.\d{3}Z$/, '-03:00'),
       data_competencia: new Date().toISOString().slice(0, 10),
       serie_dps: '1',
-      numero_dps: '1',
-      numero_rps: '1',
+      numero_dps: rpsSimulado,
+      numero_rps: rpsSimulado,
       serie_rps: '1',
       emitente_dps: 1,
       natureza_operacao: '1',
@@ -5663,6 +5732,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       prova_7220: prova7220,
       prova_tottrib: provaTotTrib,
       prova_ress: provaRess,
+      numeracao_info: {
+        rps_gravado_fatura: invoice ? invoice.getString('numero_rps') || null : null,
+        rps_simulado: rpsSimulado,
+        rps_renumerado: rpsSimuladoRenumerado,
+        piso_queimado: 1629,
+      },
       validacao_estrutura: {
         valido:
           errosEstruturaSimulacao.length === 0 &&

@@ -1237,8 +1237,12 @@ routerAdd(
                         const proxAtual = fsRej.getInt('proximo_numero_nfse') || 0
                         const rpsInt = parseInt(rpsRejeitado, 10)
                         const ultAut = fsRej.getInt('ultimo_numero_nfse_autorizado') || 0
-                        // Nunca regredir abaixo do último RPS AUTORIZADO (evita E0014 por colisão)
-                        if (rpsInt > 0 && proxAtual > rpsInt && rpsInt > ultAut) {
+                        // Nunca regredir: (a) abaixo do último RPS AUTORIZADO e (b) abaixo do
+                        // piso 1630 — RPS <= 1629 foi CONSUMIDO na SEFAZ (E0014) e é queimado;
+                        // reusá-lo regredia o contador e travava a reemissão (bug REC-049).
+                        // Com a renumeração automática v0.0.598, número rejeitado <= 1629 nunca
+                        // volta ao contador: a emissão aloca o próximo livre do contador.
+                        if (rpsInt > 0 && proxAtual > rpsInt && rpsInt > ultAut && rpsInt > 1629) {
                           fsRej.set('proximo_numero_nfse', rpsInt)
                           $app.save(fsRej)
                           console.log(

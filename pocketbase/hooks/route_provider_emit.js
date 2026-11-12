@@ -2098,15 +2098,37 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         '[route_provider_emit] POST Focus NFS-e Nacional (/v2/nfsen):',
         baseUrl + endpoint,
       )
-      // GUARDA [PROVA_NUMERACAO] (v0.0.597): nunca transmitir RPS <= 1629 (já consumido na SEFAZ — E0014)
+      // GUARDA [PROVA_NUMERACAO] (v0.0.598) — RENUMERAÇÃO AUTOMÁTICA (não aborta mais):
+      // RPS <= 1629 já foi consumido na SEFAZ (E0014). Em vez de bloquear "Tentar novamente",
+      // aloca o próximo número livre do contador fiscal (garantindo > 1629, avanço atômico),
+      // GRAVA o novo RPS na fatura (persistindo para as próximas tentativas) e transmite com
+      // ele. Estrutural: vale para qualquer fatura pendente com RPS queimado (ex.: REC-049).
       if (Number(nfseNumberingInfo.usedRpsNumero) <= 1629) {
-        const msgProvaNum =
-          'GUARDA PROVA_NUMERACAO: RPS ' +
-          nfseNumberingInfo.usedRpsNumero +
-          ' já consumido na SEFAZ (<= 1629) — transmissão ao Focus BLOQUEADA (E0014).'
-        console.error('[PROVA_NUMERACAO] ' + msgProvaNum)
-        registrarFalhaFatura(invoice, 'Guarda Numeração RPS', msgProvaNum, true)
-        throw new Error(msgProvaNum)
+        let proxLivreRpe = 0
+        try {
+          const fsRenum = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+          if (fsRenum) {
+            proxLivreRpe = fsRenum.getInt('proximo_numero_nfse') || 0
+            if (proxLivreRpe <= 1629) proxLivreRpe = 1630
+            fsRenum.set('proximo_numero_nfse', proxLivreRpe + 1)
+            $app.save(fsRenum)
+            if (fsRenum.getInt('proximo_numero_nfse') > (fs.getInt('proximo_numero_nfse') || 0)) {
+              fs = fsRenum
+            }
+          }
+        } catch (_) {}
+        if (!(proxLivreRpe > 1629)) proxLivreRpe = 1630
+        nfseNumberingInfo.usedRpsNumero = proxLivreRpe
+        try {
+          invoice.set('numero_rps', String(proxLivreRpe))
+          invoice.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie || '1'))
+          $app.save(invoice)
+        } catch (_) {}
+        console.log(
+          '[PROVA_NUMERACAO] RPS queimado (<= 1629) RENUMERADO para ' +
+            proxLivreRpe +
+            ' — transmissão prossegue (v0.0.598).',
+        )
       }
       const sendNfsenRpe = () =>
         $http.send({
@@ -2123,14 +2145,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         })
       let res = sendNfsenRpe()
 
-      // E0014 ("DPS já existe"): avança o contador e retransmite UMA ÚNICA vez com o número seguinte.
-      const rawRespRpe = String(res.raw || '')
-      const isE0014Rpe =
-        res.statusCode !== 200 &&
-        res.statusCode !== 201 &&
-        res.statusCode !== 202 &&
-        rawRespRpe.indexOf('E0014') >= 0
-      if (isE0014Rpe) {
+      // E0014 ("DPS já existe"): incrementa o RPS, GRAVA o novo número na fatura e
+      // retransmite — MÁXIMO 2 tentativas extras (nunca loop infinito; guarda
+      // [PROVA_NUMERACAO] mantém piso > 1629).
+      for (let tentE0014Rpe = 0; tentE0014Rpe < 2; tentE0014Rpe++) {
+        const rawRespRpe = String(res.raw || '')
+        const isE0014Rpe =
+          res.statusCode !== 200 &&
+          res.statusCode !== 201 &&
+          res.statusCode !== 202 &&
+          rawRespRpe.indexOf('E0014') >= 0
+        if (!isE0014Rpe) break
         const novoRpsRpe = Number(nfseNumberingInfo.usedRpsNumero) + 1
         try {
           const fsAvanco = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
@@ -2145,7 +2170,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         nfseNumberingInfo.usedRpsNumero = novoRpsRpe
         payload.numero_dps = String(novoRpsRpe)
         payload.numero_rps = String(novoRpsRpe)
-        console.log('[PROVA_NUMERACAO] E0014 recebido — retransmissão única com RPS ' + novoRpsRpe)
+        try {
+          invoice.set('numero_rps', String(novoRpsRpe))
+          invoice.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie || '1'))
+          $app.save(invoice)
+        } catch (_) {}
+        console.log(
+          '[PROVA_NUMERACAO] E0014 (' +
+            (tentE0014Rpe + 1) +
+            '/2) recebido — retransmissão com RPS ' +
+            novoRpsRpe,
+        )
         res = sendNfsenRpe()
       }
       return res
