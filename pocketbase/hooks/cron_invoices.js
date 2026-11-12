@@ -5208,6 +5208,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       samplePayload.valor_iss_retido = parseFloat(
         ((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2),
       )
+    } else {
+      // E0625: `aliquota_iss: undefined` mantém a CHAVE no objeto (hasOwnProperty=true),
+      // o que falsificaria provaAliqOk/aliquota_iss_ausente_e0625_ok — remover de fato.
+      delete samplePayload.aliquota_iss
+      delete samplePayload.valor_iss
+      delete samplePayload.aliquota_iss_retida
     }
 
     if (simDocCliente.length === 14) {
