@@ -133,6 +133,8 @@ export default function ProductForm() {
     nao_movimentar_estoque: initialTipo === 'Serviço',
     aliquota_icms: 0,
     aliquota_ipi: 0,
+    sujeito_a_st: false,
+    estados_st: [] as string[],
   })
 
   // Carregar grupos, subgrupos, unidades, fornecedores e dados se for edição
@@ -301,6 +303,8 @@ export default function ProductForm() {
               recTipo === 'Serviço' ? true : Boolean(rec.nao_movimentar_estoque),
             aliquota_icms: rec.aliquota_icms || 0,
             aliquota_ipi: rec.aliquota_ipi || 0,
+            sujeito_a_st: Boolean(rec.sujeito_a_st),
+            estados_st: Array.isArray(rec.estados_st) ? rec.estados_st : [],
           })
         } else {
           // Gerar código sequencial automático conforme o tipo inicial
@@ -488,6 +492,8 @@ export default function ProductForm() {
         payload.nao_faturavel = false
         payload.aliquota_icms = Number(formData.aliquota_icms) || 0
         payload.aliquota_ipi = Number(formData.aliquota_ipi) || 0
+        payload.sujeito_a_st = Boolean(formData.sujeito_a_st)
+        payload.estados_st = Array.isArray(formData.estados_st) ? formData.estados_st : []
       }
 
       if (isEditing && id) {
@@ -1732,6 +1738,41 @@ export default function ProductForm() {
                     placeholder="Ex: 5"
                     className="h-9 text-xs"
                   />
+                </div>
+
+                {/* Substituição Tributária (ICMS-ST) */}
+                <div className="md:col-span-3 border-t border-slate-200/80 pt-3 mt-1">
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+                    <div className="flex items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        id="sujeito_a_st"
+                        checked={formData.sujeito_a_st}
+                        onChange={(e) =>
+                          setFormData({ ...formData, sujeito_a_st: e.target.checked })
+                        }
+                        className="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                      />
+                      <div className="space-y-0.5">
+                        <Label
+                          htmlFor="sujeito_a_st"
+                          className="text-xs font-semibold text-amber-950 cursor-pointer flex items-center gap-1.5"
+                        >
+                          Produto sujeito à Substituição Tributária (ICMS-ST)
+                          {formData.sujeito_a_st && (
+                            <span className="inline-flex items-center px-1.5 py-0.2 text-[10px] font-bold rounded bg-amber-200 text-amber-900">
+                              ST ATIVA
+                            </span>
+                          )}
+                        </Label>
+                        <p className="text-[11px] text-amber-800 leading-relaxed">
+                          Em remessas interestaduais (CFOP 6xxx), o sistema exige a
+                          comprovação/gravação do recolhimento do ICMS-ST antes de transmitir a
+                          NF-e.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

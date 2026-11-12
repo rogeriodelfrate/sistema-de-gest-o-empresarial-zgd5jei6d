@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-12T18:31:45.854Z",
+  "generatedAt": "2026-11-12T21:24:54.858Z",
   "collections": [
     {
       "name": "users",
@@ -673,6 +673,18 @@
         {
           "name": "marca",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sujeito_a_st",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estados_st",
+          "type": "json",
           "required": false,
           "system": false
         }

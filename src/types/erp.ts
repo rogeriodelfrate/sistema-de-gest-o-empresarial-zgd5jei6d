@@ -240,6 +240,8 @@ export interface ProductModel extends RecordModel {
   codigo_municipal?: string
   aliquota_icms?: number
   aliquota_ipi?: number
+  sujeito_a_st?: boolean // Item 1778000003: Sujeito à Substituição Tributária (ICMS-ST)
+  estados_st?: string[] // Estados onde o produto possui regime de ST
   // Novos campos:
   markup?: number // Item 6
   marca?: string // Marca do produto (Intelbras, Hikvision, etc.)
