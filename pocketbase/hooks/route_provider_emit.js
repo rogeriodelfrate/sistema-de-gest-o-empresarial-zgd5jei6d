@@ -1754,9 +1754,21 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       // REGRA 4: ALÍQUOTA DO SIMPLES NACIONAL VIA RBT12 (ANEXO III)
       // Determina a alíquota de ISS e alíquota total do Simples a partir de accounting_invoices
-      const simplesInfo = calcularAliquotaSimplesAnexoIII()
-      const aliquotaIssEfetiva = simplesInfo.aliquotaIss // ex.: 2.01 ou 2.00..5.00 (%)
-      const aliquotaSimplesTotal = simplesInfo.aliquotaEfetivaTotal // ex.: 6.00 (%)
+      // FIX E0621/E1023 (v0.0.590+): resolução DEFENSIVA da alíquota — se a função inline
+      // não resolver ou o RBT12 falhar, garantimos um NÚMERO. aliquota_iss undefined é
+      // descartado pelo JSON.stringify e a nota sai SEM alíquota → E0621/E1023 da SEFAZ.
+      const simplesInfoRpe =
+        typeof calcularAliquotaSimplesAnexoIII === 'function'
+          ? calcularAliquotaSimplesAnexoIII()
+          : null
+      const aliquotaIssEfetiva =
+        Number(simplesInfoRpe && simplesInfoRpe.aliquotaIss) > 0
+          ? Number(simplesInfoRpe.aliquotaIss)
+          : 2.0
+      const aliquotaSimplesTotal =
+        Number(simplesInfoRpe && simplesInfoRpe.aliquotaEfetivaTotal) > 0
+          ? Number(simplesInfoRpe.aliquotaEfetivaTotal)
+          : 6.0
 
       // REGRA AUTOMÁTICA DE RETENÇÃO DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
       // v0.0.586/v0.0.587 — função canônica inline (__inlineDeterminarRetencaoIss),
@@ -1946,8 +1958,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
         valor_servico: valorTotalSrv,
         valor_servicos: valorTotalSrv,
-        aliquota_iss: aliquotaIssEfetiva,
-        valor_iss: parseFloat(((valorTotalSrv * (aliquotaIssEfetiva || 2.0)) / 100).toFixed(2)),
+        // FIX E0621/E1023/E0625 (v0.0.590+): aliquota_iss SÓ vai na nota quando há
+        // retenção (tpRetISSQN=2/3). Sem retenção o padrão nacional PROÍBE alíquota
+        // (E0625) — undefined é descartado no JSON.stringify do POST ao Focus.
+        aliquota_iss: deveReterIss ? aliquotaIssEfetiva : undefined,
+        valor_iss: deveReterIss
+          ? parseFloat(((valorTotalSrv * aliquotaIssEfetiva) / 100).toFixed(2))
+          : undefined,
         aliquota_simples: aliquotaSimplesTotal,
         // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN no leiaute
         // NFS-e Nacional (1 = Operação tributável, 2 = Imunidade) — NUNCA condicional
@@ -2037,6 +2054,35 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           ),
         )
         throw errValidacaoEstrutura
+      }
+
+      // GUARDA [PROVA_ALIQ] (v0.0.590+) — E0621/E1023/E0625:
+      // Retida => aliquota_iss PRECISA estar no payload final de transmissão
+      // (mínimo legal 1,8%); Não retida => NÃO pode haver alíquota (E0625).
+      if (deveReterIss) {
+        if (!(Number(payload.aliquota_iss) >= 1.8)) {
+          const msgProvaAliq =
+            'GUARDA PROVA_ALIQ: NFS-e com retenção (tpRetISSQN=' +
+            tipoRetencaoCalculado +
+            ') sem aliquota_iss válida no payload final (mínimo 1,8%) — transmissão ao Focus BLOQUEADA (E0621/E1023).'
+          console.error('[PROVA_ALIQ] ' + msgProvaAliq)
+          registrarFalhaFatura(invoice, 'Guarda Alíquota ISS Retida', msgProvaAliq, true)
+          throw new Error(msgProvaAliq)
+        }
+        console.log(
+          '[PROVA_ALIQ] payload final de transmissão (/v2/nfsen): aliquota_iss=' +
+            payload.aliquota_iss +
+            ', tipo_retencao_iss=' +
+            payload.tipo_retencao_iss +
+            ', iss_retido=' +
+            payload.iss_retido,
+        )
+      } else if (Object.prototype.hasOwnProperty.call(payload, 'aliquota_iss')) {
+        delete payload.aliquota_iss
+        delete payload.valor_iss
+        console.log(
+          '[PROVA_ALIQ] emissão sem retenção (tpRetISSQN=1): aliquota_iss/valor_iss removidos do payload final (E0625).',
+        )
       }
 
       console.log(

@@ -2407,8 +2407,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           descricao_servico: discriminacao.substring(0, 2000),
           valor_servico: valorServicoNum,
           valor_servicos: valorServicoNum,
-          aliquota_iss: aliquotaIssEfetivaCron,
-          valor_iss: parseFloat(((valorServicoNum * aliquotaIssEfetivaCron) / 100).toFixed(2)),
+          // FIX E0621/E1023/E0625 (v0.0.590+): aliquota_iss SÓ vai na nota quando há
+          // retenção (tpRetISSQN=2, mínimo legal 1,8% — alíquota efetiva Anexo III).
+          // SEM retenção (tpRetISSQN=1) a alíquota NÃO vai (E0625 da NFS-e Nacional).
+          aliquota_iss: deveReterIssCron ? aliquotaIssEfetivaCron : undefined,
+          valor_iss: deveReterIssCron
+            ? parseFloat(((valorServicoNum * aliquotaIssEfetivaCron) / 100).toFixed(2))
+            : undefined,
           // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN (1 =
           // Operação tributável, 2 = Imunidade) — NUNCA condicional à retenção.
           tributacao_iss: 1,
@@ -2466,6 +2471,34 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         }
 
         debugNfseNacionalPayload(payload)
+
+        // GUARDA [PROVA_ALIQ] (v0.0.590+) — E0621/E1023/E0625, caminho da rotina:
+        // Retida => aliquota_iss PRECISA estar no payload final de transmissão
+        // (mínimo legal 1,8%); Não retida => NÃO pode haver alíquota (E0625).
+        if (deveReterIssCron) {
+          if (!(Number(payload.aliquota_iss) >= 1.8)) {
+            const msgProvaAliqCron =
+              'GUARDA PROVA_ALIQ (rotina): NFS-e com retenção (tpRetISSQN=' +
+              tipoRetencaoCron +
+              ') sem aliquota_iss válida no payload final (mínimo 1,8%) — transmissão ao Focus BLOQUEADA (E0621/E1023).'
+            console.error('[PROVA_ALIQ] ' + msgProvaAliqCron)
+            return { ok: false, error: msgProvaAliqCron }
+          }
+          console.log(
+            '[PROVA_ALIQ] payload final de transmissão (rotina /v2/nfsen): aliquota_iss=' +
+              payload.aliquota_iss +
+              ', tipo_retencao_iss=' +
+              payload.tipo_retencao_iss +
+              ', iss_retido=' +
+              payload.iss_retido,
+          )
+        } else if (Object.prototype.hasOwnProperty.call(payload, 'aliquota_iss')) {
+          delete payload.aliquota_iss
+          delete payload.valor_iss
+          console.log(
+            '[PROVA_ALIQ] rotina sem retenção (tpRetISSQN=1): aliquota_iss/valor_iss removidos do payload final (E0625).',
+          )
+        }
 
         // VALIDAÇÃO PRÉVIA E GUARDA PRÉ-TRANSMISSÃO: presença e formato dos campos planos
         const valCronRes = validarEstruturaNfseNacional(payload)
@@ -5154,19 +5187,23 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       descricao_servico: discriminacaoReal.substring(0, 2000),
       valor_servico: valorServicosNum,
       valor_servicos: valorServicosNum,
-      aliquota_iss: aliquotaIssEfetivaSim,
-      valor_iss: parseFloat(((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2)),
+      // FIX E0621/E1023/E0625 (v0.0.590+): a simulação espelha a regra da
+      // TRANSMISSÃO real — aliquota_iss SÓ quando há retenção (E0621/E1023),
+      // ausente quando não há (E0625).
+      aliquota_iss: deveReterIssSim ? aliquotaIssEfetivaSim : undefined,
+      valor_iss: deveReterIssSim
+        ? parseFloat(((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2))
+        : undefined,
       // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN (1 =
       // Operação tributável, 2 = Imunidade) — NUNCA condicional à retenção.
       tributacao_iss: 1,
       tipo_retencao_iss: tipoRetencaoSim,
       iss_retido: deveReterIssSim,
-      aliquota_iss_retida: aliquotaIssEfetivaSim,
+      aliquota_iss_retida: deveReterIssSim ? aliquotaIssEfetivaSim : undefined,
       codigo_indicador_operacao: resolverCIndOpNfseNacional(discriminacaoReal),
     }
 
     if (deveReterIssSim) {
-      samplePayload.aliquota_iss_retida = aliquotaIssEfetivaSim
       samplePayload.base_calculo_iss_retida = valorServicosNum
       samplePayload.valor_iss_retido = parseFloat(
         ((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2),
@@ -5197,6 +5234,20 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // retenção nem diverge: reporta a falha estrutural em motivo/prova.
     let finalDeveReterIss = deveReterIssSim
     let finalTipoRetencao = tipoRetencaoSim
+    // GUARDA [PROVA_ALIQ] (v0.0.590+) na SIMULAÇÃO — espelha a guarda pré-transmissão:
+    const provaAliqOk = finalDeveReterIss
+      ? Number(samplePayload.aliquota_iss) >= 1.8
+      : !Object.prototype.hasOwnProperty.call(samplePayload, 'aliquota_iss')
+    console.log(
+      '[PROVA_ALIQ] simulação: retenção=' +
+        finalDeveReterIss +
+        ', aliquota_iss=' +
+        (Object.prototype.hasOwnProperty.call(samplePayload, 'aliquota_iss')
+          ? samplePayload.aliquota_iss
+          : 'AUSENTE (E0625 OK)') +
+        ', provaAliqOk=' +
+        provaAliqOk,
+    )
     let finalMotivo = simRetencaoAuto
       ? simRetencaoAuto.motivo
       : 'FALHA ESTRUTURAL: regra canônica de retenção de ISS não avaliável nesta execução (ver [DEBUG_SIM]/[LIB_RESS]).'
@@ -5219,6 +5270,14 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       aliquotaIss: aliquotaIssEfetivaSim,
       iss_retido_payload: samplePayload.iss_retido,
       tipo_retencao_iss_payload: samplePayload.tipo_retencao_iss,
+      aliquota_iss_payload: Object.prototype.hasOwnProperty.call(samplePayload, 'aliquota_iss')
+        ? samplePayload.aliquota_iss
+        : null,
+      aliquota_iss_ausente_e0625_ok: !Object.prototype.hasOwnProperty.call(
+        samplePayload,
+        'aliquota_iss',
+      ),
+      prova_aliquota_ok: provaAliqOk,
       motivo: finalMotivo,
       temItensRetencao: finalTemItensRetencao,
       temItensSemRetencao: finalTemItensSemRetencao,
@@ -5471,10 +5530,13 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         : ''
     return e.json(200, {
       ok: true,
-      valido: retencaoAvaliada,
-      error: retencaoAvaliada
-        ? null
-        : 'GUARDA LIB_RESS: regra canônica de retenção de ISS não avaliável (ver prova_ress.motivo)',
+      valido: retencaoAvaliada && provaAliqOk,
+      error: !retencaoAvaliada
+        ? 'GUARDA LIB_RESS: regra canônica de retenção de ISS não avaliável (ver prova_ress.motivo)'
+        : !provaAliqOk
+          ? 'GUARDA PROVA_ALIQ: divergência de aliquota_iss entre cálculo e payload final'
+          : null,
+      prova_aliquota_ok: provaAliqOk,
       invoice_numero: numRef,
       invoice_id: idRef,
       contrato_numero: contratoSimulado
