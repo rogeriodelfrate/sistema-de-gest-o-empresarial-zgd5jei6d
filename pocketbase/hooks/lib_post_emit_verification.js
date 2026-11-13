@@ -1,7 +1,24 @@
 // pocketbase/hooks/lib_post_emit_verification.js
 // =============================================================================
-// VERIFICAÇÃO PÓS-EMISSÃO ESTRUTURAL (v0.0.604)
+// VERIFICAÇÃO PÓS-EMISSÃO ESTRUTURAL (v0.0.605)
 // =============================================================================
+// PRINCÍPIO CANÔNICO (v0.0.605): a verificação pós-emissão SÓ aponta
+// divergência aplicável à ÉPOCA DA EMISSÃO — o que estava correto na emissão
+// não pode reaparecer como divergência; a correção é na fonte (regra canônica
+// aqui), nunca remendo por nota. Duas consequências estruturais:
+//   1. Regras temporais (ex.: piso de numeração RPS >= 1630) só valem a partir
+//      da DATA_PISO_NUMERACAO em que foram instituídas na fonte (migração
+//      1778000000/1778000001, v0.0.596). Documentos autorizados antes dessa
+//      data com RPS <= 1629 estavam corretos na época.
+//   2. O verificador julga SOMENTE dados realmente gravados no documento.
+//      Campos que a coleção `invoices` NÃO persiste (iss_retido,
+//      tipo_retencao_iss, tributacao_iss, tipo_imunidade,
+//      percentual_aliquota_relativa_municipio, municipio_prestacao) nunca
+//      geram divergência — lê-los retornava vazio e produzia falso positivo
+//      (raiz dos falsos "retenção/alíquota ausente" em REC-0034..0049). Quando
+//      a fonte passar a persistir o dado na emissão, a checagem se ativa
+//      sozinha (temCampoValor detecta o campo gravado).
+//
 // Processo automático que roda logo após a autorização de QUALQUER documento
 // fiscal (NFS-e de serviço e NF-e de produto), nos dois caminhos de emissão
 // (rotina automática cron_invoices.js e emissão manual route_provider_emit.js),
@@ -13,7 +30,8 @@
 //   - callbacks (rota e onRecordAfterUpdateSuccess) executam em pool de VM
 //     separado e NÃO enxergam declarações top-level do arquivo — o deployer
 //     rejeita e, na versão anterior com IIFE, a rota dava 500
-//     "aplicarVerificacao is not defined".
+//     "aplicarVerificacao is not defined"; no gatilho, "getIntSafe is not
+//     defined" (v0.0.604 — helper existia só na cópia da rota).
 // PADRÃO OBRIGATÓRIO: TODA a lógica INLINE dentro de cada callback (o que o
 // deployer exige explicitamente), sem IIFE e sem helper top-level.
 //
@@ -30,8 +48,10 @@
 //     desdobramento — = total da nota), número/série coerentes.
 //   NFS-e (serviço): retenção de ISS conforme regra canônica (PJ + serviço da
 //     lista ex. 11.02 → retido com pAliq efetiva; fora da lista/PF → sem
-//     retenção e sem alíquota), município de prestação x cliente, RPS fora da
-//     faixa queimada (<= 1629, v0.0.596).
+//     retenção e sem alíquota) — julgada somente com o dado persistido na
+//     fatura; município de prestação x cliente (se persistido); RPS fora da
+//     faixa queimada (<= 1629) SOMENTE para emissões a partir de
+//     DATA_PISO_NUMERACAO.
 //
 // Resultado gravado ESTRUTURADO na própria fatura (idempotente/determinístico):
 //   verificacao_status: 'Ok' | 'Divergências'
@@ -43,7 +63,9 @@
 //   GET /backend/v1/fiscal/verificar-documentos?invoice_id → um documento
 // =============================================================================
 
-console.log('[VERIFICACAO_POS] hook carregado (v0.0.604 — lógica inline nos callbacks)')
+console.log(
+  '[VERIFICACAO_POS] hook carregado (v0.0.605 — regras canônicas na fonte, lógica inline)',
+)
 
 // -----------------------------------------------------------------------------
 // GATILHO AUTOMÁTICO — toda gravação de fatura já autorizada é reverificada.
@@ -83,6 +105,24 @@ onRecordAfterUpdateSuccess(function (e) {
         return !!rec.getBool(campo)
       } catch (_) {
         return false
+      }
+    }
+    function getIntSafe(rec, campos) {
+      for (var i = 0; i < campos.length; i++) {
+        try {
+          var v = rec.getInt(campos[i])
+          if (typeof v === 'number' && !isNaN(v) && v !== 0) return v
+        } catch (_) {}
+      }
+      return 0
+    }
+    /** true só se o campo existe na coleção E está gravado com valor no registro. */
+    function temCampoValor(rec, campo) {
+      try {
+        var v = rec.get(campo)
+        return v !== null && v !== undefined && String(v) !== ''
+      } catch (_) {
+        return false // campo não existe na coleção — nunca gera divergência
       }
     }
     function ufPorIbge(ibge) {
@@ -176,6 +216,12 @@ onRecordAfterUpdateSuccess(function (e) {
           item: item || '',
         })
       }
+      // DATA CANÔNICA DO PISO DE NUMERAÇÃO (v0.0.605): data em que as migrações
+      // 1778000000/1778000001 (v0.0.596) instituíram o piso
+      // proximo_numero_nfse >= 1630 (E0014 — RPS 1629 já consumido na SEFAZ).
+      // Documentos autorizados ANTES desta data com RPS <= 1629 estavam
+      // corretos na época e NÃO constituem divergência.
+      var DATA_PISO_NUMERACAO = '2026-11-12'
       // Desdobramento: a fatura MÃE não é documento fiscal por si — as notas reais
       // são as filhas (-PRD NF-e / -SRV NFS-e). Verifica cada filha AUTORIZADA
       // (status 'Emitida' + numero_provedor) e agrega o resultado, sem avaliar os
@@ -248,11 +294,28 @@ onRecordAfterUpdateSuccess(function (e) {
       var temServicoListaRetencao = false
       var temImunidade = false
       var isPJ = docCli.length === 14
-      var pAliq = getFloatSafe(invoice, ['percentual_aliquota_relativa_municipio'])
-      var issRetido = getBoolSafe(invoice, 'iss_retido')
-      var tpRet = getIntSafe(invoice, ['tipo_retencao_iss'])
-      var tribIss = getIntSafe(invoice, ['tributacao_iss'])
-      var tipoImun = getIntSafe(invoice, ['tipo_imunidade'])
+      // v0.0.605 — REGRA CANÔNICA: julgar somente dados realmente gravados no
+      // documento (temCampoValor). Campos que a coleção invoices não persiste
+      // nunca geram divergência — lê-los retornava vazio e produzia falso
+      // positivo (raiz dos falsos "retenção/alíquota ausente" históricos).
+      var pAliqPresente = temCampoValor(invoice, 'percentual_aliquota_relativa_municipio')
+      var pAliq = pAliqPresente
+        ? getFloatSafe(invoice, ['percentual_aliquota_relativa_municipio'])
+        : 0
+      var issRetidoPresente = temCampoValor(invoice, 'iss_retido')
+      var issRetido = issRetidoPresente ? getBoolSafe(invoice, 'iss_retido') : false
+      var tpRetPresente = temCampoValor(invoice, 'tipo_retencao_iss')
+      var tpRet = tpRetPresente ? getIntSafe(invoice, ['tipo_retencao_iss']) : 0
+      var tribIssPresente = temCampoValor(invoice, 'tributacao_iss')
+      var tribIss = tribIssPresente ? getIntSafe(invoice, ['tributacao_iss']) : 0
+      var tipoImunPresente = temCampoValor(invoice, 'tipo_imunidade')
+      var tipoImun = tipoImunPresente ? getIntSafe(invoice, ['tipo_imunidade']) : 0
+      var textoDoc = (
+        trim(invoice.getString('observacoes')) +
+        ' ' +
+        trim(invoice.getString('numeracao_avancada_info'))
+      ).toUpperCase()
+      var temImunidadeTexto = textoDoc.indexOf('IMUNIDADE') >= 0
       for (var i = 0; i < itens.length; i++) {
         var it = itens[i]
         var nome = trim(it.getString('nome_item')) || 'Item ' + (i + 1)
@@ -268,7 +331,7 @@ onRecordAfterUpdateSuccess(function (e) {
           div(
             'FRETE_ITEM',
             'itens da nota',
-            'frete como campo próprio da nota',
+            'frete campo próprio da nota',
             'item "' + nome + '"',
             nome,
           )
@@ -313,7 +376,7 @@ onRecordAfterUpdateSuccess(function (e) {
             if (aplicaUf) {
               div(
                 'ICMS_ST',
-                'st_confirmado',
+                'st_confirmado=false',
                 'true — recolhimento/isenção de ICMS-ST confirmado antes da emissão interestadual (' +
                   ufDest +
                   ')',
@@ -365,10 +428,10 @@ onRecordAfterUpdateSuccess(function (e) {
           }
         }
       } else {
-        var deveReter = isPJ && temServicoListaRetencao && tribIss !== 2
-        if (tribIss === 2) {
+        var isImunidade = (tribIssPresente && tribIss === 2) || temImunidadeTexto
+        if (tribIssPresente && tribIss === 2) {
           temImunidade = true
-          if (tipoImun !== 1) {
+          if (tipoImunPresente && tipoImun !== 1) {
             div(
               'IMUNIDADE',
               'tipo_imunidade',
@@ -377,8 +440,15 @@ onRecordAfterUpdateSuccess(function (e) {
             )
           }
         }
+        var deveReter = isPJ && temServicoListaRetencao && !isImunidade
         if (deveReter) {
-          if (!issRetido && tpRet !== 2) {
+          // Retenção esperada pela regra do serviço: divergência SOMENTE se o
+          // documento carrega o dado gravado (fonte persistida). Faturas cuja
+          // emissão não gravou esses campos (históricas) não geram falso
+          // positivo — a correção na fonte é persistir o dado na emissão
+          // (a guarda PROVA_ALIQ em route_provider_emit já bloqueia emissão
+          // com retenção sem pAliq válida).
+          if ((issRetidoPresente || tpRetPresente) && !issRetido && tpRet !== 2) {
             div(
               'RETENCAO_ISS',
               'tipo_retencao_iss',
@@ -386,7 +456,7 @@ onRecordAfterUpdateSuccess(function (e) {
               issRetido ? 'retido sem tpRet' : 'não retido',
             )
           }
-          if (!(pAliq >= 1.8 && pAliq <= 5)) {
+          if (pAliqPresente && !(pAliq >= 1.8 && pAliq <= 5)) {
             div(
               'ALIQUOTA',
               'percentual_aliquota_relativa_municipio',
@@ -394,7 +464,7 @@ onRecordAfterUpdateSuccess(function (e) {
               pAliq ? String(pAliq) : 'vazio',
             )
           }
-        } else if (pAliq > 0) {
+        } else if (pAliqPresente && pAliq > 0) {
           div(
             'ALIQUOTA',
             'percentual_aliquota_relativa_municipio',
@@ -402,7 +472,7 @@ onRecordAfterUpdateSuccess(function (e) {
             String(pAliq),
           )
         }
-        if (cidadeCli) {
+        if (cidadeCli && temCampoValor(invoice, 'municipio_prestacao')) {
           var munPrest = trim(invoice.getString('municipio_prestacao')).toUpperCase()
           if (munPrest && munPrest !== cidadeCli) {
             div('MUNICIPIO_PRESTACAO', 'município de prestação', cidadeCli, munPrest)
@@ -411,8 +481,17 @@ onRecordAfterUpdateSuccess(function (e) {
         var rpsStr = trim(invoice.getString('numero_rps'))
         if (rpsStr) {
           var rps = parseInt(rpsStr, 10)
-          if (!isNaN(rps) && rps <= 1629) {
-            div('NUMERACAO', 'numero_rps', '> 1629 (faixa queimada)', String(rps))
+          // REGRA CANÔNICA (v0.0.605): o piso só vige a partir de
+          // DATA_PISO_NUMERACAO — antes disso, RPS <= 1629 estava correto.
+          var dataEmis = trim(invoice.getString('data_emissao')).substring(0, 10)
+          var emitidaAntesDoPiso = !!dataEmis && dataEmis < DATA_PISO_NUMERACAO
+          if (!isNaN(rps) && rps <= 1629 && !emitidaAntesDoPiso) {
+            div(
+              'NUMERACAO',
+              'numero_rps',
+              '> 1629 (faixa queimada — piso vigente desde ' + DATA_PISO_NUMERACAO + ')',
+              String(rps),
+            )
           }
         }
       }
@@ -499,6 +578,15 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
         } catch (_) {}
       }
       return 0
+    }
+    /** true só se o campo existe na coleção E está gravado com valor no registro. */
+    function temCampoValor(rec, campo) {
+      try {
+        var v = rec.get(campo)
+        return v !== null && v !== undefined && String(v) !== ''
+      } catch (_) {
+        return false // campo não existe na coleção — nunca gera divergência
+      }
     }
     function ufPorIbge(ibge) {
       var MAPA = {
@@ -589,6 +677,12 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
           item: item || '',
         })
       }
+      // DATA CANÔNICA DO PISO DE NUMERAÇÃO (v0.0.605): data em que as migrações
+      // 1778000000/1778000001 (v0.0.596) instituíram o piso
+      // proximo_numero_nfse >= 1630 (E0014 — RPS 1629 já consumido na SEFAZ).
+      // Documentos autorizados ANTES desta data com RPS <= 1629 estavam
+      // corretos na época e NÃO constituem divergência.
+      var DATA_PISO_NUMERACAO = '2026-11-12'
       // Desdobramento: a fatura MÃE não é documento fiscal por si — as notas reais
       // são as filhas (-PRD NF-e / -SRV NFS-e). Agrega o resultado das filhas
       // autorizadas, sem avaliar os itens residuais da mãe (falso positivo).
@@ -660,11 +754,28 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
       var temServicoListaRetencao = false
       var temImunidade = false
       var isPJ = docCli.length === 14
-      var pAliq = getFloatSafe(invoice, ['percentual_aliquota_relativa_municipio'])
-      var issRetido = getBoolSafe(invoice, 'iss_retido')
-      var tpRet = getIntSafe(invoice, ['tipo_retencao_iss'])
-      var tribIss = getIntSafe(invoice, ['tributacao_iss'])
-      var tipoImun = getIntSafe(invoice, ['tipo_imunidade'])
+      // v0.0.605 — REGRA CANÔNICA: julgar somente dados realmente gravados no
+      // documento (temCampoValor). Campos que a coleção invoices não persiste
+      // nunca geram divergência — lê-los retornava vazio e produzia falso
+      // positivo (raiz dos falsos "retenção/alíquota ausente" históricos).
+      var pAliqPresente = temCampoValor(invoice, 'percentual_aliquota_relativa_municipio')
+      var pAliq = pAliqPresente
+        ? getFloatSafe(invoice, ['percentual_aliquota_relativa_municipio'])
+        : 0
+      var issRetidoPresente = temCampoValor(invoice, 'iss_retido')
+      var issRetido = issRetidoPresente ? getBoolSafe(invoice, 'iss_retido') : false
+      var tpRetPresente = temCampoValor(invoice, 'tipo_retencao_iss')
+      var tpRet = tpRetPresente ? getIntSafe(invoice, ['tipo_retencao_iss']) : 0
+      var tribIssPresente = temCampoValor(invoice, 'tributacao_iss')
+      var tribIss = tribIssPresente ? getIntSafe(invoice, ['tributacao_iss']) : 0
+      var tipoImunPresente = temCampoValor(invoice, 'tipo_imunidade')
+      var tipoImun = tipoImunPresente ? getIntSafe(invoice, ['tipo_imunidade']) : 0
+      var textoDoc = (
+        trim(invoice.getString('observacoes')) +
+        ' ' +
+        trim(invoice.getString('numeracao_avancada_info'))
+      ).toUpperCase()
+      var temImunidadeTexto = textoDoc.indexOf('IMUNIDADE') >= 0
       for (var i = 0; i < itens.length; i++) {
         var it = itens[i]
         var nome = trim(it.getString('nome_item')) || 'Item ' + (i + 1)
@@ -777,10 +888,10 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
           }
         }
       } else {
-        var deveReter = isPJ && temServicoListaRetencao && tribIss !== 2
-        if (tribIss === 2) {
+        var isImunidade = (tribIssPresente && tribIss === 2) || temImunidadeTexto
+        if (tribIssPresente && tribIss === 2) {
           temImunidade = true
-          if (tipoImun !== 1) {
+          if (tipoImunPresente && tipoImun !== 1) {
             div(
               'IMUNIDADE',
               'tipo_imunidade',
@@ -789,8 +900,15 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
             )
           }
         }
+        var deveReter = isPJ && temServicoListaRetencao && !isImunidade
         if (deveReter) {
-          if (!issRetido && tpRet !== 2) {
+          // Retenção esperada pela regra do serviço: divergência SOMENTE se o
+          // documento carrega o dado gravado (fonte persistida). Faturas cuja
+          // emissão não gravou esses campos (históricas) não geram falso
+          // positivo — a correção na fonte é persistir o dado na emissão
+          // (a guarda PROVA_ALIQ em route_provider_emit já bloqueia emissão
+          // com retenção sem pAliq válida).
+          if ((issRetidoPresente || tpRetPresente) && !issRetido && tpRet !== 2) {
             div(
               'RETENCAO_ISS',
               'tipo_retencao_iss',
@@ -798,7 +916,7 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
               issRetido ? 'retido sem tpRet' : 'não retido',
             )
           }
-          if (!(pAliq >= 1.8 && pAliq <= 5)) {
+          if (pAliqPresente && !(pAliq >= 1.8 && pAliq <= 5)) {
             div(
               'ALIQUOTA',
               'percentual_aliquota_relativa_municipio',
@@ -806,7 +924,7 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
               pAliq ? String(pAliq) : 'vazio',
             )
           }
-        } else if (pAliq > 0) {
+        } else if (pAliqPresente && pAliq > 0) {
           div(
             'ALIQUOTA',
             'percentual_aliquota_relativa_municipio',
@@ -814,7 +932,7 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
             String(pAliq),
           )
         }
-        if (cidadeCli) {
+        if (cidadeCli && temCampoValor(invoice, 'municipio_prestacao')) {
           var munPrest = trim(invoice.getString('municipio_prestacao')).toUpperCase()
           if (munPrest && munPrest !== cidadeCli) {
             div('MUNICIPIO_PRESTACAO', 'município de prestação', cidadeCli, munPrest)
@@ -823,8 +941,17 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
         var rpsStr = trim(invoice.getString('numero_rps'))
         if (rpsStr) {
           var rps = parseInt(rpsStr, 10)
-          if (!isNaN(rps) && rps <= 1629) {
-            div('NUMERACAO', 'numero_rps', '> 1629 (faixa queimada)', String(rps))
+          // REGRA CANÔNICA (v0.0.605): o piso só vige a partir de
+          // DATA_PISO_NUMERACAO — antes disso, RPS <= 1629 estava correto.
+          var dataEmis = trim(invoice.getString('data_emissao')).substring(0, 10)
+          var emitidaAntesDoPiso = !!dataEmis && dataEmis < DATA_PISO_NUMERACAO
+          if (!isNaN(rps) && rps <= 1629 && !emitidaAntesDoPiso) {
+            div(
+              'NUMERACAO',
+              'numero_rps',
+              '> 1629 (faixa queimada — piso vigente desde ' + DATA_PISO_NUMERACAO + ')',
+              String(rps),
+            )
           }
         }
       }
