@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-13T19:06:54.150Z",
+  "generatedAt": "2026-11-13T20:15:55.342Z",
   "collections": [
     {
       "name": "users",
@@ -1889,6 +1889,42 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "tipo_locacao",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "equipamentos_instalados",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "incluir_nfe_remessa",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_locacao_mensal",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "multa_aplica_somente_locacao",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "renovacao_automatica",
+          "type": "bool",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2755,6 +2791,18 @@
         {
           "name": "verificacao_json",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo_indicador_operacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "invoice_tipo_locacao",
+          "type": "bool",
           "required": false,
           "system": false
         }
