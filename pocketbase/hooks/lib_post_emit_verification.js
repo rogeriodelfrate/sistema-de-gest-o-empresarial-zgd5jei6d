@@ -216,12 +216,14 @@ onRecordAfterUpdateSuccess(function (e) {
           item: item || '',
         })
       }
-      // DATA CANÔNICA DO PISO DE NUMERAÇÃO (v0.0.605): data em que as migrações
-      // 1778000000/1778000001 (v0.0.596) instituíram o piso
-      // proximo_numero_nfse >= 1630 (E0014 — RPS 1629 já consumido na SEFAZ).
-      // Documentos autorizados ANTES desta data com RPS <= 1629 estavam
-      // corretos na época e NÃO constituem divergência.
-      var DATA_PISO_NUMERACAO = '2026-11-12'
+      // DATA CANÔNICA DO PISO DE NUMERAÇÃO (v0.0.606): dia seguinte à instituição
+      // do piso proximo_numero_nfse >= 1630 (migrações 1778000000/1778000001,
+      // v0.0.596 — E0014: RPS 1629 já consumido na SEFAZ). As migrações foram
+      // aplicadas DURANTE o dia 12/11 (prova real: REC-0045, emitida 10:21 de
+      // 12/11, recebeu RPS 1625 do emissor; REC-0051, 16:06, já recebeu 1631),
+      // e a fatura só persiste data_emissao com dia — emissões de 12/11 não
+      // podem ser julgadas pelo piso. A partir de 13/11 o piso vale plenamente.
+      var DATA_PISO_NUMERACAO = '2026-11-13'
       // Desdobramento: a fatura MÃE não é documento fiscal por si — as notas reais
       // são as filhas (-PRD NF-e / -SRV NFS-e). Verifica cada filha AUTORIZADA
       // (status 'Emitida' + numero_provedor) e agrega o resultado, sem avaliar os
@@ -481,7 +483,7 @@ onRecordAfterUpdateSuccess(function (e) {
         var rpsStr = trim(invoice.getString('numero_rps'))
         if (rpsStr) {
           var rps = parseInt(rpsStr, 10)
-          // REGRA CANÔNICA (v0.0.605): o piso só vige a partir de
+          // REGRA CANÔNICA (v0.0.606): o piso só vige a partir de
           // DATA_PISO_NUMERACAO — antes disso, RPS <= 1629 estava correto.
           var dataEmis = trim(invoice.getString('data_emissao')).substring(0, 10)
           var emitidaAntesDoPiso = !!dataEmis && dataEmis < DATA_PISO_NUMERACAO
@@ -677,12 +679,14 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
           item: item || '',
         })
       }
-      // DATA CANÔNICA DO PISO DE NUMERAÇÃO (v0.0.605): data em que as migrações
-      // 1778000000/1778000001 (v0.0.596) instituíram o piso
-      // proximo_numero_nfse >= 1630 (E0014 — RPS 1629 já consumido na SEFAZ).
-      // Documentos autorizados ANTES desta data com RPS <= 1629 estavam
-      // corretos na época e NÃO constituem divergência.
-      var DATA_PISO_NUMERACAO = '2026-11-12'
+      // DATA CANÔNICA DO PISO DE NUMERAÇÃO (v0.0.606): dia seguinte à instituição
+      // do piso proximo_numero_nfse >= 1630 (migrações 1778000000/1778000001,
+      // v0.0.596 — E0014: RPS 1629 já consumido na SEFAZ). As migrações foram
+      // aplicadas DURANTE o dia 12/11 (prova real: REC-0045, emitida 10:21 de
+      // 12/11, recebeu RPS 1625 do emissor; REC-0051, 16:06, já recebeu 1631),
+      // e a fatura só persiste data_emissao com dia — emissões de 12/11 não
+      // podem ser julgadas pelo piso. A partir de 13/11 o piso vale plenamente.
+      var DATA_PISO_NUMERACAO = '2026-11-13'
       // Desdobramento: a fatura MÃE não é documento fiscal por si — as notas reais
       // são as filhas (-PRD NF-e / -SRV NFS-e). Agrega o resultado das filhas
       // autorizadas, sem avaliar os itens residuais da mãe (falso positivo).
@@ -941,7 +945,7 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
         var rpsStr = trim(invoice.getString('numero_rps'))
         if (rpsStr) {
           var rps = parseInt(rpsStr, 10)
-          // REGRA CANÔNICA (v0.0.605): o piso só vige a partir de
+          // REGRA CANÔNICA (v0.0.606): o piso só vige a partir de
           // DATA_PISO_NUMERACAO — antes disso, RPS <= 1629 estava correto.
           var dataEmis = trim(invoice.getString('data_emissao')).substring(0, 10)
           var emitidaAntesDoPiso = !!dataEmis && dataEmis < DATA_PISO_NUMERACAO
