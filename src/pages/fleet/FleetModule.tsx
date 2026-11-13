@@ -2649,13 +2649,7 @@ export default function FleetModule() {
 
       {/* Diálogo de Configurações da Frota: cadastro/ajuste de veículos + alerta de
           rodízio por e-mail (fleet_settings.email_rodizio_ativo / email_rodizio_destino). */}
-      <FleetSettingsDialog
-        open={settingsDialogOpen}
-        onOpenChange={setSettingsDialogOpen}
-        vehicles={vehicles}
-        canManage={canManage}
-        onVehiclesChanged={loadData}
-      />
+      <FleetSettingsDialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen} />
     </div>
   )
 }
