@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-13T09:11:48.444Z",
+  "generatedAt": "2026-11-13T10:41:05.553Z",
   "collections": [
     {
       "name": "users",
@@ -11778,6 +11778,60 @@
         "CREATE INDEX idx_acc_inv_data ON accounting_invoices (data_emissao)",
         "CREATE INDEX idx_acc_inv_tipo ON accounting_invoices (tipo)",
         "CREATE INDEX idx_acc_inv_num ON accounting_invoices (numero_nota)"
+      ]
+    },
+    {
+      "name": "fleet_settings",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "singleton_key",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "email_rodizio_ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_rodizio_destino",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_fleet_settings_singleton ON fleet_settings (singleton_key)"
       ]
     }
   ]
