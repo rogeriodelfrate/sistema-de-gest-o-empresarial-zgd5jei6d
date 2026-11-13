@@ -787,16 +787,22 @@ export default function VehicleUsageLogDialog({
         destinoTexto: destinoTextoLivre.trim() || undefined,
         osVinculadaId: vinculadaOs ? selectedOsId || undefined : undefined,
         osNumero: selectedOsObj?.numero || undefined,
+        // CORREÇÃO NA FONTE: a ciência do DESTINO (destinoCienciaRodizio) também vale como
+        // ciência de rodízio do apontamento — antes, destino_dentro_rodizio=true gravava
+        // rodizio_origem_ciencia mas deixava ciencia_rodizio=false (bug reportado 13/11/2026).
         dentroRodizio: rodizioResult?.isInsideArea ?? false,
-        cienciaRodizio: cienciaRodizio,
+        cienciaRodizio: cienciaRodizio || destinoCienciaRodizio,
         kmManualMotivo: isKmManualRequired ? kmManualMotivo : undefined,
         destinoDentroRodizio: destinoRodizioResult?.isInsideArea ?? false,
         rodizioOrigemCiencia: destinoCienciaRodizio
           ? destinoManualDentroRodizio
             ? 'destino_manual'
             : 'destino'
-          : undefined,
-        rodizioCienciaData: destinoCienciaRodizio ? new Date().toISOString() : undefined,
+          : cienciaRodizio
+            ? 'inicio'
+            : undefined,
+        rodizioCienciaData:
+          destinoCienciaRodizio || cienciaRodizio ? new Date().toISOString() : undefined,
         // PARTE 1: Auditoria de divergência ao iniciar trajeto
         divergenciaDetectada: Boolean(divergenciaConfirmation && divData),
         divergenciaTipo: divData?.tipo,
