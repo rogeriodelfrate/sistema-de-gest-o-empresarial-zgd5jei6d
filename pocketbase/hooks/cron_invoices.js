@@ -34,7 +34,9 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
     // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
     // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
-    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
       // REGRA E0712 / Simples Nacional (v0.0.573):
       // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
       // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
@@ -44,7 +46,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         finalidade_emissao: '0',
         consumidor_final: 0,
         indicador_destinatario: 0,
-        codigo_indicador_operacao: '100301',
+        codigo_indicador_operacao: cIndOp || '100301',
       }
       if (isOptanteSimples) {
         let pctSN = 2.0
@@ -100,7 +102,13 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       }
       return p
     }
-    function resolverCIndOpNfseNacional() {
+    // LOCAÇÃO (v0.0.617): cIndOp resolvido pela FONTE — tipo_contrato do contrato
+    // (locação de bens móveis = 010103); demais casos preservam 100301.
+    function resolverCIndOpNfseNacional(contrato) {
+      try {
+        const tcLoc = contrato ? String(contrato.get('tipo_contrato') || '').toLowerCase() : ''
+        if (tcLoc.indexOf('locacao') >= 0 || tcLoc.indexOf('locação') >= 0) return '010103'
+      } catch (_) {}
       return '100301'
     }
     function validarOrdemElementosNfseNacional(p) {
@@ -1371,7 +1379,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
   // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
   // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
   // [alinhamento v0.0.588: fecho de bloco padronizado]
-  function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
+  // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+  // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+  function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
     if (String(opSimpNacEnum) !== '1') {
       let pctSN = 2.0
       try {
@@ -1383,7 +1393,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         finalidade_emissao: '0',
         consumidor_final: 0,
         indicador_destinatario: 0,
-        codigo_indicador_operacao: '100301',
+        codigo_indicador_operacao: cIndOp || '100301',
         percentual_total_tributos_simples_nacional: Math.round(pctSN * 100) / 100,
       }
     }
@@ -1394,7 +1404,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       finalidade_emissao: '0',
       consumidor_final: 0,
       indicador_destinatario: 0,
-      codigo_indicador_operacao: '100301',
+      codigo_indicador_operacao: cIndOp || '100301',
       indicador_total_tributacao: 0,
     }
   }
@@ -1533,7 +1543,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     }
     return true
   }
-  function resolverCIndOpNfseNacional() {
+  // LOCAÇÃO (v0.0.617): cIndOp resolvido pela FONTE — tipo_contrato do contrato
+  // (locação de bens móveis = 010103); demais casos preservam 100301.
+  function resolverCIndOpNfseNacional(contrato) {
+    try {
+      const tcLoc = contrato ? String(contrato.get('tipo_contrato') || '').toLowerCase() : ''
+      if (tcLoc.indexOf('locacao') >= 0 || tcLoc.indexOf('locação') >= 0) return '010103'
+    } catch (_) {}
     return '100301'
   }
   function ordenarPayloadNfseNacional(p) {
@@ -2539,7 +2555,21 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           tipo_retencao_iss: tipoRetencaoCron,
           iss_retido: deveReterIssCron,
           item_lista_servico: itemListaServicoEnvio,
-          codigo_indicador_operacao: '100301',
+          // LOCAÇÃO (v0.0.617): cIndOp resolvido pelo tipo_contrato do contrato da fatura.
+          codigo_indicador_operacao: (function () {
+            try {
+              var cidCron = invoice.getString('contrato_id') || ''
+              if (cidCron) {
+                var ctmpCron = $app.findRecordById('contracts', cidCron)
+                var tcCron = ctmpCron
+                  ? String(ctmpCron.get('tipo_contrato') || '').toLowerCase()
+                  : ''
+                if (tcCron.indexOf('locacao') >= 0 || tcCron.indexOf('locação') >= 0)
+                  return '010103'
+              }
+            } catch (_) {}
+            return '100301'
+          })(),
         }
 
         if (deveReterIssCron) {
@@ -2557,7 +2587,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         }
 
         // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS
-        const tributoCamposCron = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum)
+        const tributoCamposCron = buildNfseNacionalTributoCampos(
+          fs,
+          cs,
+          opSimpNacEnum,
+          payload.codigo_indicador_operacao,
+        )
         const tribKeysCron = Object.keys(tributoCamposCron)
         for (let tk = 0; tk < tribKeysCron.length; tk++) {
           payload[tribKeysCron[tk]] = tributoCamposCron[tribKeysCron[tk]]
@@ -3767,7 +3802,9 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
   }
   // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
   // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
-  function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
+  // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+  // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+  function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
     // REGRA E0712 / Simples Nacional (v0.0.573):
     // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
     // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
@@ -3782,7 +3819,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         finalidade_emissao: '0',
         consumidor_final: 0,
         indicador_destinatario: 0,
-        codigo_indicador_operacao: '100301',
+        codigo_indicador_operacao: cIndOp || '100301',
         percentual_total_tributos_simples_nacional: Math.round(pctSN * 100) / 100,
       }
     }
@@ -3793,7 +3830,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       finalidade_emissao: '0',
       consumidor_final: 0,
       indicador_destinatario: 0,
-      codigo_indicador_operacao: '100301',
+      codigo_indicador_operacao: cIndOp || '100301',
       indicador_total_tributacao: 0,
     }
   }
@@ -3834,7 +3871,13 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
     }
     return p
   }
-  function resolverCIndOpNfseNacional() {
+  // LOCAÇÃO (v0.0.617): cIndOp resolvido pela FONTE — tipo_contrato do contrato
+  // (locação de bens móveis = 010103); demais casos preservam 100301.
+  function resolverCIndOpNfseNacional(contrato) {
+    try {
+      const tcLoc = contrato ? String(contrato.get('tipo_contrato') || '').toLowerCase() : ''
+      if (tcLoc.indexOf('locacao') >= 0 || tcLoc.indexOf('locação') >= 0) return '010103'
+    } catch (_) {}
     return '100301'
   }
   // GUARDA 7220/E0322 INCONDICIONAL (v0.0.567): NUNCA inventa NBS —
@@ -4798,7 +4841,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
   )
   // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
   // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
-  function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
+  // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+  // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+  function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
     // REGRA E0712 / Simples Nacional (v0.0.573):
     // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
     // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
@@ -4808,7 +4853,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       finalidade_emissao: '0',
       consumidor_final: 0,
       indicador_destinatario: 0,
-      codigo_indicador_operacao: '100301',
+      codigo_indicador_operacao: cIndOp || '100301',
     }
     if (isOptanteSimples) {
       let pctSN = 2.0
@@ -4861,7 +4906,13 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
     return p
   }
-  function resolverCIndOpNfseNacional() {
+  // LOCAÇÃO (v0.0.617): cIndOp resolvido pela FONTE — tipo_contrato do contrato
+  // (locação de bens móveis = 010103); demais casos preservam 100301.
+  function resolverCIndOpNfseNacional(contrato) {
+    try {
+      const tcLoc = contrato ? String(contrato.get('tipo_contrato') || '').toLowerCase() : ''
+      if (tcLoc.indexOf('locacao') >= 0 || tcLoc.indexOf('locação') >= 0) return '010103'
+    } catch (_) {}
     return '100301'
   }
   // GUARDA 7220/E0322 INCONDICIONAL (v0.0.567): NUNCA inventa NBS —
@@ -5339,7 +5390,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
     // Campos PLANOS da Reforma Tributária com os NOMES da doc oficial da Focus
     // (cClassTrib + CST IBS/CBS + CST PIS/COFINS) — mesma fonte da emissão real.
-    const tributoCampos = buildNfseNacionalTributoCampos(freshFs, cs, opSimpNacEnum)
+    const tributoCampos = buildNfseNacionalTributoCampos(
+      freshFs,
+      cs,
+      opSimpNacEnum,
+      resolverCIndOpNfseNacional(contratoSimulado),
+    )
 
     // Resolução dos dados do tomador e do emitente para a simulação com dados reais da fatura
     let simCnpjEmitente = '41748281000100'
@@ -5566,7 +5622,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       tipo_retencao_iss: tipoRetencaoSim,
       iss_retido: deveReterIssSim,
       aliquota_iss_retida: deveReterIssSim ? aliquotaIssEfetivaSim : undefined,
-      codigo_indicador_operacao: resolverCIndOpNfseNacional(discriminacaoReal),
+      codigo_indicador_operacao: resolverCIndOpNfseNacional(contratoSimulado),
     }
 
     if (deveReterIssSim) {

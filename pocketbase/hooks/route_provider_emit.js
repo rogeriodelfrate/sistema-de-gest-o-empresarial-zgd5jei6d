@@ -163,7 +163,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   // v0.0.588: funções do payload NFS-e Nacional INLINED neste callback (mesma regra E0712),
   // sem deref de globalThis.__libNfseNacional (a lib NUNCA carrega na VM Goja — prova v0.0.585).
   // Resolução do módulo canônico compartilhado lib_nfse_nacional.js
-  const buildNfseNacionalTributoCampos = function (fs, cs, opSimpNacEnum) {
+  // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro opcional) —
+  // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+  const buildNfseNacionalTributoCampos = function (fs, cs, opSimpNacEnum, cIndOp) {
     // REGRA E0712 / Simples Nacional (v0.0.573):
     // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
     // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
@@ -173,7 +175,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       finalidade_emissao: '0',
       consumidor_final: 0,
       indicador_destinatario: 0,
-      codigo_indicador_operacao: '100301',
+      codigo_indicador_operacao: cIndOp || '100301',
     }
     if (isOptanteSimples) {
       let pctSN = 2.0
@@ -2073,7 +2075,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
 
       // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS
-      const tributoCamposRpe = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum)
+      // LOCAÇÃO (v0.0.617): passa o cIndOp já resolvido acima (cIndOpServico) para o builder —
+      // sem o 4º parâmetro o builder gravaria 100301 fixo, sobrescrevendo o 010103 da locação.
+      const tributoCamposRpe = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOpServico)
       const tribKeysRpe = Object.keys(tributoCamposRpe)
       for (let tk = 0; tk < tribKeysRpe.length; tk++) {
         payload[tribKeysRpe[tk]] = tributoCamposRpe[tribKeysRpe[tk]]
