@@ -5,15 +5,20 @@ import { checkRodizioSp, RodizioCheckResult } from '@/lib/rodizioSp'
 /**
  * Monitoramento periódico de entrada em Área de Rodízio (Centro Expandido de SP).
  *
- * Enquanto houver um apontamento de trajeto em curso (sessão ativa), verifica a posição
- * do GPS a cada ~50 segundos (e imediatamente na ativação). Quando detecta que o veículo
- * ENTROU na área de rodízio no dia/horário restrito da placa, dispara o alerta uma única
- * vez por evento de entrada: só volta a disparar quando o veículo SAI da área e entra
- * novamente (ou quando uma nova perna/registro reinicia o ciclo, via `sessionKey`).
+ * REGRA CONFIRMADA PELO USUÁRIO (14/11/2026): o alerta dispara pelo DESTINO do trajeto —
+ * quando o destino declarado da sessão ativa está dentro da área de rodízio no dia/horário
+ * restrito da placa, o pop-up de ciência é disparado, INDEPENDENTE da origem. Quando não
+ * há coordenadas de destino na sessão, o monitor degrada para a posição do GPS (comportamento
+ * original), também avaliado pela mesma regra de área.
+ *
+ * Enquanto houver um apontamento de trajeto em curso (sessão ativa), verifica a cada ~50s
+ * (e imediatamente na ativação). Dispara o alerta uma única vez por evento: no modo GPS,
+ * só na transição fora → dentro; no modo DESTINO, uma vez por destino declarado (nova perna
+ * com novo destino reavalia e pode disparar novamente).
  *
  * IMPORTANTE: o monitoramento funciona apenas com o app aberto em uso (aba ativa) —
  * navegadores suspendem timers/geolocalização em segundo plano. Se o GPS for negado ou
- * ficar indisponível, o hook degrada silenciosamente (sem alertas, sem travar o fluxo).
+ * ficar indisponível (e não houver destino declarado), o hook degrada silenciosamente.
  */
 
 export interface RodizioEntryAlert {
@@ -24,6 +29,8 @@ export interface RodizioEntryAlert {
   explanation: string
   /** Apontamento (vehicle_usage_logs) em curso no momento da detecção */
   logId?: string
+  /** Fonte da detecção: 'destino' (coordenada do destino da sessão) ou 'gps' (posição atual) */
+  fonte?: 'destino' | 'gps'
   /** Erro opcional ao registrar a ciência (exibido no modal) */
   registrationError?: string
 }
@@ -47,8 +54,20 @@ export function useRodizioMonitor(params: {
   intervalMs?: number
   /** Id do apontamento (log) em curso — anexado ao alerta para registrar a ciência */
   logId?: string
+  /** Coordenadas do DESTINO declarado da sessão ativa (último apontamento). Quando presentes,
+   *  o rodízio é avaliado PELO DESTINO — a origem não importa (regra confirmada pelo usuário). */
+  destinoLatitude?: number | null
+  destinoLongitude?: number | null
 }): UseRodizioMonitorReturn {
-  const { enabled, placa, sessionKey = '', intervalMs = INTERVALO_PADRAO_MS, logId } = params
+  const {
+    enabled,
+    placa,
+    sessionKey = '',
+    intervalMs = INTERVALO_PADRAO_MS,
+    logId,
+    destinoLatitude,
+    destinoLongitude,
+  } = params
 
   const [monitoring, setMonitoring] = useState(false)
   const [gpsIndisponivel, setGpsIndisponivel] = useState(false)
@@ -63,6 +82,8 @@ export function useRodizioMonitor(params: {
   // Estado interno de transição (dentro <-> fora) — evita re-disparo no mesmo evento de entrada
   const wasInsideActiveRef = useRef<boolean | null>(null)
   const consecutiveGpsFailuresRef = useRef(0)
+  // Destino já alertado (uma ciência por destino declarado da sessão)
+  const alertedDestinoKeyRef = useRef<string | null>(null)
 
   const clearAlert = () => setAlert(null)
 
@@ -73,41 +94,67 @@ export function useRodizioMonitor(params: {
       setDentroDaAreaAgora(false)
       wasInsideActiveRef.current = null
       consecutiveGpsFailuresRef.current = 0
+      alertedDestinoKeyRef.current = null
       return
     }
 
     // Nova perna / nova sessão: rearma o gatilho de entrada
     wasInsideActiveRef.current = null
     consecutiveGpsFailuresRef.current = 0
+    alertedDestinoKeyRef.current = null
     setMonitoring(true)
 
     let cancelled = false
 
+    // Avaliação pelo DESTINO declarado (regra confirmada): quando o último apontamento da
+    // sessão tem coordenadas de destino, elas governam — GPS não é consultado.
+    const hasDestino =
+      typeof destinoLatitude === 'number' &&
+      typeof destinoLongitude === 'number' &&
+      !isNaN(destinoLatitude) &&
+      !isNaN(destinoLongitude)
+    const destinoKey = hasDestino
+      ? `${destinoLatitude!.toFixed(6)},${destinoLongitude!.toFixed(6)}`
+      : ''
+
     const check = async () => {
       try {
-        const geo = await captureCurrentCoordinates()
-        if (cancelled) return
+        let latitude: number
+        let longitude: number
 
-        if (
-          geo.withoutGeo ||
-          typeof geo.latitude !== 'number' ||
-          typeof geo.longitude !== 'number'
-        ) {
-          // Degradação silenciosa: sem alerta, sem travar o fluxo
-          consecutiveGpsFailuresRef.current += 1
-          if (consecutiveGpsFailuresRef.current >= 3) setGpsIndisponivel(true)
-          return
+        if (hasDestino) {
+          latitude = destinoLatitude!
+          longitude = destinoLongitude!
+          consecutiveGpsFailuresRef.current = 0
+          setGpsIndisponivel(false)
+        } else {
+          const geo = await captureCurrentCoordinates()
+          if (cancelled) return
+
+          if (
+            geo.withoutGeo ||
+            typeof geo.latitude !== 'number' ||
+            typeof geo.longitude !== 'number'
+          ) {
+            // Degradação silenciosa: sem alerta, sem travar o fluxo
+            consecutiveGpsFailuresRef.current += 1
+            if (consecutiveGpsFailuresRef.current >= 3) setGpsIndisponivel(true)
+            return
+          }
+
+          latitude = geo.latitude
+          longitude = geo.longitude
+          consecutiveGpsFailuresRef.current = 0
+          setGpsIndisponivel(false)
         }
 
-        consecutiveGpsFailuresRef.current = 0
-        setGpsIndisponivel(false)
-        setLastCoords({ latitude: geo.latitude, longitude: geo.longitude })
+        setLastCoords({ latitude, longitude })
         setLastCheckAt(new Date())
 
         const result: RodizioCheckResult = checkRodizioSp({
           placa,
-          latitude: geo.latitude,
-          longitude: geo.longitude,
+          latitude,
+          longitude,
           date: new Date(),
         })
         setDentroDaAreaAgora(result.isRodizioActiveForVehicle)
@@ -115,20 +162,36 @@ export function useRodizioMonitor(params: {
         const wasInside = wasInsideActiveRef.current
         wasInsideActiveRef.current = result.isRodizioActiveForVehicle
 
-        // Dispara SOMENTE na transição fora -> dentro (ou primeira medição já dentro,
-        // que não dispara pois o diálogo de apontamento já pediu ciência na partida)
-        if (result.isRodizioActiveForVehicle && wasInside === false) {
+        // Dispara o alerta:
+        // - modo DESTINO: uma vez por destino declarado (nova perna = novo destino = reavalia);
+        // - modo GPS: somente na transição fora -> dentro (a partida já pediu ciência no diálogo).
+        let shouldAlert = false
+        if (result.isRodizioActiveForVehicle) {
+          if (hasDestino) {
+            if (alertedDestinoKeyRef.current !== destinoKey) {
+              alertedDestinoKeyRef.current = destinoKey
+              shouldAlert = true
+            }
+          } else if (wasInside === false) {
+            shouldAlert = true
+          }
+        }
+
+        if (shouldAlert) {
           setAlert({
             placa,
             plateEndDigit: result.plateEndDigit,
             dayOfWeekName: result.dayOfWeekName,
             detectedAt: new Date().toISOString(),
-            explanation: result.ruleExplanation,
+            explanation: hasDestino
+              ? `DESTINO do trajeto dentro da área de rodízio (Centro Expandido). ${result.ruleExplanation}`
+              : result.ruleExplanation,
             logId,
+            fonte: hasDestino ? 'destino' : 'gps',
           })
         }
       } catch {
-        if (!cancelled) {
+        if (!cancelled && !hasDestino) {
           consecutiveGpsFailuresRef.current += 1
           if (consecutiveGpsFailuresRef.current >= 3) setGpsIndisponivel(true)
         }
@@ -144,7 +207,7 @@ export function useRodizioMonitor(params: {
       window.clearInterval(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, placa, sessionKey, intervalMs])
+  }, [enabled, placa, sessionKey, intervalMs, destinoLatitude, destinoLongitude])
 
   return {
     monitoring,
