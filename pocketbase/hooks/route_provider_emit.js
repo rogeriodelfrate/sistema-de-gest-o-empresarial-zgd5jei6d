@@ -1958,9 +1958,24 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // Locação de bens móveis: 010103
       // Serviço sobre imóvel (manutenção predial, controle de acesso fixo, CFTV em prédio): 020201
       // Demais serviços gerais: 100301
+      // LOCAÇÃO DE EQUIPAMENTOS (v0.0.615): contrato tipo locação resolve cIndOp
+      // 010103 pela FONTE (campo tipo_contrato do contrato vinculado à fatura), com
+      // fallback pelo texto da discriminação (comportamento anterior preservado).
       let cIndOpServico = '100301'
+      let tipoContratoEmit = ''
+      try {
+        const contratoIdEmit = (invoice.getString('contrato_id') || '').trim()
+        if (contratoIdEmit) {
+          const contratoEmit = $app.findRecordById('contracts', contratoIdEmit)
+          if (contratoEmit) {
+            tipoContratoEmit = (contratoEmit.getString('tipo_contrato') || '').toLowerCase()
+          }
+        }
+      } catch (_) {}
       const descrLower = (discriminacao || '').toLowerCase()
-      if (descrLower.includes('locação') || descrLower.includes('locacao')) {
+      if (tipoContratoEmit.indexOf('locacao') >= 0 || tipoContratoEmit.indexOf('locação') >= 0) {
+        cIndOpServico = '010103'
+      } else if (descrLower.includes('locação') || descrLower.includes('locacao')) {
         cIndOpServico = '010103'
       } else if (
         descrLower.includes('manutenção') ||
