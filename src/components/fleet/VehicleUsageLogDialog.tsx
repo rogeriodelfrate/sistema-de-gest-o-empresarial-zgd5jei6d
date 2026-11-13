@@ -1266,10 +1266,21 @@ export default function VehicleUsageLogDialog({
 
   const handleAcceptRodizioPopup = () => {
     setRodizioPopupAccepted(true)
+    // CORREÇÃO NA FONTE (bug 13/11/2026): quando o risco veio do DESTINO do apontamento
+    // (destino dentro do Centro Expandido no dia/horário da placa), a ciência também é
+    // persistida como ciência de rodízio do log, com rodizio_origem_ciencia='destino'
+    // (ou 'destino_manual' quando a área foi confirmada manualmente) + rodizio_ciencia_data.
+    const riscoPeloDestino =
+      Boolean(destinoRodizioResult?.isRodizioActiveForVehicle) || destinoManualDentroRodizio
+    if (riscoPeloDestino) {
+      setDestinoCienciaRodizio(true)
+    }
     setRodizioPopupModalOpen(false)
     toast({
       title: 'Ciência de Rodízio confirmada',
-      description: 'Você registrou ciência do risco de multa e restrição de rodízio SP.',
+      description: riscoPeloDestino
+        ? 'Ciência registrada pelo DESTINO do trajeto dentro da área de rodízio (risco de multa).'
+        : 'Você registrou ciência do risco de multa e restrição de rodízio SP.',
     })
   }
 
