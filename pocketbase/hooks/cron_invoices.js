@@ -587,10 +587,35 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         tipo.includes('locac') ||
         modalidade.includes('locaç') ||
         modalidade.includes('locac') ||
-        modelo.includes('mensal') ||
         modelo.includes('locaç') ||
         modelo.includes('locac')
       )
+    }
+
+    // v0.0.616 — separação manutenção × locação em contratos mistos:
+    // -SRV = serviço/manutenção (NFS-e), -PRD = locação (NFS-e com cIndOp 010103
+    // e, na confirmação, NF-e de REMESSA se equipamentos_ja_instalados=false).
+    const contratoTemManutencao = function (contract) {
+      if (!contract) return false
+      const items = getContractEffectiveItems(contract)
+      for (let i = 0; i < items.length; i++) {
+        const itM = items[i]
+        if (!itM) continue
+        const tipoM = String(itM.tipo_item || itM.tipo || '').toLowerCase()
+        const nomeM = String(itM.nome || itM.item || itM.descricao || '').toLowerCase()
+        const temLc =
+          Boolean(String(itM.lc116 || '').trim()) ||
+          Boolean(String(itM.codigo_municipal || '').trim()) ||
+          Boolean(String(itM.cnae || '').trim())
+        if (tipoM === 'servico' || tipoM === 'serviço' || temLc) return true
+        if (nomeM.includes('manuten') || nomeM.includes('monitoramento')) return true
+      }
+      return false
+    }
+
+    const valorLocacaoDoContrato = function (contract) {
+      if (!contract) return 0
+      return Math.round((contract.getFloat('valor_locacao') || 0) * 100) / 100
     }
 
     const validateContractForInvoice = function (contract) {
@@ -912,24 +937,74 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       const groupsToCreate = []
 
       if (isLocacao) {
-        const vMensal = Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
+        // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
+        // locação) sai em DUAS faturas: -SRV (serviço) e -PRD (locação).
+        const vLocacao = valorLocacaoDoContrato(contract)
+        const vMensal =
+          vLocacao > 0 ? vLocacao : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        const temManutencao = contratoTemManutencao(contract)
         const compAnoMes = currentMonth.slice(5, 7) + '/' + currentMonth.slice(0, 4)
-        groupsToCreate.push({
-          tipo: 'servico',
-          tipoDoc: 'NFS-e',
-          items: [
-            {
-              nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
-              quantidade: 1,
-              preco: vMensal,
-              subtotal: vMensal,
-              lc116: (contract.getString('lc116') || '3.05').trim(),
-              codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
-              cnae: (contract.getString('cnae') || '7739-0/99').trim(),
-            },
-          ],
-          valor: vMensal,
-        })
+        if (temManutencao && vMensal > 0) {
+          const vServManut =
+            Math.round(Math.max((contract.getFloat('valor_mensal') || 0) - vLocacao, 0) * 100) / 100
+          if (vServManut > 0) {
+            groupsToCreate.push({
+              tipo: 'servico',
+              tipoDoc: 'NFS-e',
+              sufixo: '-SRV',
+              items: [
+                {
+                  nome: `Serviços de manutenção - Ref. ${compAnoMes}`,
+                  quantidade: 1,
+                  preco: vServManut,
+                  subtotal: vServManut,
+                  lc116: (contract.getString('lc116') || '3.05').trim(),
+                  codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                  cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+                },
+              ],
+              valor: vServManut,
+            })
+          }
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            sufixo: '-PRD',
+            items: [
+              {
+                nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
+                quantidade: 1,
+                preco: vLocacao,
+                subtotal: vLocacao,
+                lc116: (contract.getString('lc116') || '3.05').trim(),
+                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+              },
+            ],
+            valor: vLocacao,
+            isLocacaoPura: true,
+          })
+        } else {
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            sufixo: vLocacao > 0 ? '-PRD' : undefined,
+            items: [
+              {
+                nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
+                quantidade: 1,
+                preco: vMensal,
+                subtotal: vMensal,
+                lc116: (contract.getString('lc116') || '3.05').trim(),
+                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+              },
+            ],
+            valor: vMensal,
+            isLocacaoPura: true,
+          })
+        }
       } else {
         const contractItems = (validation.items || []).filter(
           (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
@@ -982,7 +1057,15 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         const nextRecNum = getNextRecInvoiceNumber()
 
         const inv = new Record(invoicesCol)
-        inv.set('numero', nextRecNum)
+        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador is_locacao na -PRD
+        if (grp.sufixo) {
+          inv.set('numero', nextRecNum + grp.sufixo)
+        } else {
+          inv.set('numero', nextRecNum)
+        }
+        if (grp.isLocacaoPura) {
+          inv.set('is_locacao', true)
+        }
         inv.set('cliente', contract.getString('cliente'))
         inv.set('tipo', grp.tipo)
         inv.set('data_emissao', todayYmd)
@@ -1913,6 +1996,32 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         modelo.includes('locaç') ||
         modelo.includes('locac')
       )
+    }
+
+    // v0.0.616 — separação manutenção × locação em contratos mistos:
+    // -SRV = serviço/manutenção (NFS-e), -PRD = locação (NFS-e com cIndOp 010103
+    // e, na confirmação, NF-e de REMESSA se equipamentos_ja_instalados=false).
+    const contratoTemManutencao = function (contract) {
+      if (!contract) return false
+      const items = getContractEffectiveItems(contract)
+      for (let i = 0; i < items.length; i++) {
+        const itM = items[i]
+        if (!itM) continue
+        const tipoM = String(itM.tipo_item || itM.tipo || '').toLowerCase()
+        const nomeM = String(itM.nome || itM.item || itM.descricao || '').toLowerCase()
+        const temLc =
+          Boolean(String(itM.lc116 || '').trim()) ||
+          Boolean(String(itM.codigo_municipal || '').trim()) ||
+          Boolean(String(itM.cnae || '').trim())
+        if (tipoM === 'servico' || tipoM === 'serviço' || temLc) return true
+        if (nomeM.includes('manuten') || nomeM.includes('monitoramento')) return true
+      }
+      return false
+    }
+
+    const valorLocacaoDoContrato = function (contract) {
+      if (!contract) return 0
+      return Math.round((contract.getFloat('valor_locacao') || 0) * 100) / 100
     }
 
     const validateContractForInvoice = function (contract) {
@@ -3137,24 +3246,74 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       const groupsToCreate = []
 
       if (isLocacao) {
-        const vMensal = Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
+        // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
+        // locação) sai em DUAS faturas: -SRV (serviço) e -PRD (locação).
+        const vLocacao = valorLocacaoDoContrato(contract)
+        const vMensal =
+          vLocacao > 0 ? vLocacao : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        const temManutencao = contratoTemManutencao(contract)
         const compAnoMes = currentMonth.slice(5, 7) + '/' + currentMonth.slice(0, 4)
-        groupsToCreate.push({
-          tipo: 'servico',
-          tipoDoc: 'NFS-e',
-          items: [
-            {
-              nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
-              quantidade: 1,
-              preco: vMensal,
-              subtotal: vMensal,
-              lc116: (contract.getString('lc116') || '3.05').trim(),
-              codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
-              cnae: (contract.getString('cnae') || '7739-0/99').trim(),
-            },
-          ],
-          valor: vMensal,
-        })
+        if (temManutencao && vMensal > 0) {
+          const vServManut =
+            Math.round(Math.max((contract.getFloat('valor_mensal') || 0) - vLocacao, 0) * 100) / 100
+          if (vServManut > 0) {
+            groupsToCreate.push({
+              tipo: 'servico',
+              tipoDoc: 'NFS-e',
+              sufixo: '-SRV',
+              items: [
+                {
+                  nome: `Serviços de manutenção - Ref. ${compAnoMes}`,
+                  quantidade: 1,
+                  preco: vServManut,
+                  subtotal: vServManut,
+                  lc116: (contract.getString('lc116') || '3.05').trim(),
+                  codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                  cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+                },
+              ],
+              valor: vServManut,
+            })
+          }
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            sufixo: '-PRD',
+            items: [
+              {
+                nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
+                quantidade: 1,
+                preco: vLocacao,
+                subtotal: vLocacao,
+                lc116: (contract.getString('lc116') || '3.05').trim(),
+                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+              },
+            ],
+            valor: vLocacao,
+            isLocacaoPura: true,
+          })
+        } else {
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            sufixo: vLocacao > 0 ? '-PRD' : undefined,
+            items: [
+              {
+                nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
+                quantidade: 1,
+                preco: vMensal,
+                subtotal: vMensal,
+                lc116: (contract.getString('lc116') || '3.05').trim(),
+                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+              },
+            ],
+            valor: vMensal,
+            isLocacaoPura: true,
+          })
+        }
       } else {
         const contractItems = (validation.items || []).filter(
           (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
@@ -3208,7 +3367,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const nextRecNum = getNextRecInvoiceNumber()
 
         const inv = new Record(invoicesCol)
-        inv.set('numero', nextRecNum)
+        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador is_locacao na -PRD
+        if (grp.sufixo) {
+          inv.set('numero', nextRecNum + grp.sufixo)
+        } else {
+          inv.set('numero', nextRecNum)
+        }
+        if (grp.isLocacaoPura) {
+          inv.set('is_locacao', true)
+        }
         inv.set('cliente', contract.getString('cliente'))
         inv.set('tipo', grp.tipo)
         inv.set('data_emissao', todayYmd)
