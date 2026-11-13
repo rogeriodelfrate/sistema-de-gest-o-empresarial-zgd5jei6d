@@ -45,6 +45,7 @@ import {
   RotateCcw,
   User,
   Info,
+  Settings2,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import {
@@ -84,6 +85,7 @@ import { registerRodizioCienciaOnLog } from '@/services/rodizioCienciaService'
 import { FleetNavigationActions } from '@/components/fleet/FleetNavigationActions'
 import { NavigationTarget } from '@/lib/fleetNavigation'
 import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
+import FleetSettingsDialog from '@/components/fleet/FleetSettingsDialog'
 
 export default function FleetModule() {
   const {
@@ -231,6 +233,7 @@ export default function FleetModule() {
   const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false)
   const [editingVehicle, setEditingVehicle] = useState<VehicleModel | null>(null)
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false)
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false)
 
   // Permissão de gestão (Admin, Gestor, Supervisor ou permissão explícita no módulo 'frota')
   const canManage =
@@ -678,6 +681,16 @@ export default function FleetModule() {
 
           {canManage && (
             <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSettingsDialogOpen(true)}
+                className="text-base lg:text-xs min-h-[48px] lg:min-h-0 h-12 lg:h-9 px-3 sm:px-4 border-slate-300 hover:bg-slate-50 font-semibold flex-1 sm:flex-none min-w-0"
+                title="Configurações da frota: veículos, alerta de rodízio por e-mail e destinatário"
+              >
+                <Settings2 className="mr-1.5 h-4 w-4 lg:h-3.5 lg:w-3.5 text-slate-700 shrink-0" />{' '}
+                <span className="truncate">Configurações</span>
+              </Button>
               <Button
                 size="sm"
                 variant={showConfigCusto ? 'default' : 'outline'}
@@ -2633,6 +2646,16 @@ export default function FleetModule() {
           onClearAlert={() => rodizioMonitor.clearAlert()}
         />
       )}
+
+      {/* Diálogo de Configurações da Frota: cadastro/ajuste de veículos + alerta de
+          rodízio por e-mail (fleet_settings.email_rodizio_ativo / email_rodizio_destino). */}
+      <FleetSettingsDialog
+        open={settingsDialogOpen}
+        onOpenChange={setSettingsDialogOpen}
+        vehicles={vehicles}
+        canManage={canManage}
+        onVehiclesChanged={loadData}
+      />
     </div>
   )
 }

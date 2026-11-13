@@ -356,6 +356,232 @@ cronAdd('daily_email_alerts_job', '0 7 * * *', () => {
       console.error('[daily_alerts] Erro ao verificar apólices da frota:', errFleet)
     }
 
+    // 3. ALERTA DE RODÍZIO SP (avaliado pelo DESTINO do trajeto) — controlado por fleet_settings
+    // Sem registro/config em fleet_settings = e-mail de rodízio DESLIGADO (nunca criar default silenciosamente).
+    // Nota: o cron roda 07:00 UTC (04:00 SP, fora das janelas 7h-10h/17h-20h), por isso a regra
+    // dia+horário da placa é avaliada sobre o data_hora do PRÓPRIO apontamento (últimas 24h).
+    const rodizioRes = { ativo: false, totalChecked: 0, alertsFound: 0, emailsSent: 0, motivo: '' }
+    try {
+      let fsAtivo = false
+      let fsDestino = ''
+      try {
+        const fs = $app.findFirstRecordByData('fleet_settings', 'singleton_key', 'fleet')
+        if (fs) {
+          fsAtivo = fs.getBool('email_rodizio_ativo')
+          fsDestino = (fs.getString('email_rodizio_destino') || '').trim()
+        }
+      } catch (_) {}
+
+      if (!fsAtivo || !fsDestino || fsDestino.indexOf('@') === -1) {
+        rodizioRes.motivo =
+          'E-mail de rodízio desativado ou sem destinatário em fleet_settings (email_rodizio_ativo/email_rodizio_destino).'
+      } else {
+        rodizioRes.ativo = true
+
+        // Fuso de São Paulo (UTC-3, sem horário de verão) e regra de placas (mesma do sistema)
+        const SP_OFFSET_MS = 3 * 60 * 60 * 1000
+        const DIGITOS_POR_DIA = {
+          1: ['1', '2'],
+          2: ['3', '4'],
+          3: ['5', '6'],
+          4: ['7', '8'],
+          5: ['9', '0'],
+        }
+        const NOMES_DIA = {
+          0: 'Domingo',
+          1: 'Segunda-feira',
+          2: 'Terça-feira',
+          3: 'Quarta-feira',
+          4: 'Quinta-feira',
+          5: 'Sexta-feira',
+          6: 'Sábado',
+        }
+
+        // Avalia o horário (SP) de um apontamento: retorna info se estiver em dia de
+        // rodízio E dentro da janela restrita (7h-10h / 17h-20h horário de SP)
+        const restricaoNoMomento = (ms) => {
+          const sp = new Date(ms - SP_OFFSET_MS)
+          const digitos = DIGITOS_POR_DIA[sp.getUTCDay()]
+          if (!digitos) return null
+          const minutos = sp.getUTCHours() * 60 + sp.getUTCMinutes()
+          const emJanela = (minutos >= 420 && minutos < 600) || (minutos >= 1020 && minutos < 1200)
+          if (!emJanela) return null
+          return { digitos: digitos, diaNome: NOMES_DIA[sp.getUTCDay()] }
+        }
+
+        const ultimoDigitoPlaca = (placa) => {
+          const clean = String(placa || '')
+            .trim()
+            .toUpperCase()
+          if (!clean) return ''
+          const last = clean.charAt(clean.length - 1)
+          if (last >= '0' && last <= '9') return last
+          const m = clean.match(/\d/g)
+          return m && m.length > 0 ? m[m.length - 1] : ''
+        }
+
+        const since24h =
+          new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19) +
+          '.000Z'
+        const logsRodizio = $app.findRecordsByFilter(
+          'vehicle_usage_logs',
+          'destino_dentro_rodizio = true && data_hora >= "' + since24h + '"',
+          '-data_hora',
+          200,
+          0,
+        )
+        rodizioRes.totalChecked = logsRodizio.length
+
+        const rodizioItems = []
+        const veiculosVistos = {}
+        for (let r = 0; r < logsRodizio.length; r++) {
+          const lg = logsRodizio[r]
+          const veicId = lg.getString('veiculo')
+          if (!veicId || veiculosVistos[veicId]) continue
+          let veic = null
+          try {
+            veic = $app.findRecordById('vehicles', veicId)
+          } catch (_) {
+            continue
+          }
+          if (!veic) continue
+          // Veículos categoria Particular são isentos do alerta de rodízio
+          if ((veic.getString('categoria_propriedade') || '') === 'Particular') continue
+          const dataHoraStr = lg.getString('data_hora')
+          const msLog = Date.parse(String(dataHoraStr).replace(' ', 'T'))
+          if (isNaN(msLog)) continue
+          const rest = restricaoNoMomento(msLog)
+          if (!rest) continue
+          const placa = veic.getString('placa') || ''
+          const digito = ultimoDigitoPlaca(placa)
+          if (!digito || rest.digitos.indexOf(digito) === -1) continue
+          veiculosVistos[veicId] = true
+          const spData = new Date(msLog - SP_OFFSET_MS)
+          rodizioItems.push({
+            placa: placa,
+            modelo: veic.getString('marca_modelo') || 'Veículo',
+            destino: lg.getString('destino') || lg.getString('destino_texto') || 'Não informado',
+            quando:
+              formatDateBR(String(dataHoraStr)) +
+              ' às ' +
+              spData.toISOString().slice(11, 16) +
+              ' (SP)',
+            diaNome: rest.diaNome,
+          })
+        }
+
+        rodizioRes.alertsFound = rodizioItems.length
+        if (rodizioItems.length > 0) {
+          const rodizioRecipients = []
+          const partesRodizio = fsDestino.split(/[,;\n]+/)
+          for (let p = 0; p < partesRodizio.length; p++) {
+            const email = partesRodizio[p].trim()
+            if (email && email.indexOf('@') !== -1 && rodizioRecipients.indexOf(email) === -1) {
+              rodizioRecipients.push(email)
+            }
+          }
+
+          let rowsRodizio = ''
+          for (let k = 0; k < rodizioItems.length; k++) {
+            const item = rodizioItems[k]
+            rowsRodizio += `
+            <tr style="border-bottom: 1px solid #f1f5f9;">
+              <td style="padding: 10px; font-family: monospace; font-weight: 700; color: #991b1b;">
+                ${item.placa}
+                <div style="font-family: sans-serif; font-size: 11px; font-weight: normal; color: #64748b;">${item.modelo}</div>
+              </td>
+              <td style="padding: 10px; color: #0f172a; font-weight: 600;">${item.destino}</td>
+              <td style="padding: 10px; color: #475569; font-weight: 600;">${item.quando}</td>
+              <td style="padding: 10px; text-align: center;">
+                <span style="display: inline-block; background-color: #fee2e2; color: #991b1b; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">
+                  Final ${item.placa ? ultimoDigitoPlaca(item.placa) : '—'} • ${item.diaNome}
+                </span>
+              </td>
+            </tr>
+          `
+          }
+
+          const rodizioSub = `[ALERTA DE RODÍZIO SP] ${rodizioItems.length} veículo(s) com destino na área de rodízio em horário restrito da placa`
+          const rodizioHtml = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 660px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+            <div style="border-bottom: 2px solid #dc2626; padding-bottom: 12px; margin-bottom: 20px;">
+              <h2 style="color: #0f172a; margin: 0; font-size: 18px;">RD ENGENHARIA E SEGURANÇA</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; color: #64748b;">Alerta de Rodízio Municipal de SP (Centro Expandido) — avaliado pelo DESTINO do trajeto</p>
+            </div>
+            <div style="background-color: #fee2e2; border: 1px solid #f87171; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px;">
+              <p style="margin: 0; font-size: 14px; color: #0f172a; font-weight: bold;">
+                ${rodizioItems.length} veículo(s) registraram destino dentro da área de rodízio durante o dia/horário restrito da placa (últimas 24h)
+              </p>
+            </div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 24px;">
+              <thead>
+                <tr style="background-color: #f8fafc; border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569;">
+                  <th style="padding: 8px 10px;">Veículo / Placa</th>
+                  <th style="padding: 8px 10px;">Destino do trajeto</th>
+                  <th style="padding: 8px 10px;">Data / Hora (SP)</th>
+                  <th style="padding: 8px 10px; text-align: center;">Regra</th>
+                </tr>
+              </thead>
+              <tbody>${rowsRodizio}</tbody>
+            </table>
+            <div style="text-align: center; margin: 28px 0 20px;">
+              <a href="${siteUrl}/frota" style="background-color: #dc2626; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px; display: inline-block;">
+                Acessar Gestão da Frota no Sistema
+              </a>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0 16px;" />
+            <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+              Mensagem automática gerada pelo Sistema de Gestão Empresarial da RD Engenharia e Segurança.<br/>
+              Rodízio municipal SP: dias úteis, 7h–10h e 17h–20h (horário de SP) — Seg 1/2, Ter 3/4, Qua 5/6, Qui 7/8, Sex 9/0.<br/>
+              Destinatários: ${rodizioRecipients.join(', ')}
+            </p>
+          </div>
+        `
+
+          const sendRodizioMail = (sub, html) => {
+            if (!smtpConfig) return false
+            const orig = $app.settings().clone()
+            try {
+              const appSet = $app.settings()
+              appSet.smtp.enabled = true
+              appSet.smtp.host = smtpConfig.host
+              appSet.smtp.port = smtpConfig.port
+              appSet.smtp.username = smtpConfig.username
+              appSet.smtp.password = smtpConfig.password
+              appSet.smtp.authMethod = 'PLAIN'
+              appSet.smtp.tls = smtpConfig.security === 'SSL' || smtpConfig.port === 465
+              if (smtpConfig.senderEmail) appSet.meta.senderAddress = smtpConfig.senderEmail
+              if (smtpConfig.senderName) appSet.meta.senderName = smtpConfig.senderName
+
+              const mailClient = $app.newMailClient()
+              const msg = new MailerMessage({
+                from: {
+                  address: smtpConfig.senderEmail || smtpConfig.username,
+                  name: smtpConfig.senderName || 'RD ENGENHARIA E SEGURANÇA',
+                },
+                to: rodizioRecipients.map((r) => ({ address: r })),
+                subject: sub,
+                html: html,
+              })
+              mailClient.send(msg)
+              return true
+            } catch (errMail) {
+              console.error('[daily_alerts] Erro ao enviar e-mail de rodízio:', errMail)
+              return false
+            } finally {
+              $app.settings().merge(orig)
+            }
+          }
+
+          if (sendRodizioMail(rodizioSub, rodizioHtml)) {
+            rodizioRes.emailsSent++
+          }
+        }
+      }
+    } catch (errRodizio) {
+      console.error('[daily_alerts] Erro ao verificar rodízio SP:', errRodizio)
+    }
+
     console.log(`[daily_alerts] Ciclo diário concluído com sucesso para ${todayStr}.`)
   } catch (err) {
     console.error('[daily_alerts] Erro fatal no job diário:', err)
@@ -797,6 +1023,238 @@ routerAdd(
         }
       }
 
+      // 3. ALERTA DE RODÍZIO SP (avaliado pelo DESTINO do trajeto) — controlado por fleet_settings
+      // Sem registro/config em fleet_settings = e-mail de rodízio DESLIGADO (nunca criar default silenciosamente).
+      // Regra dia+horário da placa avaliada sobre o data_hora do PRÓPRIO apontamento (últimas 24h),
+      // horário de SP (UTC-3): janelas 7h-10h e 17h-20h; Seg 1/2, Ter 3/4, Qua 5/6, Qui 7/8, Sex 9/0.
+      const rodizioRes = {
+        ativo: false,
+        totalChecked: 0,
+        alertsFound: 0,
+        emailsSent: 0,
+        motivo: '',
+      }
+      try {
+        let fsAtivo = false
+        let fsDestino = ''
+        try {
+          const fs = $app.findFirstRecordByData('fleet_settings', 'singleton_key', 'fleet')
+          if (fs) {
+            fsAtivo = fs.getBool('email_rodizio_ativo')
+            fsDestino = (fs.getString('email_rodizio_destino') || '').trim()
+          }
+        } catch (_) {}
+
+        if (!fsAtivo || !fsDestino || fsDestino.indexOf('@') === -1) {
+          rodizioRes.motivo =
+            'E-mail de rodízio desativado ou sem destinatário em fleet_settings (email_rodizio_ativo/email_rodizio_destino).'
+        } else {
+          rodizioRes.ativo = true
+
+          const SP_OFFSET_MS = 3 * 60 * 60 * 1000
+          const DIGITOS_POR_DIA = {
+            1: ['1', '2'],
+            2: ['3', '4'],
+            3: ['5', '6'],
+            4: ['7', '8'],
+            5: ['9', '0'],
+          }
+          const NOMES_DIA = {
+            0: 'Domingo',
+            1: 'Segunda-feira',
+            2: 'Terça-feira',
+            3: 'Quarta-feira',
+            4: 'Quinta-feira',
+            5: 'Sexta-feira',
+            6: 'Sábado',
+          }
+
+          const restricaoNoMomento = (ms) => {
+            const sp = new Date(ms - SP_OFFSET_MS)
+            const digitos = DIGITOS_POR_DIA[sp.getUTCDay()]
+            if (!digitos) return null
+            const minutos = sp.getUTCHours() * 60 + sp.getUTCMinutes()
+            const emJanela =
+              (minutos >= 420 && minutos < 600) || (minutos >= 1020 && minutos < 1200)
+            if (!emJanela) return null
+            return { digitos: digitos, diaNome: NOMES_DIA[sp.getUTCDay()] }
+          }
+
+          const ultimoDigitoPlaca = (placa) => {
+            const clean = String(placa || '')
+              .trim()
+              .toUpperCase()
+            if (!clean) return ''
+            const last = clean.charAt(clean.length - 1)
+            if (last >= '0' && last <= '9') return last
+            const m = clean.match(/\d/g)
+            return m && m.length > 0 ? m[m.length - 1] : ''
+          }
+
+          const since24h =
+            new Date(Date.now() - 24 * 60 * 60 * 1000)
+              .toISOString()
+              .replace('T', ' ')
+              .slice(0, 19) + '.000Z'
+          const logsRodizio = $app.findRecordsByFilter(
+            'vehicle_usage_logs',
+            'destino_dentro_rodizio = true && data_hora >= "' + since24h + '"',
+            '-data_hora',
+            200,
+            0,
+          )
+          rodizioRes.totalChecked = logsRodizio.length
+
+          const rodizioItems = []
+          const veiculosVistos = {}
+          for (let r = 0; r < logsRodizio.length; r++) {
+            const lg = logsRodizio[r]
+            const veicId = lg.getString('veiculo')
+            if (!veicId || veiculosVistos[veicId]) continue
+            let veic = null
+            try {
+              veic = $app.findRecordById('vehicles', veicId)
+            } catch (_) {
+              continue
+            }
+            if (!veic) continue
+            // Veículos categoria Particular são isentos do alerta de rodízio
+            if ((veic.getString('categoria_propriedade') || '') === 'Particular') continue
+            const dataHoraStr = lg.getString('data_hora')
+            const msLog = Date.parse(String(dataHoraStr).replace(' ', 'T'))
+            if (isNaN(msLog)) continue
+            const rest = restricaoNoMomento(msLog)
+            if (!rest) continue
+            const placa = veic.getString('placa') || ''
+            const digito = ultimoDigitoPlaca(placa)
+            if (!digito || rest.digitos.indexOf(digito) === -1) continue
+            veiculosVistos[veicId] = true
+            const spData = new Date(msLog - SP_OFFSET_MS)
+            rodizioItems.push({
+              placa: placa,
+              modelo: veic.getString('marca_modelo') || 'Veículo',
+              destino: lg.getString('destino') || lg.getString('destino_texto') || 'Não informado',
+              quando:
+                formatDateBR(String(dataHoraStr)) +
+                ' às ' +
+                spData.toISOString().slice(11, 16) +
+                ' (SP)',
+              diaNome: rest.diaNome,
+            })
+          }
+
+          rodizioRes.alertsFound = rodizioItems.length
+          if (rodizioItems.length > 0) {
+            const rodizioRecipients = []
+            const partesRodizio = fsDestino.split(/[,;\n]+/)
+            for (let p = 0; p < partesRodizio.length; p++) {
+              const email = partesRodizio[p].trim()
+              if (email && email.indexOf('@') !== -1 && rodizioRecipients.indexOf(email) === -1) {
+                rodizioRecipients.push(email)
+              }
+            }
+
+            let rowsRodizio = ''
+            for (let k = 0; k < rodizioItems.length; k++) {
+              const item = rodizioItems[k]
+              rowsRodizio += `
+           <tr style="border-bottom: 1px solid #f1f5f9;">
+             <td style="padding: 10px; font-family: monospace; font-weight: 700; color: #991b1b;">
+               ${item.placa}
+               <div style="font-family: sans-serif; font-size: 11px; font-weight: normal; color: #64748b;">${item.modelo}</div>
+             </td>
+             <td style="padding: 10px; color: #0f172a; font-weight: 600;">${item.destino}</td>
+             <td style="padding: 10px; color: #475569; font-weight: 600;">${item.quando}</td>
+             <td style="padding: 10px; text-align: center;">
+               <span style="display: inline-block; background-color: #fee2e2; color: #991b1b; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">
+                 Final ${item.placa ? ultimoDigitoPlaca(item.placa) : '—'} • ${item.diaNome}
+               </span>
+             </td>
+           </tr>
+         `
+            }
+
+            const rodizioSub = `[ALERTA DE RODÍZIO SP] ${rodizioItems.length} veículo(s) com destino na área de rodízio em horário restrito da placa`
+            const rodizioHtml = `
+         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 660px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+           <div style="border-bottom: 2px solid #dc2626; padding-bottom: 12px; margin-bottom: 20px;">
+             <h2 style="color: #0f172a; margin: 0; font-size: 18px;">RD ENGENHARIA E SEGURANÇA</h2>
+             <p style="margin: 4px 0 0; font-size: 13px; color: #64748b;">Alerta de Rodízio Municipal de SP (Centro Expandido) — avaliado pelo DESTINO do trajeto</p>
+           </div>
+           <div style="background-color: #fee2e2; border: 1px solid #f87171; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px;">
+             <p style="margin: 0; font-size: 14px; color: #0f172a; font-weight: bold;">
+               ${rodizioItems.length} veículo(s) registraram destino dentro da área de rodízio durante o dia/horário restrito da placa (últimas 24h)
+             </p>
+           </div>
+           <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 24px;">
+             <thead>
+               <tr style="background-color: #f8fafc; border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569;">
+                 <th style="padding: 8px 10px;">Veículo / Placa</th>
+                 <th style="padding: 8px 10px;">Destino do trajeto</th>
+                 <th style="padding: 8px 10px;">Data / Hora (SP)</th>
+                 <th style="padding: 8px 10px; text-align: center;">Regra</th>
+               </tr>
+             </thead>
+             <tbody>${rowsRodizio}</tbody>
+           </table>
+           <div style="text-align: center; margin: 28px 0 20px;">
+             <a href="${siteUrl}/frota" style="background-color: #dc2626; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px; display: inline-block;">
+               Acessar Gestão da Frota no Sistema
+             </a>
+           </div>
+           <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0 16px;" />
+           <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+             Mensagem automática gerada pelo Sistema de Gestão Empresarial da RD Engenharia e Segurança.<br/>
+             Rodízio municipal SP: dias úteis, 7h–10h e 17h–20h (horário de SP) — Seg 1/2, Ter 3/4, Qua 5/6, Qui 7/8, Sex 9/0.<br/>
+             Destinatários: ${rodizioRecipients.join(', ')}
+           </p>
+         </div>
+       `
+
+            const sendRodizioMail = (sub, html) => {
+              if (!smtpConfig) return false
+              const orig = $app.settings().clone()
+              try {
+                const appSet = $app.settings()
+                appSet.smtp.enabled = true
+                appSet.smtp.host = smtpConfig.host
+                appSet.smtp.port = smtpConfig.port
+                appSet.smtp.username = smtpConfig.username
+                appSet.smtp.password = smtpConfig.password
+                appSet.smtp.authMethod = 'PLAIN'
+                appSet.smtp.tls = smtpConfig.security === 'SSL' || smtpConfig.port === 465
+                if (smtpConfig.senderEmail) appSet.meta.senderAddress = smtpConfig.senderEmail
+                if (smtpConfig.senderName) appSet.meta.senderName = smtpConfig.senderName
+
+                const mailClient = $app.newMailClient()
+                const msg = new MailerMessage({
+                  from: {
+                    address: smtpConfig.senderEmail || smtpConfig.username,
+                    name: smtpConfig.senderName || 'RD ENGENHARIA E SEGURANÇA',
+                  },
+                  to: rodizioRecipients.map((r) => ({ address: r })),
+                  subject: sub,
+                  html: html,
+                })
+                mailClient.send(msg)
+                return true
+              } catch (errMail) {
+                console.error('[automations_run] Erro ao enviar e-mail de rodízio:', errMail)
+                return false
+              } finally {
+                $app.settings().merge(orig)
+              }
+            }
+
+            if (sendRodizioMail(rodizioSub, rodizioHtml)) {
+              rodizioRes.emailsSent++
+            }
+          }
+        }
+      } catch (errRodizio) {
+        console.error('[automations_run] Erro ao verificar rodízio SP:', errRodizio)
+      }
+
       return e.json(200, {
         ok: true,
         executed_at: new Date().toISOString(),
@@ -804,6 +1262,7 @@ routerAdd(
         recipients: recipients,
         cnh_alerts: cnhRes,
         fleet_insurance_alerts: fleetRes,
+        rodizio_alerts: rodizioRes,
       })
     } catch (err) {
       return e.json(500, { ok: false, error: 'Erro ao executar automações: ' + String(err) })
