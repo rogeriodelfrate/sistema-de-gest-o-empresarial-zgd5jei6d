@@ -50,6 +50,14 @@ import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 import { CONTRACT_FISCAL_MAP } from '@/data/contractFiscalMapping'
 
+// v0.0.628 — DTO rígido dos componentes do contrato Misto (persistido em contracts.componentes_json)
+interface ContratoComponenteMisto {
+  papel: 'principal' | 'adicional'
+  tipo: ContractTipo
+  descricao: string
+  valor_mensal: number
+}
+
 export default function ContractForm() {
   const { id } = useParams<{ id: string }>()
   const isEditing = Boolean(id)
@@ -73,6 +81,8 @@ export default function ContractForm() {
     'dia_emissao',
     'dia_vencimento',
     'dia_referencia',
+    'componentes_json',
+    'tipo_locacao',
   ] as const
   const [fiscalSnapshot, setFiscalSnapshot] = useState<Record<string, unknown> | null>(null)
   const [fiscalDirty, setFiscalDirty] = useState<Record<string, boolean>>({})
@@ -104,6 +114,8 @@ export default function ContractForm() {
   const [costCenters, setCostCenters] = useState<CostCenterModel[]>([])
   const [productsList, setProductsList] = useState<ProductModel[]>([])
   const [contractItems, setContractItems] = useState<ContractItemComposition[]>([])
+  // v0.0.628 — Componentes do contrato Misto (principal único + adicionais múltiplos)
+  const [componentesMisto, setComponentesMisto] = useState<ContratoComponenteMisto[]>([])
   const [loading, setLoading] = useState(false)
   const [loadingProposalItems, setLoadingProposalItems] = useState(false)
   const [validationDialogOpen, setValidationDialogOpen] = useState(false)
@@ -240,6 +252,19 @@ export default function ContractForm() {
           }
           setContractItems(parsedItens)
 
+          // v0.0.628 — Carregar componentes_json (contrato Misto), sem defaults silenciosos
+          let parsedComponentes: ContratoComponenteMisto[] = []
+          try {
+            const rawComp = (rec as Record<string, unknown>).componentes_json
+            if (rawComp !== undefined && rawComp !== null) {
+              const arr = typeof rawComp === 'string' ? JSON.parse(rawComp) : rawComp
+              if (Array.isArray(arr)) parsedComponentes = arr as ContratoComponenteMisto[]
+            }
+          } catch (eComp) {
+            console.warn('[ContractForm] Falha ao ler componentes_json:', eComp)
+          }
+          setComponentesMisto(parsedComponentes)
+
           setFormData({
             numero: rec.numero,
             nome: rec.nome || '',
@@ -330,6 +355,23 @@ export default function ContractForm() {
       documento_fiscal_tipo: true,
       lc116_codigo: true,
     }))
+    // v0.0.628 — Ao entrar em Misto, preparar componente principal inicial (visível ao usuário,
+    // nunca silencioso). Ao sair de Misto, componentes_json NÃO é regravado (guarda).
+    if (tipo === 'Misto') {
+      setComponentesMisto((prev) =>
+        prev.length > 0
+          ? prev
+          : [
+              {
+                papel: 'principal',
+                tipo: 'Locação de Equipamentos',
+                descricao: '',
+                valor_mensal: 0,
+              },
+            ],
+      )
+      marcarFiscalDirty('componentes_json')
+    }
   }
 
   // NOVA REGRA DE CÁLCULO DA LOCAÇÃO:
@@ -370,84 +412,18 @@ export default function ContractForm() {
     }))
   }
 
-  // NOVO FLUXO: Ao selecionar proposta no contrato de locação (ou em outros contratos)
-  const handleSelectProposta = async (propostaId: string) => {
-    if (!propostaId) {
-      setFormData((prev) => ({ ...prev, proposta_id: '' }))
-      return
-    }
-
-    setLoadingProposalItems(true)
-    try {
-      const selectedProp = proposals.find((p) => p.id === propostaId)
-      if (!selectedProp) return
-
-      // Preencher cliente automaticamente se ainda não preenchido
-      if (selectedProp.cliente) {
-        setFormData((prev) => ({
-          ...prev,
-          cliente: selectedProp.cliente,
-          proposta_id: propostaId,
-          endereco_execucao: (selectedProp as any).endereco_execucao || prev.endereco_execucao,
-        }))
-      }
-
-      // Buscar orçamento de origem para ler os itens de produto e serviço
-      let valorVendaProdutos = 0
-      let valorVendaServicos = 0
-
-      if (selectedProp.orcamento_origem) {
-        const items = await pb.collection('quote_items').getFullList({
-          filter: `orcamento = "${selectedProp.orcamento_origem}"`,
-          expand: 'produto',
-          $autoCancel: false,
-        })
-
-        for (const it of items) {
-          const subtotal =
-            Number(it.subtotal) || Number(it.quantidade) * Number(it.preco_unitario) || 0
-
-          if (it.tipo_item === 'servico') {
-            valorVendaServicos += subtotal
-          } else {
-            valorVendaProdutos += subtotal
-          }
-        }
-      }
-
-      // Se não encontrou quote_items detalhados, estimar pelos totais da proposta
-      if (valorVendaProdutos === 0 && Number(selectedProp.valor) > 0) {
-        valorVendaProdutos = Number(selectedProp.valor) * 0.7
-        valorVendaServicos = Number(selectedProp.valor) * 0.3
-      }
-
-      valorVendaProdutos = Math.round(valorVendaProdutos * 100) / 100
-      valorVendaServicos = Math.round(valorVendaServicos * 100) / 100
-
-      // Conforme a nova regra: pegar sempre o valor de VENDA dos produtos e considerar como o custo da locação
-      setCustoMateriaisCalc(valorVendaProdutos)
-      setServicosTaxaCalc(valorVendaServicos)
-
-      // Atualizar formulário e recalcular
-      const meses = selectedProp.meses_locacao || formData.meses_locacao || 36
-      const mk = formData.markup || 1.5
-      const incServ = formData.incluir_servicos_locacao
-
-      handleRecalculateLocacao(valorVendaProdutos, mk, valorVendaServicos, meses, incServ)
-
+  // v0.0.628 — A proposta vinculada é APENAS um anexo do contrato.
+  // NENHUM valor ou item é puxado/recalculado automaticamente ao vincular.
+  // A importação de itens continua disponível APENAS via botão explícito
+  // (handleImportProposalItemsAsComposition), nunca silenciosa.
+  const handleSelectProposta = (propostaId: string) => {
+    setFormData((prev) => ({ ...prev, proposta_id: propostaId }))
+    if (propostaId) {
       toast({
-        title: 'Dados da Proposta Vinculados!',
-        description: `Base de produtos (venda): ${formatCurrency(valorVendaProdutos)} | Serviços (venda): ${formatCurrency(valorVendaServicos)}`,
+        title: 'Proposta vinculada como anexo',
+        description:
+          'Nenhum valor foi alterado. Use o botão de importação para trazer itens da proposta de forma explícita.',
       })
-    } catch (err: any) {
-      console.error('[ContractForm] Erro ao carregar itens da proposta:', err)
-      toast({
-        title: 'Erro ao ler itens da proposta',
-        description: err?.message,
-        variant: 'destructive',
-      })
-    } finally {
-      setLoadingProposalItems(false)
     }
   }
 
@@ -652,6 +628,11 @@ export default function ContractForm() {
         taxa_implantacao: formData.taxa_implantacao,
         meses_locacao: formData.meses_locacao,
         dias_semana: formData.dias_semana || [],
+        // v0.0.628 — componentes_json SOMENTE quando o tipo é Misto (nunca default silencioso);
+        // em edição, a guarda fiscal preserva o valor do banco quando o usuário não mexeu.
+        ...(formData.tipo_contrato === 'Misto'
+          ? { componentes_json: JSON.stringify(componentesMisto) }
+          : {}),
         itens_json: (() => {
           // Sanitização rigorosa ao salvar:
           // Remover linhas que estejam completamente vazias (sem nome E sem tipo E sem códigos fiscais E sem quantidade/valor).
@@ -827,6 +808,7 @@ export default function ContractForm() {
                   <SelectItem value="Venda com Serviços">
                     💼 Venda de Equipamentos com Serviços de Instalação
                   </SelectItem>
+                  <SelectItem value="Misto">🔀 Contrato Misto (Principal + Adicionais)</SelectItem>
                   <SelectItem value="Outro">📄 Outro Tipo de Contrato de Prestação</SelectItem>
                 </SelectContent>
               </Select>
@@ -853,6 +835,107 @@ export default function ContractForm() {
                   Esta especificação será salva no contrato e exibida no cabeçalho do documento, na
                   listagem e na minuta impressa.
                 </p>
+              </div>
+            )}
+
+            {/* v0.0.628 — TIPO MISTO: COMPONENTES EM CAIXAS DE SELEÇÃO (principal único + adicionais) */}
+            {formData.tipo_contrato === 'Misto' && (
+              <div className="space-y-2 p-3 bg-violet-50/70 border border-violet-200 rounded-lg">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-3.5 w-3.5 text-violet-700" />
+                  <Label className="text-xs font-bold text-violet-900">
+                    Componentes do Contrato Misto
+                  </Label>
+                </div>
+                <p className="text-[11px] text-violet-800">
+                  Marque os componentes que fazem parte do contrato. O <strong>Principal</strong> é
+                  único; os demais entram como <strong>Adicionais</strong>. A descrição do contrato
+                  (abaixo) e as condições se aplicam a todos os componentes e fazem parte da minuta.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(
+                    [
+                      'Locação de Equipamentos',
+                      'Monitoramento de Alarmes e Imagens',
+                      'Portaria Remota',
+                      'Manutenção Corretiva e Preventiva',
+                      'Alocação de Mão de Obra',
+                      'Fornecimento de Software',
+                      'Venda com Serviços',
+                    ] as ContractTipo[]
+                  ).map((t) => {
+                    const comp = componentesMisto.find((c) => c.tipo === t)
+                    return (
+                      <div
+                        key={t}
+                        className={`flex items-center justify-between gap-2 p-2 rounded-md border text-xs ${
+                          comp ? 'bg-white border-violet-300' : 'bg-white/60 border-slate-200'
+                        }`}
+                      >
+                        <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                          <Checkbox
+                            checked={Boolean(comp)}
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                setComponentesMisto((prev) => {
+                                  const novos: ContratoComponenteMisto[] = [
+                                    ...prev,
+                                    {
+                                      papel: 'adicional',
+                                      tipo: t,
+                                      descricao: '',
+                                      valor_mensal: 0,
+                                    },
+                                  ]
+                                  return novos.some((c) => c.papel === 'principal')
+                                    ? novos
+                                    : novos.map((c, i) =>
+                                        i === 0 ? { ...c, papel: 'principal' } : c,
+                                      )
+                                })
+                              } else {
+                                setComponentesMisto((prev) => {
+                                  const restantes = prev.filter((c) => c.tipo !== t)
+                                  if (
+                                    restantes.length > 0 &&
+                                    !restantes.some((c) => c.papel === 'principal')
+                                  ) {
+                                    restantes[0] = { ...restantes[0], papel: 'principal' }
+                                  }
+                                  return restantes
+                                })
+                              }
+                              marcarFiscalDirty('componentes_json')
+                            }}
+                          />
+                          <span className="truncate">{t}</span>
+                        </label>
+                        {comp && (
+                          <label className="flex items-center gap-1 cursor-pointer flex-shrink-0">
+                            <input
+                              type="radio"
+                              name="componente-principal"
+                              checked={comp.papel === 'principal'}
+                              onChange={() => {
+                                setComponentesMisto((prev) =>
+                                  prev.map((c) => ({
+                                    ...c,
+                                    papel:
+                                      c.tipo === t
+                                        ? ('principal' as const)
+                                        : ('adicional' as const),
+                                  })),
+                                )
+                                marcarFiscalDirty('componentes_json')
+                              }}
+                            />
+                            <span className="text-[10px] font-bold text-violet-800">Principal</span>
+                          </label>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             )}
 
@@ -1412,8 +1495,8 @@ export default function ContractForm() {
                       Contrato atrelado a uma proposta?
                     </Label>
                     <p className="text-[11px] text-slate-500">
-                      Permite puxar os custos estimados de materiais e serviços diretamente da
-                      proposta do cliente.
+                      A proposta vinculada serve APENAS como anexo. Nenhum valor ou item é puxado
+                      automaticamente — a importação de itens é feita apenas pelo botão explícito.
                     </p>
                   </div>
                   <RadioGroup
