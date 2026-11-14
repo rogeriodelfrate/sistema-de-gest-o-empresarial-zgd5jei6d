@@ -507,6 +507,14 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         return deduplicateContractItemsList(contractItems)
       }
 
+      // v0.0.622 — LOCAÇÃO: contratos de locação NUNCA herdam itens da proposta de
+      // origem (a Regra 2 & 3 vale apenas para Venda/Manutenção). A fatura de locação
+      // nasce LIMPA, com o item gerado a partir de valor_locacao_mensal no bloco
+      // isLocacao (SVC-527/07498, cIndOp 010103) — sem fatura de instalação.
+      if (isContratoDeLocacao(contract) || contract.getBool('tipo_locacao') === true) {
+        return []
+      }
+
       // Regra 2 & 3: Somente se contract.proposta_id preenchida E itens_json vazio
       const propostaId = (contract.getString('proposta_id') || '').trim()
       if (!propostaId) {
@@ -1919,6 +1927,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       // Regra 1: se itens_json contiver itens, ESSA é a fonte primária única do contrato
       if (Array.isArray(contractItems) && contractItems.length > 0) {
         return deduplicateContractItemsList(contractItems)
+      }
+
+      // v0.0.622 — LOCAÇÃO: contratos de locação NUNCA herdam itens da proposta de
+      // origem (a Regra 2 & 3 vale apenas para Venda/Manutenção). A fatura de locação
+      // nasce LIMPA, com o item gerado a partir de valor_locacao_mensal no bloco
+      // isLocacao (SVC-527/07498, cIndOp 010103) — sem fatura de instalação.
+      if (isContratoDeLocacao(contract) || contract.getBool('tipo_locacao') === true) {
+        return []
       }
 
       // Regra 2 & 3: Somente se contract.proposta_id preenchida E itens_json vazio
@@ -4086,6 +4102,14 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       // Regra 1: se itens_json contiver itens, ESSA é a fonte primária única do contrato
       if (Array.isArray(contractItems) && contractItems.length > 0) {
         return deduplicateContractItemsList(contractItems)
+      }
+
+      // v0.0.622 — LOCAÇÃO: contratos de locação NUNCA herdam itens da proposta de
+      // origem (a Regra 2 & 3 vale apenas para Venda/Manutenção). A fatura de locação
+      // nasce LIMPA, com o item gerado a partir de valor_locacao_mensal no bloco
+      // isLocacao (SVC-527/07498, cIndOp 010103) — sem fatura de instalação.
+      if (isContratoDeLocacao(contract) || contract.getBool('tipo_locacao') === true) {
+        return []
       }
 
       // Regra 2 & 3: Somente se contract.proposta_id preenchida E itens_json vazio
