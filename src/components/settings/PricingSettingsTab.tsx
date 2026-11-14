@@ -38,6 +38,7 @@ import {
   Receipt,
   Users,
   ShieldCheck,
+  KeyRound,
 } from 'lucide-react'
 import {
   PricingSettingsModel,

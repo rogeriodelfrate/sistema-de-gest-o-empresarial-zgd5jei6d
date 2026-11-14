@@ -10,6 +10,15 @@ export interface ContractFiscalMapping {
 }
 
 export const CONTRACT_FISCAL_MAP: Record<ContractTipo, ContractFiscalMapping> = {
+  Misto: {
+    documento_fiscal_tipo: 'nfe',
+    documento_fiscal_nome:
+      'NF-e de Produtos + NFS-e de Serviços (Faturamento Separado por Componente)',
+    lc116_padrao: '14.06',
+    lc116_descricao: 'Instalação e montagem de aparelhos, máquinas e equipamentos em geral',
+    motivo_tributario:
+      'Contrato misto exige desmembramento por componente: mercadorias/locação via NF-e (ICMS, não incide ISS — Súmula Vinculante 31/STF) e serviços de instalação/manutenção via NFS-e (ISS), conforme a natureza de cada componente do contrato.',
+  },
   'Locação de Equipamentos': {
     documento_fiscal_tipo: 'nfe',
     documento_fiscal_nome:
