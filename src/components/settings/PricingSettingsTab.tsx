@@ -67,6 +67,7 @@ import {
 } from '@/services/pricingService'
 import { SimplesFaixa } from '@/types/erp'
 import pb from '@/lib/pocketbase/client'
+import { LocacaoPricingCard } from '@/components/settings/LocacaoPricingCard'
 import { formatCurrency } from '@/lib/formatters'
 
 export function PricingSettingsTab() {
@@ -76,7 +77,7 @@ export function PricingSettingsTab() {
 
   // Duas cadeias percentuais oficiais: PRODUTOS e SERVIÇOS
   const [activeChainTab, setActiveChainTab] = useState<
-    'produtos' | 'servicos' | 'simples' | 'mao_de_obra'
+    'produtos' | 'servicos' | 'simples' | 'mao_de_obra' | 'locacao'
   >('produtos')
   const [componentesProdutos, setComponentesProdutos] = useState<PricingComponent[]>([])
   const [componentesServicos, setComponentesServicos] = useState<PricingComponent[]>([])
@@ -348,6 +349,8 @@ export function PricingSettingsTab() {
           simples_faixas_produtos: faixasProdutos,
           simples_faixas_servicos: faixasServicos,
           simples_recalculo_automatico: recalculoAutomaticoAtivo,
+          // v0.0.624 — Regra da locação: preserva os índices já gravados (editados na aba Locação)
+          locacao_indices: settings?.locacao_indices,
         },
         settings?.id,
       )
@@ -668,6 +671,13 @@ export function PricingSettingsTab() {
               <Users className="h-3.5 w-3.5 text-amber-700" />
               Parâmetros de Equipe / Mão de Obra
             </TabsTrigger>
+            <TabsTrigger
+              value="locacao"
+              className="text-xs font-bold gap-2 data-[state=active]:bg-white data-[state=active]:text-cyan-900"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-cyan-700" />
+              Locação
+            </TabsTrigger>
           </TabsList>
 
           <div className="text-xs text-slate-500 hidden md:block">
@@ -679,6 +689,8 @@ export function PricingSettingsTab() {
               'Alíquota calculada automaticamente via RBT12 com cron mensal e tabelas editáveis'}
             {activeChainTab === 'mao_de_obra' &&
               'Salários de referência e encargos sobre folha (fixo em 220h mensais CLT)'}
+            {activeChainTab === 'locacao' &&
+              'Fórmula PL=(PV×índice)/(Prazo/2) com índice editável por prazo'}
           </div>
         </div>
 
@@ -1045,6 +1057,12 @@ export function PricingSettingsTab() {
         )}
 
         {/* SUB-ABA: PARÂMETROS DE MÃO DE OBRA (BLOCO 1) */}
+        {activeChainTab === 'locacao' && (
+          <div className="mt-4 space-y-6">
+            <LocacaoPricingCard />
+          </div>
+        )}
+
         {activeChainTab === 'mao_de_obra' && (
           <div className="mt-4 space-y-6">
             <Card className="border-amber-200 bg-white shadow-sm">

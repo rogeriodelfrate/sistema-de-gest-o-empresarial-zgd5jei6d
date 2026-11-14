@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-14T01:47:51.050Z",
+  "generatedAt": "2026-11-14T10:38:29.799Z",
   "collections": [
     {
       "name": "users",
@@ -685,6 +685,12 @@
         {
           "name": "estados_st",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "recorrente",
+          "type": "bool",
           "required": false,
           "system": false
         }
@@ -1923,6 +1929,12 @@
         {
           "name": "renovacao_automatica",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "componentes_json",
+          "type": "json",
           "required": false,
           "system": false
         }
@@ -10335,6 +10347,12 @@
         {
           "name": "simples_recalculo_automatico",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "locacao_indices",
+          "type": "json",
           "required": false,
           "system": false
         }

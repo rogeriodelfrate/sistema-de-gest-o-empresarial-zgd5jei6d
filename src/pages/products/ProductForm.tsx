@@ -131,6 +131,7 @@ export default function ProductForm() {
     codigo_municipal: '',
     nao_faturavel: false,
     nao_movimentar_estoque: initialTipo === 'Serviço',
+    recorrente: false,
     aliquota_icms: 0,
     aliquota_ipi: 0,
     sujeito_a_st: false,
@@ -301,6 +302,10 @@ export default function ProductForm() {
             nao_faturavel: Boolean(rec.nao_faturavel),
             nao_movimentar_estoque:
               recTipo === 'Serviço' ? true : Boolean(rec.nao_movimentar_estoque),
+            recorrente:
+              rec.recorrente === undefined || rec.recorrente === null
+                ? recTipo === 'Serviço'
+                : Boolean(rec.recorrente),
             aliquota_icms: rec.aliquota_icms || 0,
             aliquota_ipi: rec.aliquota_ipi || 0,
             sujeito_a_st: Boolean(rec.sujeito_a_st),
@@ -464,6 +469,8 @@ export default function ProductForm() {
         payload.cnae = formData.cnae?.trim() || ''
         payload.codigo_municipal = formData.codigo_municipal?.trim() || ''
         payload.nao_faturavel = Boolean(formData.nao_faturavel)
+        // v0.0.624 — Flag "Recorrente": serviço cobrado mensalmente em propostas/contratos
+        payload.recorrente = Boolean(formData.recorrente)
         // Serviços são tributados exclusivamente via ISS (LC 116/CNAE/Código Municipal); ICMS e IPI não se aplicam (alíquotas zeradas)
         payload.aliquota_icms = 0
         payload.aliquota_ipi = 0
@@ -1434,6 +1441,37 @@ export default function ProductForm() {
                       className="text-xs font-semibold text-purple-900 cursor-pointer"
                     >
                       {formData.nao_faturavel ? 'Uso interno ativo' : 'Faturável normal'}
+                    </Label>
+                  </div>
+                </div>
+
+                {/* v0.0.624 — Flag Recorrente: serviço de cobrança mensal */}
+                <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-lg flex items-center justify-between gap-3">
+                  <div>
+                    <Label
+                      htmlFor="recorrente_toggle"
+                      className="text-xs font-bold text-teal-900 cursor-pointer"
+                    >
+                      Serviço Recorrente (cobrança mensal)
+                    </Label>
+                    <p className="text-[11px] text-teal-700">
+                      Todo serviço recorrente que entrar em proposta ou contrato é tratado pelo
+                      sistema como cobrança mensal (mensalidade), e não como execução única.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="recorrente_toggle"
+                      checked={Boolean(formData.recorrente)}
+                      onChange={(e) => setFormData({ ...formData, recorrente: e.target.checked })}
+                      className="h-4 w-4 rounded text-teal-600 focus:ring-teal-500 cursor-pointer"
+                    />
+                    <Label
+                      htmlFor="recorrente_toggle"
+                      className="text-xs font-semibold text-teal-900 cursor-pointer whitespace-nowrap"
+                    >
+                      {formData.recorrente ? 'Mensal recorrente' : 'Cobrança única'}
                     </Label>
                   </div>
                 </div>

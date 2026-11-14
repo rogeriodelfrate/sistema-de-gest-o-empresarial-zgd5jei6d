@@ -255,6 +255,7 @@ export interface ProductModel extends RecordModel {
   unidade_comercial?: string // ex: /Pç, /m, /br, /CX, /UN
   nao_faturavel?: boolean // Item interno / não faturável (excluído de classificação e emissão fiscal)
   nao_movimentar_estoque?: boolean // Memória de itens: não movimentar / não dar entrada no estoque
+  recorrente?: boolean // v0.0.624 — Serviço recorrente: cobrança mensal em proposta/contrato
   // Bloco 1: Tempo de execução e equipe de serviços
   tempo_execucao_horas?: number // Horas decimais (ex: 1.5 = 1h30min)
   estrutura_execucao?:
@@ -333,6 +334,51 @@ export interface PricingSettingsModel extends RecordModel {
   simples_ultimo_calculo?: string
   simples_mes_vigente?: string
   simples_recalculo_automatico?: boolean
+  // v0.0.624 — Locação: índices por prazo da fórmula PL=(PV×índice)/(Prazo/2)
+  locacao_indices?: Record<string, number> | string
+}
+
+export const LOCACAO_PRAZOS: number[] = [12, 24, 36, 48, 60]
+
+// Defaults da tabela de índices (usuário pode editar em Configurações → Precificação)
+export const LOCACAO_INDICES_PADRAO: Record<number, number> = {
+  12: 1.25,
+  24: 1.35,
+  36: 1.65,
+  48: 1.95,
+  60: 2.45,
+}
+
+// PL = (PV × índice) / (Prazo/2). PV = preço de venda do produto.
+export function calcularPrecoLocacao(
+  precoVenda: number,
+  prazoMeses: number,
+  indice: number,
+): number {
+  const parcelas = Math.max(1, Math.floor(Number(prazoMeses) / 2))
+  return Number(((Number(precoVenda) * Number(indice)) / parcelas).toFixed(2))
+}
+
+export function parseLocacaoIndices(raw: Record<string, number> | string | null | undefined): Record<number, number> {
+  const out: Record<number, number> = { ...LOCACAO_INDICES_PADRAO }
+  if (!raw) return out
+  let obj: Record<string, unknown> = {}
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw) as Record<string, unknown>
+    } catch {
+      return out
+    }
+  } else {
+    obj = raw as Record<string, unknown>
+  }
+  for (const prazo of LOCACAO_PRAZOS) {
+    const v = obj[String(prazo)]
+    if (v !== undefined && v !== null && Number(v) > 0) {
+      out[prazo] = Number(v)
+    }
+  }
+  return out
 }
 
 export interface HrProvisionDetailEmployee {
@@ -1883,9 +1929,16 @@ export interface ContractModel extends RecordModel {
   periodo_reajuste?: 'Anual' | 'Semestral' | 'Bienal' | 'Nenhum'
   centro_custo?: string
   vendedor?: string
-  // Novos campos: tipos, composição, vinculação e fiscal
+ // v0.0.624 — Contrato Misto: componentes (principal único + adicionais) gravados em componentes_json
+export interface ContractComponenteConfig {
+  tipo: ContractTipo
+  papel: 'principal' | 'adicional'
+}
+
+ // Novos campos: tipos, composição, vinculação e fiscal
   tipo_contrato?: ContractTipo
   tipo_contrato_outro?: string
+  componentes_json?: ContractComponenteConfig[] | string // Contrato Misto
   contrato_atrelado_proposta?: boolean
   custo_materiais?: number
   incluir_servicos_locacao?: boolean
@@ -1926,6 +1979,9 @@ export interface ContractItemComposition {
   // Cobrança recorrente vs informativo
   cobrar_mensalmente?: boolean
   informativo?: boolean
+  // v0.0.624 — Itens de PRODUTO: modalidade Venda (faturamento único) × Locação (mensalidade)
+  modalidade_item?: 'Venda' | 'Locacao'
+  valor_mensal_locacao?: number
   // Códigos fiscais
   ncm?: string
   cfop?: string

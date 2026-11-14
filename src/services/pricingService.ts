@@ -2,6 +2,8 @@ import pb from '@/lib/pocketbase/client'
 import {
   PricingSettingsModel,
   PricingComponent,
+  LOCACAO_PRAZOS,
+  parseLocacaoIndices,
   PriceTableModel,
   CustomerClassification,
   ProductModel,
@@ -1042,6 +1044,7 @@ export async function getPricingSettings(): Promise<PricingSettingsModel> {
         componentes: compsGeral,
         componentes_produtos: compsProdutos,
         componentes_servicos: compsServicos,
+        locacao_indices: parseLocacaoIndices(item.locacao_indices),
         custo_pessoal_produtos_anual:
           Number(item.custo_pessoal_produtos_anual) ||
           DEFAULT_ADMIN_SUGGESTION.custo_pessoal_produtos_anual,
@@ -1065,6 +1068,7 @@ export async function getPricingSettings(): Promise<PricingSettingsModel> {
       componentes: DEFAULT_PRICING_COMPONENTS,
       componentes_produtos: DEFAULT_PRODUTOS_COMPONENTS,
       componentes_servicos: DEFAULT_SERVICOS_COMPONENTS,
+      locacao_indices: parseLocacaoIndices(null),
       simples_recalculo_automatico: false,
     })
     return created
@@ -1084,6 +1088,7 @@ export async function getPricingSettings(): Promise<PricingSettingsModel> {
       componentes: DEFAULT_PRICING_COMPONENTS,
       componentes_produtos: DEFAULT_PRODUTOS_COMPONENTS,
       componentes_servicos: DEFAULT_SERVICOS_COMPONENTS,
+      locacao_indices: parseLocacaoIndices(null),
       simples_recalculo_automatico: false,
       created: '',
       updated: '',
@@ -1157,6 +1162,15 @@ export async function savePricingSettings(
   }
   if (settings.simples_recalculo_automatico !== undefined) {
     payload.simples_recalculo_automatico = !!settings.simples_recalculo_automatico
+  }
+  if (settings.locacao_indices !== undefined) {
+    // v0.0.624 — Fórmula da locação: grava apenas prazos com índice válido (> 0)
+    const idx = parseLocacaoIndices(settings.locacao_indices)
+    const limpo: Record<string, number> = {}
+    for (const prazo of LOCACAO_PRAZOS) {
+      limpo[String(prazo)] = idx[prazo]
+    }
+    payload.locacao_indices = limpo
   }
   if (existingId && existingId !== 'default') {
     return await pb.collection('pricing_settings').update<PricingSettingsModel>(existingId, payload)
