@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-14T00:18:46.268Z",
+  "generatedAt": "2026-11-14T01:02:14.095Z",
   "collections": [
     {
       "name": "users",
@@ -2803,6 +2803,12 @@
         {
           "name": "invoice_tipo_locacao",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "itens_removidos_json",
+          "type": "text",
           "required": false,
           "system": false
         }
