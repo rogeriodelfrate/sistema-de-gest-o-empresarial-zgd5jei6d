@@ -1796,21 +1796,10 @@ export default function ContractForm() {
                   </Label>
                   <Select
                     value={formData.proposta_id}
-                    onValueChange={(pId) => {
-                      const prop = proposals.find((p) => p.id === pId)
-                      if (prop) {
-                        setFormData((prev) => ({
-                          ...prev,
-                          proposta_id: pId,
-                          cliente: prop.cliente || prev.cliente,
-                          valor_mensal: prop.valor || prev.valor_mensal,
-                        }))
-                        toast({
-                          title: 'Valor vinculado da proposta',
-                          description: `Valor mensal ajustado para ${formatCurrency(prop.valor || 0)}.`,
-                        })
-                      }
-                    }}
+                    // v0.0.629 — Proposta vinculada = APENAS anexo/referência.
+                    // Nenhum campo do contrato (cliente, valor_mensal etc.) é sobrescrito aqui;
+                    // a única via de trazer itens é o botão explícito de importação.
+                    onValueChange={(pId) => handleSelectProposta(pId)}
                   >
                     <SelectTrigger className="h-9 text-xs">
                       <SelectValue placeholder="Selecione a proposta..." />
@@ -2088,6 +2077,7 @@ export default function ContractForm() {
           onImportPropostaItems={handleImportProposalItemsAsComposition}
           loadingImport={loadingProposalItems}
           valorMensalContrato={formData.valor_mensal}
+          prazoMeses={formData.meses_locacao}
           onSyncValorMensal={(total) => {
             setFormData((prev) => ({ ...prev, valor_mensal: total }))
             toast({

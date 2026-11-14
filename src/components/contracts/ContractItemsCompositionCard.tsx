@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Plus,
   Trash2,
@@ -11,6 +11,7 @@ import {
   HelpCircle,
   CheckCircle2,
   Info,
+  CalendarClock,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,7 +27,13 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { formatCurrency } from '@/lib/formatters'
-import { ContractItemComposition, ProductModel } from '@/types/erp'
+import {
+  ContractItemComposition,
+  ProductModel,
+  calcularPrecoLocacao,
+  parseLocacaoIndices,
+} from '@/types/erp'
+import { getPricingSettings } from '@/services/pricingService'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 
 import { ImportProposalItemsModal, ProposalImportMode } from './ImportProposalItemsModal'
@@ -42,6 +49,8 @@ interface ContractItemsCompositionCardProps {
   valorMensalContrato?: number
   onSyncValorMensal?: (totalItens: number) => void
   isLocacao?: boolean
+  // v0.0.629 — Prazo do contrato (meses) usado na fórmula PL=(PV×índice)/(Prazo/2)
+  prazoMeses?: number
 }
 
 export function ContractItemsCompositionCard({
@@ -55,8 +64,56 @@ export function ContractItemsCompositionCard({
   valorMensalContrato,
   onSyncValorMensal,
   isLocacao = false,
+  prazoMeses,
 }: ContractItemsCompositionCardProps) {
   const [modalImportOpen, setModalImportOpen] = useState(false)
+  // v0.0.629 — Índices de locação por prazo (Configurações → Precificação), com defaults como fallback
+  const [locacaoIndices, setLocacaoIndices] = useState<Record<number, number>>({
+    12: 1.25,
+    24: 1.35,
+    36: 1.65,
+    48: 1.95,
+    60: 2.45,
+  })
+
+  useEffect(() => {
+    let vivo = true
+    getPricingSettings()
+      .then((s) => {
+        if (!vivo) return
+        setLocacaoIndices(parseLocacaoIndices(s.locacao_indices))
+      })
+      .catch(() => {
+        // Sem registro de settings no banco: mantém os defaults (nada é gravado)
+      })
+    return () => {
+      vivo = false
+    }
+  }, [])
+
+  // Prazo efetivo para a fórmula (defaults: 36m — mesmo default do formulário de contrato)
+  const prazoEfetivo = Number(prazoMeses) > 0 ? Number(prazoMeses) : 36
+  const indiceDoPrazo = (() => {
+    const direto = locacaoIndices[prazoEfetivo]
+    if (direto !== undefined && direto > 0) return direto
+    // Prazo fora da tabela (ex: 30m): usa o maior prazo cadastrado que caiba no contrato
+    const prazos = Object.keys(locacaoIndices)
+      .map(Number)
+      .sort((a, b) => a - b)
+    let menorAcima: number | undefined
+    let maiorAbaixo: number | undefined
+    for (const p of prazos) {
+      if (p <= prazoEfetivo) maiorAbaixo = p
+      if (menorAcima === undefined && p >= prazoEfetivo) menorAcima = p
+    }
+    const escolhido = maiorAbaixo ?? menorAcima
+    return escolhido !== undefined ? locacaoIndices[escolhido] : 1
+  })()
+
+  // PL = (PV × índice) / (Prazo/2) — função validada de src/types/erp.ts, nunca reescrita aqui
+  const sugerirValorMensal = (precoVenda: number): number =>
+    calcularPrecoLocacao(precoVenda, prazoEfetivo, indiceDoPrazo)
+
   const handleAddItemFromProduct = (productId: string) => {
     if (!productId) return
     const prod = products.find((p) => p.id === productId)
@@ -70,16 +127,25 @@ export function ContractItemsCompositionCard({
       prodTipoStr === 'servico' ||
       Boolean(!prod.ncm && (prod.lc116 || (prod as any).codigo_servico_municipal))
 
+    const precoVenda = Number(prod.preco_venda || 0)
+
     const newItem: ContractItemComposition = {
       id: 'item_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       produtoId: prod.id,
       tipo_item: isServico ? 'servico' : 'produto',
       nome: prod.nome || 'Item Recorrente',
       quantidade: 1,
-      preco: Number(prod.preco_venda || 0),
-      subtotal: Number(prod.preco_venda || 0),
+      preco: precoVenda,
+      subtotal: precoVenda,
       cobrar_mensalmente: true,
       informativo: false,
+      // Itens de PRODUTO nascem em modo Venda (faturamento único) — locação é escolha do usuário
+      modalidade_item: isServico ? undefined : 'Venda',
+      valor_mensal_locacao: isServico
+        ? undefined
+        : precoVenda > 0
+          ? sugerirValorMensal(precoVenda)
+          : undefined,
       ncm: isServico ? '' : prod.ncm || '',
       cfop: isServico ? '' : prod.cfop || '5.102',
       codigo_municipal: isServico
@@ -105,6 +171,8 @@ export function ContractItemsCompositionCard({
       subtotal: 0,
       cobrar_mensalmente: true,
       informativo: false,
+      modalidade_item: isServico ? undefined : 'Venda',
+      valor_mensal_locacao: undefined,
       ncm: isServico ? '' : '85258019',
       cfop: isServico ? '' : '5.102',
       codigo_municipal: isServico ? '07498' : '',
@@ -126,6 +194,34 @@ export function ContractItemsCompositionCard({
     onChange(next)
   }
 
+  // v0.0.629 — Marcar o item como Locação e pré-calcular PL=(PV×índice)/(Prazo/2) com o
+  // preço de venda do produto do cadastro (quando o item veio do catálogo). Editável depois.
+  const handleSetModalidadeLocacao = (index: number) => {
+    const it = items[index]
+    if (!it) return
+    const prod = it.produtoId ? products.find((p) => p.id === it.produtoId) : undefined
+    const precoVenda = Number(prod?.preco_venda ?? it.preco ?? 0)
+    const sugerido = precoVenda > 0 ? sugerirValorMensal(precoVenda) : 0
+    handleUpdateItem(index, {
+      modalidade_item: 'Locacao',
+      valor_mensal_locacao: sugerido,
+      // Item locado entra na mensalidade por padrão (usuário pode marcar informativo depois)
+      cobrar_mensalmente: true,
+      informativo: false,
+    })
+  }
+
+  // v0.0.629 — Recalcular a sugestão de mensalidade com os dados atuais do cadastro
+  const handleRecalcularSugestao = (index: number) => {
+    const it = items[index]
+    if (!it) return
+    const prod = it.produtoId ? products.find((p) => p.id === it.produtoId) : undefined
+    const precoVenda = Number(prod?.preco_venda ?? it.preco ?? 0)
+    handleUpdateItem(index, {
+      valor_mensal_locacao: sugerirValorMensal(precoVenda),
+    })
+  }
+
   const handleRemoveItem = (index: number) => {
     onChange(items.filter((_, idx) => idx !== index))
   }
@@ -138,15 +234,28 @@ export function ContractItemsCompositionCard({
     (it) => it.cobrar_mensalmente === false || it.informativo === true,
   )
 
+  // v0.0.629 — No faturamento mensal, item de produto em Locação contribui com a
+  // mensalidade locada; item em Venda (faturamento único) não entra na nota mensal.
+  const isItemLocado = (it: ContractItemComposition): boolean =>
+    it.tipo_item === 'produto' && it.modalidade_item === 'Locacao'
+
   const totalServicos = itensCobrados
     .filter((it) => it.tipo_item === 'servico')
     .reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0)
 
-  const totalProdutos = itensCobrados
-    .filter((it) => it.tipo_item === 'produto')
+  const totalMensalidadesLocacao = itensCobrados
+    .filter(isItemLocado)
+    .reduce(
+      (acc, it) => acc + (Number(it.valor_mensal_locacao) || 0) * (Number(it.quantidade) || 0),
+      0,
+    )
+
+  // Itens de produto em Venda continuam como hoje (faturamento único, fora da nota mensal)
+  const totalProdutosVenda = itensCobrados
+    .filter((it) => it.tipo_item === 'produto' && !isItemLocado(it))
     .reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0)
 
-  const totalGeral = Math.round((totalServicos + totalProdutos) * 100) / 100
+  const totalGeral = Math.round((totalServicos + totalMensalidadesLocacao) * 100) / 100
   const temDivergenciaValor =
     !isLocacao &&
     valorMensalContrato !== undefined &&
@@ -320,6 +429,10 @@ export function ContractItemsCompositionCard({
             {items.map((item, idx) => {
               const isServico = item.tipo_item === 'servico'
               const isCobrarMensal = item.cobrar_mensalmente !== false && item.informativo !== true
+              const isLocado = isItemLocado(item)
+              const prodCadastro = item.produtoId
+                ? products.find((p) => p.id === item.produtoId)
+                : undefined
               return (
                 <div
                   key={item.id || idx}
@@ -346,6 +459,10 @@ export function ContractItemsCompositionCard({
                               codigo_municipal:
                                 val === 'produto' ? '' : item.codigo_municipal || '07498',
                               lc116: val === 'produto' ? '' : item.lc116 || '14.01',
+                              // Mudou para serviço: modalidade de locação não se aplica
+                              ...(val === 'servico'
+                                ? { modalidade_item: undefined, valor_mensal_locacao: undefined }
+                                : {}),
                             })
                           }
                         >
@@ -417,6 +534,101 @@ export function ContractItemsCompositionCard({
                       </Button>
                     </div>
 
+                    {/* v0.0.629 — MODALIDADE VENDA × LOCAÇÃO (apenas item de PRODUTO) */}
+                    {!isServico && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-white border border-amber-200/70 text-[11px]">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10px] font-bold uppercase text-slate-500">
+                            Modalidade:
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isLocado ? 'outline' : 'default'}
+                            onClick={() =>
+                              handleUpdateItem(idx, {
+                                modalidade_item: 'Venda',
+                                valor_mensal_locacao: undefined,
+                              })
+                            }
+                            className={`h-7 text-[11px] gap-1 ${
+                              isLocado
+                                ? ''
+                                : 'bg-amber-700 hover:bg-amber-800 text-white font-semibold'
+                            }`}
+                            title="Faturamento único (NF-e de venda), como hoje"
+                          >
+                            <Package className="h-3 w-3" /> Venda
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isLocado ? 'default' : 'outline'}
+                            onClick={() => handleSetModalidadeLocacao(idx)}
+                            className={`h-7 text-[11px] gap-1 ${
+                              isLocado
+                                ? 'bg-blue-700 hover:bg-blue-800 text-white font-semibold'
+                                : ''
+                            }`}
+                            title="Equipamento locado: entra na mensalidade pela fórmula PL=(PV×índice)/(Prazo/2)"
+                          >
+                            <CalendarClock className="h-3 w-3" /> Locação
+                          </Button>
+                          {isLocado && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] font-semibold bg-blue-50 text-blue-900 border-blue-300"
+                            >
+                              Mensalidade ({prazoEfetivo}m · índice {indiceDoPrazo.toFixed(2)})
+                            </Badge>
+                          )}
+                        </div>
+                        {isLocado && prodCadastro && (
+                          <span className="text-[10px] text-slate-500 whitespace-nowrap">
+                            PV do cadastro: {formatCurrency(Number(prodCadastro.preco_venda || 0))}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* v0.0.629 — Campo de valor mensal pré-calculado (modo Locação) */}
+                    {isLocado && (
+                      <div className="px-2.5 py-2 rounded-lg bg-blue-50/60 border border-blue-200/70 grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                        <div className="space-y-0.5">
+                          <Label className="text-[10px] font-semibold text-blue-950">
+                            Valor Mensal da Locação (R$/mês)
+                          </Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.valor_mensal_locacao ?? 0}
+                            onChange={(e) =>
+                              handleUpdateItem(idx, {
+                                valor_mensal_locacao: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="h-8 text-xs text-right font-bold font-mono bg-white"
+                          />
+                        </div>
+                        <div className="text-[10px] text-blue-900 sm:col-span-2 space-y-0.5">
+                          <p>
+                            Sugestão por <strong>PL = (PV × índice) ÷ (Prazo ÷ 2)</strong> com PV ={' '}
+                            {formatCurrency(Number(prodCadastro?.preco_venda ?? item.preco ?? 0))} ·
+                            índice {indiceDoPrazo.toFixed(2)} · prazo {prazoEfetivo}m (
+                            {Math.max(1, Math.floor(prazoEfetivo / 2))} parcelas mensais).
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleRecalcularSugestao(idx)}
+                            className="text-[10px] font-semibold text-blue-800 underline underline-offset-2 hover:text-blue-950"
+                          >
+                            Recalcular sugestão com o preço de venda do cadastro
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* CONTROLE: Cobrar na mensalidade vs Informativo */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1 py-1 rounded bg-white/60 border border-slate-200/50 text-[11px]">
                       <div className="flex items-center gap-2">
@@ -462,7 +674,9 @@ export function ContractItemsCompositionCard({
                       <div className="text-[11px] text-slate-500 flex items-center gap-1">
                         {isCobrarMensal ? (
                           <span className="text-teal-800 font-medium">
-                            Entra no cálculo da fatura/nota mensal
+                            {isLocado
+                              ? 'Mensalidade do equipamento locado entra na nota mensal'
+                              : 'Entra no cálculo da fatura/nota mensal'}
                           </span>
                         ) : (
                           <span className="text-amber-800 font-medium flex items-center gap-1">
@@ -536,7 +750,9 @@ export function ContractItemsCompositionCard({
                           />
                         </div>
                         <div className="col-span-2 flex items-end text-slate-500 pb-1 text-[10px]">
-                          Enviado para NF-e de Materiais (SEFAZ)
+                          {isLocado
+                            ? 'Equipamento locado — NF-e de remessa p/ locação (cIndOp 010103), sem venda'
+                            : 'Enviado para NF-e de Materiais (SEFAZ)'}
                         </div>
                       </>
                     )}
@@ -556,9 +772,17 @@ export function ContractItemsCompositionCard({
                 <strong className="text-indigo-900">{formatCurrency(totalServicos)}</strong>
               </span>
               <span>
-                Materiais faturados (NF-e):{' '}
-                <strong className="text-amber-900">{formatCurrency(totalProdutos)}</strong>
+                Mensalidades de locação:{' '}
+                <strong className="text-blue-900">
+                  {formatCurrency(totalMensalidadesLocacao)}
+                </strong>
               </span>
+              {totalProdutosVenda > 0 && (
+                <span>
+                  Materiais em Venda (fat. único):{' '}
+                  <strong className="text-amber-900">{formatCurrency(totalProdutosVenda)}</strong>
+                </span>
+              )}
               <span className="text-slate-800 font-bold border-l pl-3 border-slate-300">
                 Total a Faturar:{' '}
                 <strong className="text-teal-900 text-sm">{formatCurrency(totalGeral)}</strong>
