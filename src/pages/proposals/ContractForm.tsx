@@ -56,6 +56,49 @@ export default function ContractForm() {
   const navigate = useNavigate()
   const { toast } = useToast()
 
+  // v0.0.617 — Guarda fiscal: snapshot dos campos fiscais como estavam no banco ao abrir
+  // a edição. Campos ausentes no banco ficam com null e NÃO são regravados com default.
+  // Só é regravado o campo que o usuário alterou visivelmente no formulário.
+  const fiscalGuardFields = [
+    'tipo_contrato',
+    'tipo_contrato_outro',
+    'valor_locacao_mensal',
+    'equipamentos_instalados',
+    'equipamentos_ja_instalados',
+    'incluir_nfe_remessa',
+    'incluir_servicos_locacao',
+    'documento_fiscal_tipo',
+    'lc116_codigo',
+    'valor_mensal',
+    'dia_emissao',
+    'dia_vencimento',
+    'dia_referencia',
+  ] as const
+  const [fiscalSnapshot, setFiscalSnapshot] = useState<Record<string, unknown> | null>(null)
+  const [fiscalDirty, setFiscalDirty] = useState<Record<string, boolean>>({})
+
+  // Marcar campo fiscal como alterado visivelmente pelo usuário
+  const marcarFiscalDirty = (campo: string) => {
+    setFiscalDirty((prev) => ({ ...prev, [campo]: true }))
+  }
+
+  // Carregar snapshot do banco na edição (só campos que REALMENTE existem no registro)
+  const carregarSnapshotFiscal = (rec: Record<string, unknown>) => {
+    const snap: Record<string, unknown> = {}
+    for (const f of fiscalGuardFields) {
+      snap[f] = rec[f] !== undefined && rec[f] !== null ? rec[f] : null
+    }
+    // snapshot também do itens_json (classificação fiscal dos itens)
+    const rawItens = rec.itens_json
+    if (rawItens !== undefined && rawItens !== null) {
+      snap.itens_json = typeof rawItens === 'string' ? rawItens : JSON.stringify(rawItens)
+    } else {
+      snap.itens_json = null
+    }
+    setFiscalSnapshot(snap)
+    setFiscalDirty({})
+  }
+
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [proposals, setProposals] = useState<ProposalModel[]>([])
   const [costCenters, setCostCenters] = useState<CostCenterModel[]>([])
@@ -153,6 +196,9 @@ export default function ContractForm() {
           const rec = await pb.collection('contracts').getOne(id)
           const tipo = (rec.tipo_contrato as ContractTipo) || 'Locação de Equipamentos'
           const fiscalDefault = CONTRACT_FISCAL_MAP[tipo] || CONTRACT_FISCAL_MAP['Outro']
+
+          // v0.0.617 — Snapshot fiscal do banco (só campos que REALMENTE existem no registro)
+          carregarSnapshotFiscal(rec as unknown as Record<string, unknown>)
 
           const custoMat = rec.custo_materiais ?? 0
           const mk = rec.markup || 1.5
@@ -277,6 +323,13 @@ export default function ContractForm() {
       lc116_codigo: fiscal.lc116_padrao || '',
       nome: prev.nome ? prev.nome : `Contrato de ${tipo}`,
     }))
+    // v0.0.617 — usuário mexeu no tipo: campos fiscais derivados tornam-se editáveis
+    setFiscalDirty((prev) => ({
+      ...prev,
+      tipo_contrato: true,
+      documento_fiscal_tipo: true,
+      lc116_codigo: true,
+    }))
   }
 
   // NOVA REGRA DE CÁLCULO DA LOCAÇÃO:
@@ -306,6 +359,14 @@ export default function ContractForm() {
       meses_locacao: meses,
       valor_mensal: Number(mensalidade.toFixed(2)),
       incluir_servicos_locacao: incluirServicos,
+    }))
+    // v0.0.617 — recalculo manual acionado pelo usuário torna campos derivados editáveis
+    setFiscalDirty((prev) => ({
+      ...prev,
+      valor_mensal: true,
+      incluir_servicos_locacao: true,
+      custo_materiais: true,
+      markup: true,
     }))
   }
 
@@ -489,6 +550,7 @@ export default function ContractForm() {
         if (mode === 'replace') {
           // Substituir todos os itens atuais
           setContractItems(imported)
+          marcarFiscalDirty('itens_json')
           toast({
             title: 'Itens Substituídos com Sucesso!',
             description: `${imported.length} linha(s) da proposta ${prop.numero} inseridas no contrato.`,
@@ -497,6 +559,7 @@ export default function ContractForm() {
           // Acrescentar aos itens existentes evitando duplicação
           const mergeResult = appendContractItemsWithoutDuplicates(contractItems, imported)
           setContractItems(mergeResult.mergedItems)
+          marcarFiscalDirty('itens_json')
 
           const msgPartes: string[] = []
           if (mergeResult.addedCount > 0) {
@@ -636,6 +699,32 @@ export default function ContractForm() {
       }
 
       if (isEditing && id) {
+        // v0.0.617 — Guarda fiscal: em edição, NÃO regravar campo fiscal com valor
+        // vazio/default quando o banco já tem valor. Só regravar o campo que o
+        // usuário alterou visivelmente (fiscalDirty) ou que chegou vazio do banco.
+        // Ao CRIAR contrato novo, comportamento atual se mantém (payload completo).
+        if (fiscalSnapshot) {
+          const fiscalFields: string[] = [...fiscalGuardFields]
+          for (const f of fiscalFields) {
+            const bancoValor = fiscalSnapshot[f]
+            const formValor = (payload as Record<string, unknown>)[f]
+            const formVazio =
+              formValor === undefined ||
+              formValor === null ||
+              formValor === '' ||
+              (typeof formValor === 'number' && formValor === 0)
+            if (bancoValor !== null && !fiscalDirty[f]) {
+              if (formVazio || String(formValor) !== String(bancoValor)) {
+                ;(payload as Record<string, unknown>)[f] = bancoValor
+              }
+            }
+          }
+          // Itens com classificação fiscal: em edição sem mudança visível de itens,
+          // preservar o itens_json do banco (não regravar com o array normalizado do form)
+          if (!fiscalDirty.itens_json && fiscalSnapshot.itens_json !== null) {
+            ;(payload as Record<string, unknown>).itens_json = fiscalSnapshot.itens_json
+          }
+        }
         await pb.collection('contracts').update(id, payload)
         toast({ title: 'Contrato atualizado com sucesso!' })
       } else {
@@ -752,9 +841,10 @@ export default function ContractForm() {
                 </Label>
                 <Input
                   value={formData.tipo_contrato_outro}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setFormData((prev) => ({ ...prev, tipo_contrato_outro: e.target.value }))
-                  }
+                    marcarFiscalDirty('tipo_contrato_outro')
+                  }}
                   placeholder="Ex: Consultoria em Segurança Eletrônica, Treinamento Operacional, etc."
                   className="h-9 text-xs bg-white border-amber-300 focus:border-amber-500 font-medium"
                   required
@@ -796,7 +886,10 @@ export default function ContractForm() {
                     </Label>
                     <Input
                       value={formData.lc116_codigo}
-                      onChange={(e) => setFormData({ ...formData, lc116_codigo: e.target.value })}
+                      onChange={(e) => {
+                        setFormData({ ...formData, lc116_codigo: e.target.value })
+                        marcarFiscalDirty('lc116_codigo')
+                      }}
                       placeholder="14.01 / 11.02"
                       className="h-7 w-28 text-xs font-mono font-bold bg-white"
                     />
@@ -869,9 +962,10 @@ export default function ContractForm() {
                 step="0.01"
                 min="0"
                 value={formData.valor_mensal || ''}
-                onChange={(e) =>
+                onChange={(e) => {
                   setFormData({ ...formData, valor_mensal: parseFloat(e.target.value) || 0 })
-                }
+                  marcarFiscalDirty('valor_mensal')
+                }}
                 placeholder="0,00"
                 required
                 className="h-9 text-xs font-bold text-teal-800"
@@ -1136,6 +1230,8 @@ export default function ContractForm() {
                     dia_emissao: val,
                     dia_referencia: val !== '' ? val : formData.dia_referencia,
                   })
+                  marcarFiscalDirty('dia_emissao')
+                  marcarFiscalDirty('dia_referencia')
                 }}
                 className="h-9 text-xs font-bold"
               />
@@ -1163,6 +1259,7 @@ export default function ContractForm() {
                     ...formData,
                     dia_vencimento: val,
                   })
+                  marcarFiscalDirty('dia_vencimento')
                 }}
                 className="h-9 text-xs font-bold text-emerald-900"
                 required
@@ -1898,7 +1995,10 @@ export default function ContractForm() {
         {/* COMPOSIÇÃO DE ITENS RECORRENTES (PERSISTÊNCIA EM itens_json) */}
         <ContractItemsCompositionCard
           items={contractItems}
-          onChange={(newItems) => setContractItems(newItems)}
+          onChange={(newItems) => {
+            setContractItems(newItems)
+            marcarFiscalDirty('itens_json')
+          }}
           products={productsList}
           propostaId={formData.proposta_id}
           propostaNumero={proposals.find((p) => p.id === formData.proposta_id)?.numero}

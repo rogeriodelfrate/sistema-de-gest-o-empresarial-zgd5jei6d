@@ -623,7 +623,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
     const valorLocacaoDoContrato = function (contract) {
       if (!contract) return 0
-      return Math.round((contract.getFloat('valor_locacao') || 0) * 100) / 100
+      // v0.0.617: campo real do banco é valor_locacao_mensal (não valor_locacao)
+      return Math.round((contract.getFloat('valor_locacao_mensal') || 0) * 100) / 100
     }
 
     const validateContractForInvoice = function (contract) {
@@ -2037,7 +2038,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
     const valorLocacaoDoContrato = function (contract) {
       if (!contract) return 0
-      return Math.round((contract.getFloat('valor_locacao') || 0) * 100) / 100
+      // v0.0.617: campo real do banco é valor_locacao_mensal (não valor_locacao)
+      return Math.round((contract.getFloat('valor_locacao_mensal') || 0) * 100) / 100
     }
 
     const validateContractForInvoice = function (contract) {
