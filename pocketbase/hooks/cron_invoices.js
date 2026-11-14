@@ -5428,6 +5428,57 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           })
         }
       } // fim if (!isContratoLocacao)
+
+      // RODADA 2 (v0.0.630) — SIMULAÇÃO POR COMPONENTE: quando o contrato tem
+      // componentes (Misto), a simulação monta os itens a partir de
+      // componentes_json (natureza real de cada componente), NUNCA do item
+      // sintético "Componente principal: X (R$ y)" herdado da R1.
+      let compsSim = []
+      try {
+        const rawComps = contratoSimulado.get('componentes_json')
+        const libNatPre =
+          (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
+        if (libNatPre && typeof libNatPre.decodeJsonField === 'function') {
+          compsSim = libNatPre.decodeJsonField(rawComps)
+        }
+      } catch (_) {}
+      if (compsSim.length > 0) {
+        const libNat2 =
+          (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
+        if (libNat2 && typeof libNat2.agruparItensPorNatureza === 'function') {
+          // Substitui a visão única (item sintético) pelos grupos por natureza.
+          servicosItens.length = 0
+          totalServicosReal = 0
+          const gruposSim = libNat2.agruparItensPorNatureza(compsSim)
+          for (let gs = 0; gs < gruposSim.length; gs++) {
+            const gr = gruposSim[gs]
+            const perfil = libNat2.perfilDaNatureza(gr.natureza)
+            const nomeGrupo =
+              perfil.rotulo + (gr.itens[0] && gr.itens[0].nome ? ' — ' + gr.itens[0].nome : '')
+            totalServicosReal = Math.round((totalServicosReal + gr.valor) * 100) / 100
+            servicosItens.push({
+              nome: nomeGrupo,
+              quantidade: 1,
+              preco_unitario: gr.valor,
+              subtotal: gr.valor,
+              codigo_municipal: perfil.codigo_municipal,
+              lc116: perfil.lc116,
+              natureza: gr.natureza,
+              itens: gr.itens,
+            })
+          }
+          console.log(
+            '[PROVA_NATUREZA] simulação por componente (' +
+              contratoSimulado.getString('numero') +
+              '): grupos=' +
+              gruposSim.map((g) => g.natureza + ' R$ ' + g.valor.toFixed(2)).join(' | '),
+          )
+        } else {
+          console.error(
+            '[PROVA_NATUREZA] FALHA ESTRUTURAL: lib __libFiscalNatureza não carregada — simulação cai no comportamento R1 (item sintético único).',
+          )
+        }
+      }
     }
 
     // Se fatura REC-020 com valores específicos conhecidos ou itens separados:
@@ -5467,12 +5518,15 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
     // Campos PLANOS da Reforma Tributária com os NOMES da doc oficial da Focus
     // (cClassTrib + CST IBS/CBS + CST PIS/COFINS) — mesma fonte da emissão real.
-    const tributoCampos = buildNfseNacionalTributoCampos(
-      freshFs,
-      cs,
-      opSimpNacEnum,
-      resolverCIndOpNfseNacional(contratoSimulado),
-    )
+    // RODADA 2 (v0.0.630): cIndOp resolvido pela NATUREZA do componente (regra
+    // canônica). A lib retorna null quando não decide — aí cai no fallback
+    // validado tipo_contrato (resolverCIndOpNfseNacional, intocado).
+    const libNatCind = (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
+    const cIndOpPorNatureza = libNatCind
+      ? libNatCind.resolverCIndOpPorNatureza(contratoSimulado, servicosItens)
+      : null
+    const cIndOpSim = cIndOpPorNatureza || resolverCIndOpNfseNacional(contratoSimulado)
+    const tributoCampos = buildNfseNacionalTributoCampos(freshFs, cs, opSimpNacEnum, cIndOpSim)
 
     // Resolução dos dados do tomador e do emitente para a simulação com dados reais da fatura
     let simCnpjEmitente = '41748281000100'
@@ -5710,7 +5764,31 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       tipo_retencao_iss: tipoRetencaoSim,
       iss_retido: deveReterIssSim,
       aliquota_iss_retida: deveReterIssSim ? aliquotaIssEfetivaSim : undefined,
-      codigo_indicador_operacao: resolverCIndOpNfseNacional(contratoSimulado),
+      codigo_indicador_operacao: cIndOpSim,
+    }
+    // RODADA 2 — prova da resolução pela NATUREZA do componente (não pelo tipo do contrato)
+    const naturezaResSim =
+      (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
+    const idDescSim = invoice
+      ? 'fatura ' + invoice.getString('numero')
+      : contratoSimulado
+        ? 'contrato ' + contratoSimulado.getString('numero')
+        : 'simulação'
+    if (naturezaResSim && typeof naturezaResSim.resolverCIndOpPorNatureza === 'function') {
+      console.log(
+        '[PROVA_NATUREZA] simulação ' +
+          idDescSim +
+          ': cIndOp por natureza=' +
+          cIndOpSim +
+          ' (fallback tipo_contrato=' +
+          resolverCIndOpNfseNacional(contratoSimulado) +
+          '), perfis=' +
+          JSON.stringify(naturezaResSim.PERFIS ? Object.keys(naturezaResSim.PERFIS) : []),
+      )
+    } else {
+      console.error(
+        '[PROVA_NATUREZA] FALHA ESTRUTURAL: lib __libFiscalNatureza não carregada na VM — cIndOp cai no fallback tipo_contrato.',
+      )
     }
 
     if (deveReterIssSim) {
@@ -5990,6 +6068,100 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const valSimRes = validarEstruturaNfseNacional(samplePayload)
     const valOrdemRes = validarOrdemElementosNfseNacional(samplePayload)
 
+    // RODADA 2 (v0.0.630) — SEPARAÇÃO DE NOTAS POR NATUREZA: um contrato com
+    // múltiplas naturezas (Misto) gera UMA NFS-e por natureza, a partir da
+    // MESMA fatura. Cada nota tem seu próprio item_lista_servico e LC 116.
+    let gruposNotasSim = []
+    {
+      const naturezaResNotas =
+        (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
+      const fonteItensNotas =
+        servicosItens.length > 0 && servicosItens[0].natureza
+          ? servicosItens
+          : contratoSimulado && !isContratoLocacao
+            ? (function () {
+                // fatura sem grupos por natureza: usa itens_json + componentes_json
+                let rawN = contratoSimulado.get('itens_json')
+                let parsedN = []
+                if (typeof rawN === 'string') {
+                  try {
+                    parsedN = JSON.parse(rawN)
+                  } catch (_) {}
+                } else if (Array.isArray(rawN)) {
+                  if (rawN.length > 0 && typeof rawN[0] === 'number') {
+                    try {
+                      parsedN = JSON.parse(String.fromCharCode.apply(null, rawN))
+                    } catch (_) {}
+                  } else {
+                    parsedN = rawN
+                  }
+                }
+                let rawC = null
+                try {
+                  rawC = contratoSimulado.get('componentes_json')
+                } catch (_) {}
+                if (rawC) {
+                  let compsN = []
+                  if (typeof rawC === 'string') {
+                    try {
+                      compsN = JSON.parse(rawC)
+                    } catch (_) {}
+                  } else if (Array.isArray(rawC)) {
+                    if (rawC.length > 0 && typeof rawC[0] === 'number') {
+                      try {
+                        compsN = JSON.parse(String.fromCharCode.apply(null, rawC))
+                      } catch (_) {}
+                    } else {
+                      compsN = rawC
+                    }
+                  }
+                  if (Array.isArray(compsN) && compsN.length > 0) parsedN = compsN.concat(parsedN)
+                }
+                return parsedN
+              })()
+            : null
+      const idDescSimulacao = invoice
+        ? 'fatura ' + invoice.getString('numero')
+        : contratoSimulado
+          ? 'contrato ' + contratoSimulado.getString('numero')
+          : 'simulação'
+      if (
+        naturezaResNotas &&
+        typeof naturezaResNotas.agruparItensPorNatureza === 'function' &&
+        Array.isArray(fonteItensNotas) &&
+        fonteItensNotas.length > 0
+      ) {
+        gruposNotasSim = naturezaResNotas
+          .agruparItensPorNatureza(fonteItensNotas)
+          .map(function (gr) {
+            const perfil = naturezaResNotas.perfilDaNatureza(gr.natureza)
+            return {
+              natureza: gr.natureza,
+              rotulo: perfil.rotulo,
+              codigo_indicador_operacao: perfil.cIndOp,
+              item_lista_servico: perfil.codigo_municipal,
+              lc116: perfil.lc116,
+              valor: gr.valor,
+              itens_qtd: gr.itens.length,
+            }
+          })
+        const multi = gruposNotasSim.length > 1
+        console.log(
+          '[PROVA_NATUREZA] separação de notas ' +
+            idDescSimulacao +
+            ': ' +
+            gruposNotasSim.length +
+            ' nota(s) — ' +
+            gruposNotasSim
+              .map(function (n) {
+                return n.natureza + ' ' + n.item_lista_servico + ' R$ ' + n.valor.toFixed(2)
+              })
+              .join(' | ') +
+            (multi ? ' (MISTO: UMA NFS-e POR NATUREZA)' : ' (nota única)'),
+        )
+      }
+    }
+
     const errosEstruturaSimulacao =
       valSimRes && Array.isArray(valSimRes.erros) ? valSimRes.erros.slice() : []
 
@@ -6100,6 +6272,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       },
       itens_servicos_qtd: servicosItens.length,
       itens_produtos_qtd: produtosItens.length,
+      // RODADA 2 (v0.0.630): motor fiscal pela natureza do componente
+      c_indicador_operacao: cIndOpSim,
+      c_indicador_operacao_fonte: cIndOpPorNatureza
+        ? 'natureza_componente'
+        : 'fallback_tipo_contrato',
+      separacao_notas: gruposNotasSim,
       opSimpNac: opSimpNacEnum,
       codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
       regime_tributario_simples_nacional: regApTribSNNum,
