@@ -14,7 +14,10 @@ import {
 import { ContractItemsCompositionCard } from '@/components/contracts/ContractItemsCompositionCard'
 import { ContractValidationDialog } from '@/components/contracts/ContractValidationDialog'
 import { ProposalImportMode } from '@/components/contracts/ImportProposalItemsModal'
-import { appendContractItemsWithoutDuplicates } from '@/lib/contractItemMerge'
+import {
+  appendContractItemsWithoutDuplicates,
+  dedupeLocacaoItemsForDisplay,
+} from '@/lib/contractItemMerge'
 import { formatCurrency } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -2066,7 +2069,7 @@ export default function ContractForm() {
 
         {/* COMPOSIÇÃO DE ITENS RECORRENTES (PERSISTÊNCIA EM itens_json) */}
         <ContractItemsCompositionCard
-          items={contractItems}
+          items={dedupeLocacaoItemsForDisplay(contractItems)}
           onChange={(newItems) => {
             setContractItems(newItems)
             marcarFiscalDirty('itens_json')

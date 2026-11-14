@@ -119,3 +119,56 @@ export function appendContractItemsWithoutDuplicates(
     updatedCount,
   }
 }
+
+/**
+ * v0.0.636 — Deduplicação APENAS EM MEMÓRIA para EXIBIÇÃO/COMPONENTES DE CÁLCULO:
+ * quando o contrato gravado contém itens de locação duplicados (mesmo produto/serviço
+ * de locação — ex.: o mesmo motor importado duas vezes), a exibição retorna um item
+ * único somando quantidade e valores. O itens_json do banco NÃO é alterado: esta
+ * função não grava nada, quem chama só usa o resultado na tela/cálculo.
+ *
+ * Critério de agrupamento de locação: mesmo produtoId OU mesmo nome (normalizado),
+ * com modalidade_item = 'Locacao' (ou cobrar_mensalmente = true). Itens que não são
+ * de locação passam intocados.
+ */
+export function dedupeLocacaoItemsForDisplay(
+  items: ContractItemComposition[],
+): ContractItemComposition[] {
+  const out: ContractItemComposition[] = []
+  const indexByLocKey = new Map<string, number>()
+
+  for (const it of items || []) {
+    const modalidadeLocacao = it.modalidade_item === 'Locacao' || it.cobrar_mensalmente === true
+    if (!modalidadeLocacao) {
+      out.push(it)
+      continue
+    }
+
+    const prodKey = normalizeStr(it.produtoId)
+    const nomeKey = normalizeStr(it.nome)
+    // Chave de locação: prioriza o produto cadastrado; sem produto, agrupa pelo nome
+    const locKey = `loc|${prodKey || nomeKey}`
+
+    const existingIdx = indexByLocKey.get(locKey)
+    if (existingIdx === undefined) {
+      indexByLocKey.set(locKey, out.length)
+      out.push({ ...it })
+      continue
+    }
+
+    // Duplicado: soma quantidade e valores no item consolidado (em memória)
+    const target = out[existingIdx]
+    const qtd = round2((Number(target.quantidade) || 0) + (Number(it.quantidade) || 0))
+    target.quantidade = qtd
+    // Valor mensal somado (usa valor_mensal_locacao quando presente; senão preco × qtd)
+    const mensalAlvo = Number(target.valor_mensal_locacao ?? (Number(target.preco) || 0)) || 0
+    const mensalNovo = Number(it.valor_mensal_locacao ?? (Number(it.preco) || 0)) || 0
+    if (mensalAlvo || mensalNovo) {
+      target.valor_mensal_locacao = round2(mensalAlvo + mensalNovo)
+    }
+    target.preco = round2((Number(target.preco) || 0) + (Number(it.preco) || 0))
+    target.subtotal = round2((Number(target.subtotal) || 0) + (Number(it.subtotal) || 0))
+  }
+
+  return out
+}

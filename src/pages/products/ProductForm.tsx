@@ -132,6 +132,7 @@ export default function ProductForm() {
     nao_faturavel: false,
     nao_movimentar_estoque: initialTipo === 'Serviço',
     recorrente: false,
+    valor_locacao_mensal: '' as string | number,
     aliquota_icms: 0,
     aliquota_ipi: 0,
     sujeito_a_st: false,
@@ -306,6 +307,12 @@ export default function ProductForm() {
               rec.recorrente === undefined || rec.recorrente === null
                 ? recTipo === 'Serviço'
                 : Boolean(rec.recorrente),
+            valor_locacao_mensal:
+              rec.valor_locacao_mensal === undefined ||
+              rec.valor_locacao_mensal === null ||
+              (typeof rec.valor_locacao_mensal === 'string' && rec.valor_locacao_mensal === '')
+                ? ''
+                : Number(rec.valor_locacao_mensal),
             aliquota_icms: rec.aliquota_icms || 0,
             aliquota_ipi: rec.aliquota_ipi || 0,
             sujeito_a_st: Boolean(rec.sujeito_a_st),
@@ -471,6 +478,17 @@ export default function ProductForm() {
         payload.nao_faturavel = Boolean(formData.nao_faturavel)
         // v0.0.624 — Flag "Recorrente": serviço cobrado mensalmente em propostas/contratos
         payload.recorrente = Boolean(formData.recorrente)
+        // v0.0.636 — Valor mensal de locação (opcional; vazio = null para não gravar 0)
+        if (
+          formData.valor_locacao_mensal === '' ||
+          formData.valor_locacao_mensal === null ||
+          formData.valor_locacao_mensal === undefined ||
+          Number(formData.valor_locacao_mensal) <= 0
+        ) {
+          payload.valor_locacao_mensal = null
+        } else {
+          payload.valor_locacao_mensal = Number(formData.valor_locacao_mensal)
+        }
         // Serviços são tributados exclusivamente via ISS (LC 116/CNAE/Código Municipal); ICMS e IPI não se aplicam (alíquotas zeradas)
         payload.aliquota_icms = 0
         payload.aliquota_ipi = 0
@@ -1473,6 +1491,48 @@ export default function ProductForm() {
                     >
                       {formData.recorrente ? 'Mensal recorrente' : 'Cobrança única'}
                     </Label>
+                  </div>
+                </div>
+
+                {/* v0.0.636 — Valor mensal de locação (serviços de locação de bens móveis) */}
+                <div className="p-3 bg-teal-50/40 border border-teal-200 rounded-lg grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+                  <div className="md:col-span-1">
+                    <Label
+                      htmlFor="valor_locacao_mensal"
+                      className="text-xs font-bold text-teal-900"
+                    >
+                      Valor mensal de locação (R$)
+                    </Label>
+                    <p className="text-[11px] text-teal-700">
+                      Preencha somente se este serviço for locação de bem/equipamento cobrado
+                      mensalmente. Vazio = sem valor fixo. Aparece nos cenários de locação da
+                      proposta/contrato.
+                    </p>
+                  </div>
+                  <div className="md:col-span-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-teal-700 font-semibold">
+                      R$
+                    </span>
+                    <Input
+                      id="valor_locacao_mensal"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={
+                        formData.valor_locacao_mensal === ''
+                          ? ''
+                          : Number(formData.valor_locacao_mensal)
+                      }
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          valor_locacao_mensal: e.target.value === '' ? '' : Number(e.target.value),
+                        })
+                      }
+                      placeholder="Ex: 1500,00 (deixe vazio se não se aplica)"
+                      className="pl-9 bg-white border-teal-300 focus:ring-teal-500"
+                    />
                   </div>
                 </div>
 

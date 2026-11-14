@@ -256,6 +256,7 @@ export interface ProductModel extends RecordModel {
   nao_faturavel?: boolean // Item interno / não faturável (excluído de classificação e emissão fiscal)
   nao_movimentar_estoque?: boolean // Memória de itens: não movimentar / não dar entrada no estoque
   recorrente?: boolean // v0.0.624 — Serviço recorrente: cobrança mensal em proposta/contrato
+  valor_locacao_mensal?: number | null // v0.0.636 — Valor mensal de locação (serviços de locação; opcional, null = sem valor fixo)
   // Bloco 1: Tempo de execução e equipe de serviços
   tempo_execucao_horas?: number // Horas decimais (ex: 1.5 = 1h30min)
   estrutura_execucao?:

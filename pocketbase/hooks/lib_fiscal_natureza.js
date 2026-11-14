@@ -17,7 +17,28 @@
       } else if (Array.isArray(raw)) {
         // PocketBase/Goja: campo JSON do SQLite pode chegar como []byte
         if (raw.length > 0 && typeof raw[0] === 'number') {
-          const p = JSON.parse(String.fromCharCode.apply(null, raw))
+          // v0.0.635/636: decode UTF-8-safe INLINED (String.fromCharCode é ASCII-only
+          // e corrompia 'ç'/'ã' em "LocaÃ§Ã£o"); helper de topo não é visível em
+          // callbacks no JSVM — a decodificação é local desta função. Lógica fiscal
+          // inalterada.
+          var bin = ''
+          for (var _b = 0; _b < raw.length; _b++) bin += String.fromCharCode(raw[_b] & 0xff)
+          var isAscii = true
+          for (var _c = 0; _c < raw.length; _c++) {
+            if (typeof raw[_c] !== 'number' || raw[_c] < 0 || raw[_c] > 127) {
+              isAscii = false
+              break
+            }
+          }
+          var decoded = bin
+          if (!isAscii) {
+            try {
+              decoded = decodeURIComponent(escape(bin))
+            } catch (_d) {
+              decoded = bin
+            }
+          }
+          const p = JSON.parse(decoded)
           if (Array.isArray(p)) return p
         }
         return raw

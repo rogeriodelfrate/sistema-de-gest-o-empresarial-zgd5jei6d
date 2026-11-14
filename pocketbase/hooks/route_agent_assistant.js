@@ -105,6 +105,43 @@ routerAdd(
   '/backend/v1/assistant/send-proposal-email',
   (e) => {
     try {
+      function __decodeUtf8Bytes(raw) {
+        try {
+          if (raw === null || raw === undefined) return ''
+          var arr = []
+          if (raw instanceof Array) {
+            arr = raw
+          } else if (typeof raw.length === 'number' && typeof raw !== 'string') {
+            arr = []
+            for (var _i = 0; _i < raw.length; _i++) arr.push(raw[_i])
+          } else {
+            return String(raw)
+          }
+          if (arr.length === 0) return ''
+          var isAscii = true
+          for (var _j = 0; _j < arr.length; _j++) {
+            var _b = arr[_j]
+            if (typeof _b !== 'number' || _b < 0 || _b > 127) {
+              isAscii = false
+              break
+            }
+          }
+          if (isAscii) return String.fromCharCode.apply(null, arr)
+          var bin = ''
+          for (var _k = 0; _k < arr.length; _k++) bin += String.fromCharCode(arr[_k] & 0xff)
+          try {
+            return decodeURIComponent(escape(bin))
+          } catch (_e) {
+            return bin
+          }
+        } catch (_e2) {
+          try {
+            return String.fromCharCode.apply(null, raw)
+          } catch (_e3) {
+            return ''
+          }
+        }
+      }
       const body = e.requestInfo().body || {}
       const proposalId = body.proposal_id
       const recipientEmail = (body.recipient_email || '').trim()
@@ -398,7 +435,7 @@ routerAdd(
         const rawHist = proposal.get('historico_envios_email')
         if (Array.isArray(rawHist)) {
           if (rawHist.length > 0 && typeof rawHist[0] === 'number') {
-            const decoded = String.fromCharCode.apply(
+            const decoded = __decodeUtf8Bytes.apply(
               null,
               rawHist.filter((b) => b > 0),
             )

@@ -262,8 +262,47 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
   })
 })
 
-// 2. POST: Solicitar envio de código OTP de verificação para e-mail
 routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/solicitar-codigo', (e) => {
+  // Decode UTF-8 (bytes JSON → string) — DENTRO do callback: funções de topo não
+  // são visíveis dentro de callbacks no JSVM (pools de VM separados).
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return ''
+      var arr = []
+      if (raw instanceof Array) {
+        arr = raw
+      } else if (typeof raw.length === 'number' && typeof raw !== 'string') {
+        arr = []
+        for (var _i = 0; _i < raw.length; _i++) arr.push(raw[_i])
+      } else {
+        return String(raw)
+      }
+      if (arr.length === 0) return ''
+      var isAscii = true
+      for (var _j = 0; _j < arr.length; _j++) {
+        var _b = arr[_j]
+        if (typeof _b !== 'number' || _b < 0 || _b > 127) {
+          isAscii = false
+          break
+        }
+      }
+      if (isAscii) return String.fromCharCode.apply(null, arr)
+      var bin = ''
+      for (var _k = 0; _k < arr.length; _k++) bin += String.fromCharCode(arr[_k] & 0xff)
+      try {
+        return decodeURIComponent(escape(bin))
+      } catch (_e) {
+        return bin
+      }
+    } catch (_e2) {
+      try {
+        return String.fromCharCode.apply(null, raw)
+      } catch (_e3) {
+        return ''
+      }
+    }
+  }
+
   let token = ''
   try {
     token = e.request.pathValue('token')
@@ -390,7 +429,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/solicitar-codigo', (e
       const rawTrilha = proposal.get('trilha_aprovacao')
       if (Array.isArray(rawTrilha)) {
         if (rawTrilha.length > 0 && typeof rawTrilha[0] === 'number') {
-          const decoded = String.fromCharCode.apply(
+          // v0.0.635: decode UTF-8-safe (String.fromCharCode é ASCII-only e corrompia acentos)
+          const decoded = __decodeUtf8Bytes.apply(
             null,
             rawTrilha.filter((b) => b > 0),
           )
@@ -632,6 +672,45 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/solicitar-codigo', (e
 
 // 3. POST: Validar código OTP de 6 dígitos informado pelo usuário
 routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/validar-codigo', (e) => {
+  // Decode UTF-8 (bytes JSON → string) — DENTRO do callback (scoping JSVM).
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return ''
+      var arr = []
+      if (raw instanceof Array) {
+        arr = raw
+      } else if (typeof raw.length === 'number' && typeof raw !== 'string') {
+        arr = []
+        for (var _i = 0; _i < raw.length; _i++) arr.push(raw[_i])
+      } else {
+        return String(raw)
+      }
+      if (arr.length === 0) return ''
+      var isAscii = true
+      for (var _j = 0; _j < arr.length; _j++) {
+        var _b = arr[_j]
+        if (typeof _b !== 'number' || _b < 0 || _b > 127) {
+          isAscii = false
+          break
+        }
+      }
+      if (isAscii) return String.fromCharCode.apply(null, arr)
+      var bin = ''
+      for (var _k = 0; _k < arr.length; _k++) bin += String.fromCharCode(arr[_k] & 0xff)
+      try {
+        return decodeURIComponent(escape(bin))
+      } catch (_e) {
+        return bin
+      }
+    } catch (_e2) {
+      try {
+        return String.fromCharCode.apply(null, raw)
+      } catch (_e3) {
+        return ''
+      }
+    }
+  }
+
   let token = ''
   try {
     token = e.request.pathValue('token')
@@ -719,7 +798,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/validar-codigo', (e) 
       const rawTrilha = proposal.get('trilha_aprovacao')
       if (Array.isArray(rawTrilha)) {
         if (rawTrilha.length > 0 && typeof rawTrilha[0] === 'number') {
-          const decoded = String.fromCharCode.apply(
+          // v0.0.635: decode UTF-8-safe (String.fromCharCode é ASCII-only e corrompia acentos)
+          const decoded = __decodeUtf8Bytes.apply(
             null,
             rawTrilha.filter((b) => b > 0),
           )
@@ -858,6 +938,45 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/validar-codigo', (e) 
 
 // 4. POST: Aceitar ou Recusar proposta — AGORA EXIGE VALIDAÇÃO DO CÓDIGO
 routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
+  // Decode UTF-8 (bytes JSON → string) — DENTRO do callback (scoping JSVM).
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return ''
+      var arr = []
+      if (raw instanceof Array) {
+        arr = raw
+      } else if (typeof raw.length === 'number' && typeof raw !== 'string') {
+        arr = []
+        for (var _i = 0; _i < raw.length; _i++) arr.push(raw[_i])
+      } else {
+        return String(raw)
+      }
+      if (arr.length === 0) return ''
+      var isAscii = true
+      for (var _j = 0; _j < arr.length; _j++) {
+        var _b = arr[_j]
+        if (typeof _b !== 'number' || _b < 0 || _b > 127) {
+          isAscii = false
+          break
+        }
+      }
+      if (isAscii) return String.fromCharCode.apply(null, arr)
+      var bin = ''
+      for (var _k = 0; _k < arr.length; _k++) bin += String.fromCharCode(arr[_k] & 0xff)
+      try {
+        return decodeURIComponent(escape(bin))
+      } catch (_e) {
+        return bin
+      }
+    } catch (_e2) {
+      try {
+        return String.fromCharCode.apply(null, raw)
+      } catch (_e3) {
+        return ''
+      }
+    }
+  }
+
   let token = ''
   try {
     token = e.request.pathValue('token')
@@ -981,7 +1100,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       const rawTrilha = proposal.get('trilha_aprovacao')
       if (Array.isArray(rawTrilha)) {
         if (rawTrilha.length > 0 && typeof rawTrilha[0] === 'number') {
-          const decoded = String.fromCharCode.apply(
+          // v0.0.635: decode UTF-8-safe (String.fromCharCode é ASCII-only e corrompia acentos)
+          const decoded = __decodeUtf8Bytes.apply(
             null,
             rawTrilha.filter((b) => b > 0),
           )
@@ -1669,6 +1789,45 @@ routerAdd(
   'GET',
   '/backend/v1/propostas/{id}/trilha-aprovacao',
   (e) => {
+    // Decode UTF-8 (bytes JSON → string) — DENTRO do callback (scoping JSVM).
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return ''
+        var arr = []
+        if (raw instanceof Array) {
+          arr = raw
+        } else if (typeof raw.length === 'number' && typeof raw !== 'string') {
+          arr = []
+          for (var _i = 0; _i < raw.length; _i++) arr.push(raw[_i])
+        } else {
+          return String(raw)
+        }
+        if (arr.length === 0) return ''
+        var isAscii = true
+        for (var _j = 0; _j < arr.length; _j++) {
+          var _b = arr[_j]
+          if (typeof _b !== 'number' || _b < 0 || _b > 127) {
+            isAscii = false
+            break
+          }
+        }
+        if (isAscii) return String.fromCharCode.apply(null, arr)
+        var bin = ''
+        for (var _k = 0; _k < arr.length; _k++) bin += String.fromCharCode(arr[_k] & 0xff)
+        try {
+          return decodeURIComponent(escape(bin))
+        } catch (_e) {
+          return bin
+        }
+      } catch (_e2) {
+        try {
+          return String.fromCharCode.apply(null, raw)
+        } catch (_e3) {
+          return ''
+        }
+      }
+    }
+
     let proposalId = ''
     try {
       proposalId = e.request.pathValue('id')
@@ -1728,7 +1887,8 @@ routerAdd(
       const rawHist = proposal.get('historico_envios_email')
       if (Array.isArray(rawHist)) {
         if (rawHist.length > 0 && typeof rawHist[0] === 'number') {
-          const decoded = String.fromCharCode.apply(
+          // v0.0.635: decode UTF-8-safe (String.fromCharCode é ASCII-only e corrompia acentos)
+          const decoded = __decodeUtf8Bytes.apply(
             null,
             rawHist.filter((b) => b > 0),
           )

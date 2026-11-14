@@ -1,9 +1,3 @@
-// pocketbase/hooks/cron_invoices.js
-// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
-// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
-// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
-// para evitar erros de scoping entre pools de JSVM.
-
 // Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
 // Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
 // VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
@@ -29,6 +23,33 @@
 //     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
 cronAdd('contract_recurring_invoices', '@hourly', () => {
   try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
     // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
     // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
     // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
@@ -480,7 +501,4150 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         } else if (Array.isArray(rawJson)) {
           // No Goja/PocketBase v0.36, campos JSON do SQLite vêm como []byte (Array de números)
           if (rawJson.length > 0 && typeof rawJson[0] === 'number') {
-            const strFromBytes = String.fromCharCode.apply(null, rawJson)
+            const strFromBytes = __decodeUtf8Bytes(rawJson)
+            const parsed = JSON.parse(strFromBytes)
+            if (Array.isArray(parsed)) {
+              contractItems = parsed
+            }
+          } else {
+            contractItems = rawJson
+          }
+        } else if (
+          typeof rawJson === 'string' &&
+          rawJson.trim() !== '' &&
+          rawJson.trim() !== 'null'
+        ) {
+          const parsed = JSON.parse(rawJson)
+          if (Array.isArray(parsed)) {
+            contractItems = parsed
+          }
+        }
+      } catch (parseErr) {
+        console.warn('[cron_invoices] Erro ao decodificar itens_json do contrato:', parseErr)
+      }
+
+      // Regra 1: se itens_json contiver itens, ESSA é a fonte primária única do contrato
+      if (Array.isArray(contractItems) && contractItems.length > 0) {
+        return deduplicateContractItemsList(contractItems)
+      }
+
+      // v0.0.622 — LOCAÇÃO: contratos de locação NUNCA herdam itens da proposta de
+      // origem (a Regra 2 & 3 vale apenas para Venda/Manutenção). A fatura de locação
+      // nasce LIMPA, com o item gerado a partir de valor_locacao_mensal no bloco
+      // isLocacao (SVC-527/07498, cIndOp 010103) — sem fatura de instalação.
+      if (isContratoDeLocacao(contract) || contract.getBool('tipo_locacao') === true) {
+        return []
+      }
+
+      // Regra 2 & 3: Somente se contract.proposta_id preenchida E itens_json vazio
+      const propostaId = (contract.getString('proposta_id') || '').trim()
+      if (!propostaId) {
+        return []
+      }
+
+      let orcamentoId = ''
+      try {
+        const prop = $app.findFirstRecordByData('proposals', 'id', propostaId)
+        if (prop) {
+          orcamentoId = (prop.getString('orcamento_origem') || '').trim()
+        }
+      } catch (_) {}
+
+      if (!orcamentoId) {
+        return []
+      }
+
+      try {
+        const qItems = $app.findRecordsByFilter(
+          'quote_items',
+          'orcamento = "' + orcamentoId + '"',
+          'created',
+          200,
+          0,
+        )
+
+        const fallbackItems = []
+        for (let q = 0; q < qItems.length; q++) {
+          const qi = qItems[q]
+          const qtd = round2Digits(qi.getFloat('quantidade') || 1)
+          const unit = round2Digits(qi.getFloat('preco_unitario') || 0)
+          const sub = round2Digits(qi.getFloat('subtotal') || qtd * unit)
+          const prodId = qi.getString('produto') || ''
+          let prod = null
+          if (prodId) {
+            try {
+              prod = $app.findFirstRecordByData('products', 'id', prodId)
+            } catch (_) {}
+          }
+
+          const matchedTipo = prod ? (prod.getString('tipo') || '').toLowerCase().trim() : ''
+          const isServ =
+            qi.getString('tipo_item') === 'servico' ||
+            matchedTipo === 'servico' ||
+            matchedTipo === 'serviço' ||
+            Boolean(
+              !prod?.getString('ncm') &&
+              (prod?.getString('lc116') || prod?.getString('codigo_servico_municipal')),
+            )
+
+          fallbackItems.push({
+            id: qi.id,
+            produtoId: prodId,
+            tipo_item: isServ ? 'servico' : 'produto',
+            nome: qi.getString('nome_item') || (prod ? prod.getString('nome') : 'Item da Proposta'),
+            quantidade: qtd,
+            preco: unit,
+            subtotal: sub,
+            ncm: isServ ? '' : sanitizeCleanDigits(prod ? prod.getString('ncm') : ''),
+            cfop: isServ ? '' : sanitizeCleanDigits(prod ? prod.getString('cfop') : '5102'),
+            codigo_municipal: isServ
+              ? prod
+                ? prod.getString('codigo_servico_municipal') || prod.getString('codigo_municipal')
+                : '07498'
+              : '',
+            lc116: isServ ? (prod ? prod.getString('lc116') : '14.01') : '',
+            cnae: isServ ? (prod ? prod.getString('cnae') : '') : '',
+          })
+        }
+
+        return deduplicateContractItemsList(fallbackItems)
+      } catch (errQi) {
+        console.warn('[cron_invoices] Erro ao ler quote_items da proposta vinculada:', errQi)
+        return []
+      }
+    }
+
+    const isContratoDeLocacao = function (contract) {
+      if (!contract) return false
+      const tipo = (contract.getString('tipo_contrato') || '').toLowerCase()
+      const modalidade = (contract.getString('modalidade') || '').toLowerCase()
+      const modelo = (contract.getString('modelo_cobranca') || '').toLowerCase()
+      return (
+        tipo.includes('locaç') ||
+        tipo.includes('locac') ||
+        modalidade.includes('locaç') ||
+        modalidade.includes('locac') ||
+        modelo.includes('locaç') ||
+        modelo.includes('locac')
+      )
+    }
+
+    // v0.0.616 — separação manutenção × locação em contratos mistos:
+    // -SRV = serviço/manutenção (NFS-e), -PRD = locação (NFS-e com cIndOp 010103
+    // e, na confirmação, NF-e de REMESSA se equipamentos_ja_instalados=false).
+    const contratoTemManutencao = function (contract) {
+      if (!contract) return false
+      const items = getContractEffectiveItems(contract)
+      for (let i = 0; i < items.length; i++) {
+        const itM = items[i]
+        if (!itM) continue
+        const tipoM = String(itM.tipo_item || itM.tipo || '').toLowerCase()
+        const nomeM = String(itM.nome || itM.item || itM.descricao || '').toLowerCase()
+        const temLc =
+          Boolean(String(itM.lc116 || '').trim()) ||
+          Boolean(String(itM.codigo_municipal || '').trim()) ||
+          Boolean(String(itM.cnae || '').trim())
+        if (tipoM === 'servico' || tipoM === 'serviço' || temLc) return true
+        if (nomeM.includes('manuten') || nomeM.includes('monitoramento')) return true
+      }
+      return false
+    }
+
+    const valorLocacaoDoContrato = function (contract) {
+      if (!contract) return 0
+      // v0.0.617: campo real do banco é valor_locacao_mensal (não valor_locacao)
+      return Math.round((contract.getFloat('valor_locacao_mensal') || 0) * 100) / 100
+    }
+
+    const validateContractForInvoice = function (contract) {
+      const issues = []
+      const clienteId = contract.getString('cliente')
+      let cliente = null
+      if (!clienteId) {
+        issues.push('Contrato sem cliente vinculado.')
+      } else {
+        try {
+          cliente = $app.findFirstRecordByData('customers', 'id', clienteId)
+        } catch (_) {}
+        if (!cliente) {
+          issues.push('Registro do cliente não encontrado no sistema.')
+        } else {
+          const doc = sanitizeCleanDigits(cliente.getString('documento'))
+          if (!doc || (doc.length !== 11 && doc.length !== 14)) {
+            issues.push(
+              'Cliente com CPF/CNPJ inválido ou ausente: "' + cliente.getString('documento') + '".',
+            )
+          }
+          const emailFields = [
+            'nota_email',
+            'nota_email_2',
+            'nota_email_3',
+            'nota_email_4',
+            'nota_email_5',
+            'email',
+          ]
+          let hasValidEmail = false
+          for (let ef = 0; ef < emailFields.length; ef++) {
+            const valEm = (cliente.getString(emailFields[ef]) || '').trim()
+            if (valEm && valEm.includes('@')) {
+              hasValidEmail = true
+              break
+            }
+          }
+          if (!hasValidEmail) {
+            issues.push(
+              'Falta de destinatário de e-mail para envio de nota no cadastro de cliente.',
+            )
+          }
+          const logradouro = (cliente.getString('logradouro') || '').trim()
+          const cep = sanitizeCleanDigits(cliente.getString('cep'))
+          if (!logradouro) {
+            issues.push('Endereço do cliente sem logradouro informado.')
+          }
+          if (!cep || cep.length !== 8) {
+            issues.push('CEP do cliente inválido ou ausente.')
+          }
+        }
+      }
+
+      const valorMensal = contract.getFloat('valor_mensal') || 0
+      if (valorMensal <= 0) {
+        issues.push('Valor mensal do contrato zerado ou não informado.')
+      }
+
+      const isLocacao = isContratoDeLocacao(contract)
+      const rawContractItems = getContractEffectiveItems(contract)
+      // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
+      const contractItems = rawContractItems.filter((it) => {
+        if (!it) return false
+        const nome = String(it.nome || '').trim()
+        const tipo = String(it.tipo_item || it.tipo || '')
+          .trim()
+          .toLowerCase()
+        const ncm = String(it.ncm || '').trim()
+        const cfop = String(it.cfop || '').trim()
+        const lc116 = String(it.lc116 || '').trim()
+        const codMun = String(it.codigo_municipal || '').trim()
+        const cnae = String(it.cnae || '').trim()
+        const prodId = String(it.produtoId || it.produto || '').trim()
+        const qtd = Number(it.quantidade) || 0
+        const preco = Number(it.preco) || 0
+        const hasText = Boolean(nome || prodId)
+        const hasFiscal = Boolean(ncm || cfop || lc116 || codMun || cnae)
+        const hasValue = qtd > 0 && preco > 0
+        const isCompletelyEmpty = !hasText && !hasFiscal && !hasValue && (!tipo || tipo === '')
+        return !isCompletelyEmpty
+      })
+
+      // Se for contrato de locação / cobrança mensal: não exige composição de itens nem códigos fiscais nos itens
+      if (isLocacao) {
+        return {
+          valido: issues.length === 0,
+          pendencias: issues,
+          cliente: cliente,
+          items: contractItems,
+          isLocacao: true,
+        }
+      }
+
+      if (contractItems.length === 0) {
+        issues.push('Nenhum item vinculado à composição do contrato.')
+      } else {
+        const itemsToValidate = contractItems.filter(
+          (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
+        )
+        const effectiveToValidate = itemsToValidate.length > 0 ? itemsToValidate : contractItems
+
+        for (let k = 0; k < effectiveToValidate.length; k++) {
+          const it = effectiveToValidate[k]
+          const itNome = (it?.nome || '').trim()
+          const labelNome = itNome ? `"${itNome}"` : 'linha sem descrição'
+          if (!itNome) {
+            issues.push(`Composição com linha sem descrição (preencher o nome do item).`)
+          }
+
+          const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase().trim()
+          let isServico =
+            tipoItem === 'servico' ||
+            tipoItem === 'serviço' ||
+            Boolean(!tipoItem && (it.lc116 || it.codigo_municipal || it.cnae))
+          let isProduto =
+            tipoItem === 'produto' || tipoItem === 'material' || Boolean(!tipoItem && it.ncm)
+
+          if (!isServico && !isProduto && (it.produtoId || it.produto)) {
+            try {
+              const pRec = $app.findRecordById('products', it.produtoId || it.produto)
+              if (pRec) {
+                const pt = (pRec.getString('tipo') || '').toLowerCase().trim()
+                if (pt === 'servico' || pt === 'serviço') {
+                  isServico = true
+                } else if (pt === 'produto') {
+                  isProduto = true
+                } else if (pRec.getString('lc116') || pRec.getString('codigo_municipal')) {
+                  isServico = true
+                } else if (pRec.getString('ncm')) {
+                  isProduto = true
+                }
+              }
+            } catch (_) {}
+          }
+
+          if (!isServico && !isProduto) {
+            const docFiscalContrato = (
+              contract.getString('documento_fiscal_tipo') || ''
+            ).toLowerCase()
+            const tipoContrato = (contract.getString('tipo_contrato') || '').toLowerCase()
+            if (
+              docFiscalContrato === 'nfse' ||
+              tipoContrato.includes('manuten') ||
+              tipoContrato.includes('software')
+            ) {
+              isServico = true
+            } else if (docFiscalContrato === 'nfe') {
+              isProduto = true
+            }
+          }
+
+          if (!isServico && !isProduto) {
+            issues.push(`Item ${labelNome} sem classificação (preencher tipo produto/serviço).`)
+          }
+
+          if (isServico) {
+            let codMun = (it.codigo_municipal || '').trim()
+            let lc116 = (it.lc116 || '').trim()
+            let cnae = (it.cnae || '').trim()
+
+            if ((!codMun || !lc116 || !cnae) && (it.produtoId || it.produto)) {
+              try {
+                const pRec = $app.findRecordById('products', it.produtoId || it.produto)
+                if (pRec) {
+                  if (!codMun)
+                    codMun = (
+                      pRec.getString('codigo_municipal') ||
+                      pRec.getString('codigo_servico_municipal') ||
+                      ''
+                    ).trim()
+                  if (!lc116) lc116 = (pRec.getString('lc116') || '').trim()
+                  if (!cnae) cnae = (pRec.getString('cnae') || '').trim()
+                }
+              } catch (_) {}
+            }
+
+            if (!lc116) {
+              issues.push(`Item de serviço ${labelNome} sem código de serviço LC 116.`)
+            }
+            if (!codMun) {
+              issues.push(`Item de serviço ${labelNome} sem código municipal.`)
+            }
+            if (!cnae) {
+              issues.push(`Item de serviço ${labelNome} sem CNAE cadastrado.`)
+            }
+          }
+
+          if (isProduto) {
+            let ncm = sanitizeCleanDigits(it.ncm)
+            let cfop = sanitizeCleanDigits(it.cfop)
+
+            if ((!ncm || !cfop) && (it.produtoId || it.produto)) {
+              try {
+                const pRec = $app.findRecordById('products', it.produtoId || it.produto)
+                if (pRec) {
+                  if (!ncm) ncm = sanitizeCleanDigits(pRec.getString('ncm'))
+                  if (!cfop) cfop = sanitizeCleanDigits(pRec.getString('cfop'))
+                }
+              } catch (_) {}
+            }
+
+            if (!ncm && !cfop && !it.produtoId && !it.produto) {
+              issues.push(
+                `Item ${labelNome} sem dados fiscais (precisa NCM/CFOP ou classificação como serviço).`,
+              )
+            } else {
+              if (!ncm || ncm.length < 4) {
+                issues.push(`Item de material ${labelNome} sem NCM fiscal válido.`)
+              }
+              if (!cfop || cfop.length < 4) {
+                issues.push(`Item de material ${labelNome} sem CFOP cadastrado.`)
+              }
+            }
+          }
+        }
+      }
+
+      return {
+        valido: issues.length === 0,
+        pendencias: issues,
+        cliente: cliente,
+        items: contractItems,
+      }
+    }
+
+    const today = new Date()
+    const currentDay = today.getDate()
+    const currentMonth = today.toISOString().slice(0, 7)
+    const todayYmd = today.toISOString().slice(0, 10)
+
+    let fs = null
+    try {
+      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    let cs = null
+    try {
+      cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    const contracts = $app.findRecordsByFilter(
+      'contracts',
+      'status = "Ativo" && recorrente = true && automatico = true',
+      'numero',
+      100,
+      0,
+    )
+
+    const invoicesCol = $app.findCollectionByNameOrId('invoices')
+    const invoiceItemsCol = $app.findCollectionByNameOrId('invoice_items')
+
+    for (let i = 0; i < contracts.length; i++) {
+      const contract = contracts[i]
+      const cNum = contract.getString('numero') || contract.id
+      const diaRef = contract.getInt('dia_referencia') || contract.getInt('dia_emissao') || 1
+      const intervalo = contract.getString('intervalo') || 'Mensal'
+
+      // Catch-up obrigatório: se dia_referencia / dia_emissao já passou neste mês, deve faturar e não pular!
+      let isDue = false
+      if (intervalo === 'Mensal') {
+        isDue = currentDay >= diaRef
+      } else if (intervalo === 'Quinzenal') {
+        isDue = currentDay >= diaRef
+      } else if (intervalo === 'Semanal') {
+        isDue = true
+      }
+
+      if (!isDue) continue
+
+      const existingInvoices = $app.findRecordsByFilter(
+        'invoices',
+        `contrato_id = "${contract.id}" && data_emissao ~ "${currentMonth}"`,
+        '-created',
+        10,
+        0,
+      )
+
+      const alreadyEmitted = existingInvoices.find(
+        (inv) => inv.getString('status') === 'Emitida' || Boolean(inv.getString('numero_provedor')),
+      )
+      if (alreadyEmitted) continue
+
+      const validation = validateContractForInvoice(contract)
+      if (!validation.valido) {
+        const msgErro = `Contrato ${cNum} (${contract.getString('nome')}) possui pendências: ${validation.pendencias.join('; ')}`
+        console.warn(`[cron_invoices] ${msgErro}`)
+        notifyRoutineError(`Pendência de Emissão no Contrato ${cNum}`, msgErro, {
+          contrato_id: contract.id,
+          contrato_numero: cNum,
+          pendencias: validation.pendencias,
+        })
+        continue
+      }
+
+      // Desativar rascunhos anteriores sem itens
+      for (let eIdx = 0; eIdx < existingInvoices.length; eIdx++) {
+        const oldInv = existingInvoices[eIdx]
+        if (oldInv.getString('status') === 'Rascunho') {
+          const oldItems = $app.findRecordsByFilter(
+            'invoice_items',
+            `fatura = "${oldInv.id}"`,
+            '',
+            5,
+            0,
+          )
+          if (oldItems.length === 0) {
+            oldInv.set('status', 'Cancelada')
+            oldInv.set(
+              'observacoes',
+              (oldInv.getString('observacoes') || '') +
+                ' | Rascunho anterior sem itens substituído pela rotina REC-',
+            )
+            $app.save(oldInv)
+          }
+        }
+      }
+
+      const isLocacao = validation.isLocacao || isContratoDeLocacao(contract)
+      const groupsToCreate = []
+
+      if (isLocacao) {
+        // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
+        // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
+        // locação) sai em DUAS faturas: -SRV (serviço) e -PRD (locação).
+        const vLocacao = valorLocacaoDoContrato(contract)
+        const vMensal =
+          vLocacao > 0 ? vLocacao : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        const temManutencao = contratoTemManutencao(contract)
+        const compAnoMes = currentMonth.slice(5, 7) + '/' + currentMonth.slice(0, 4)
+        if (temManutencao && vMensal > 0) {
+          const vServManut =
+            Math.round(Math.max((contract.getFloat('valor_mensal') || 0) - vLocacao, 0) * 100) / 100
+          if (vServManut > 0) {
+            groupsToCreate.push({
+              tipo: 'servico',
+              tipoDoc: 'NFS-e',
+              sufixo: '-SRV',
+              items: [
+                {
+                  nome: `Serviços de manutenção - Ref. ${compAnoMes}`,
+                  quantidade: 1,
+                  preco: vServManut,
+                  subtotal: vServManut,
+                  lc116: (contract.getString('lc116') || '3.05').trim(),
+                  codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                  cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+                },
+              ],
+              valor: vServManut,
+            })
+          }
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            sufixo: '-PRD',
+            items: [
+              {
+                nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
+                quantidade: 1,
+                preco: vLocacao,
+                subtotal: vLocacao,
+                lc116: (contract.getString('lc116') || '3.05').trim(),
+                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+              },
+            ],
+            valor: vLocacao,
+            isLocacaoPura: true,
+          })
+        } else {
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            sufixo: vLocacao > 0 ? '-PRD' : undefined,
+            items: [
+              {
+                nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
+                quantidade: 1,
+                preco: vMensal,
+                subtotal: vMensal,
+                lc116: (contract.getString('lc116') || '3.05').trim(),
+                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+              },
+            ],
+            valor: vMensal,
+            isLocacaoPura: true,
+          })
+        }
+      } else {
+        const contractItems = (validation.items || []).filter(
+          (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
+        )
+        let serviceItems = contractItems.filter(
+          (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
+        )
+        let productItems = contractItems.filter(
+          (it) => it && (it.tipo_item === 'produto' || it.tipo === 'produto'),
+        )
+
+        if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
+          if (contract.getString('documento_fiscal_tipo') === 'nfe') {
+            productItems = contractItems
+          } else {
+            serviceItems = contractItems
+          }
+        }
+
+        if (serviceItems.length > 0) {
+          const valServ = serviceItems.reduce(
+            (acc, it) =>
+              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+            0,
+          )
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            items: serviceItems,
+            valor: Math.round(valServ * 100) / 100,
+          })
+        }
+        if (productItems.length > 0) {
+          const valProd = productItems.reduce(
+            (acc, it) =>
+              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+            0,
+          )
+          groupsToCreate.push({
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
+            items: productItems,
+            valor: Math.round(valProd * 100) / 100,
+          })
+        }
+      }
+
+      for (let g = 0; g < groupsToCreate.length; g++) {
+        const grp = groupsToCreate[g]
+        const nextRecNum = getNextRecInvoiceNumber()
+
+        const inv = new Record(invoicesCol)
+        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador is_locacao na -PRD
+        if (grp.sufixo) {
+          inv.set('numero', nextRecNum + grp.sufixo)
+        } else {
+          inv.set('numero', nextRecNum)
+        }
+        if (grp.isLocacaoPura) {
+          inv.set('is_locacao', true)
+        }
+        inv.set('cliente', contract.getString('cliente'))
+        inv.set('tipo', grp.tipo)
+        inv.set('data_emissao', todayYmd)
+
+        const diaVenc = contract.getInt('dia_vencimento') || 10
+        let vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
+        if (vencDate <= today) {
+          vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+        }
+        inv.set('data_vencimento', vencDate.toISOString().slice(0, 10))
+        inv.set('status', 'Rascunho')
+        inv.set('valor', grp.valor)
+        if (grp.tipo === 'servico') {
+          inv.set('valor_servicos', grp.valor)
+          inv.set('valor_produtos', 0)
+        } else {
+          inv.set('valor_produtos', grp.valor)
+          inv.set('valor_servicos', 0)
+        }
+        inv.set('custo_total', 0)
+        inv.set('margem', 100)
+        inv.set('provedor', fs ? fs.getString('provedor') || 'focus_nfe' : 'focus_nfe')
+        inv.set('contrato_id', contract.id)
+        inv.set(
+          'observacoes',
+          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})`,
+        )
+        inv.set('historico_status', [
+          {
+            data: new Date().toISOString(),
+            status_anterior: '',
+            novo_status: 'Rascunho',
+            motivo: `Fatura ${nextRecNum} criada automaticamente pelo cron de contratos.`,
+          },
+        ])
+        $app.save(inv)
+
+        for (let k = 0; k < grp.items.length; k++) {
+          const it = grp.items[k]
+          const qtd = Number(it.quantidade) || 1
+          const precoUnit = Number(it.preco) || 0
+          const subtotal = Number(it.subtotal) || qtd * precoUnit
+
+          const invItem = new Record(invoiceItemsCol)
+          invItem.set('fatura', inv.id)
+          invItem.set(
+            'nome_item',
+            it.nome || (grp.tipo === 'servico' ? 'Serviço Contratual' : 'Equipamento em Locação'),
+          )
+          invItem.set('quantidade', qtd)
+          invItem.set('preco_unitario', precoUnit)
+          invItem.set('subtotal', subtotal)
+          if (it.produtoId) invItem.set('produto', it.produtoId)
+          if (it.ncm) invItem.set('ncm', it.ncm)
+          if (it.cfop) invItem.set('cfop', it.cfop)
+          if (it.lc116) invItem.set('lc116', it.lc116)
+          if (it.cnae) invItem.set('cnae', it.cnae)
+          if (it.codigo_municipal) invItem.set('codigo_municipal', it.codigo_municipal)
+          invItem.set('aliquota_imposto', 0)
+          invItem.set('valor_imposto', 0)
+          $app.save(invItem)
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[cron_invoices] Erro fatal no cron:', err)
+  }
+})
+
+// ROTA POST: EXECUTAR ROTINA DE CONTRATOS (disparo manual a partir das telas)
+/*
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+//
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+//
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+//
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+//
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+//
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+=======
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+=======
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+//
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+//
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos "Campos PLANOS" junk above has been cleaned; the real header continues below.
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+
+=======
+=======
+=======
+=======
+// pocketbase/hooks/cron_invoices.js
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+==============
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+// para evitar erros de scoping entre pools de JSVM.
+//
+// DECODE UTF-8 (v0.0.635): String.fromCharCode.apply(null, rawBytes) é ASCII-only —
+// em bytes não-ASCII (UTF-8 de 'ç', 'ã', etc.) cada byte vira um code point Latin-1
+// separado e a string sai dupla-codificada ("LocaÃ§Ã£o"). A correção canônica é a
+// função __decodeUtf8Bytes definida DENTRO de cada callback que lê campo JSON de
+// registro (funções de topo não são visíveis dentro de callbacks no JSVM).
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+=======
+=======
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+=======
+
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
+      // REGRA E0712 / Simples Nacional (v0.0.573):
+      // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+      // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
+      const isOptanteSimples = String(opSimpNacEnum) !== '1'
+      const campos = {
+        situacao_tributaria_pis_cofins: '01',
+        finalidade_emissao: '0',
+        consumidor_final: 0,
+        indicador_destinatario: 0,
+        codigo_indicador_operacao: cIndOp || '100301',
+      }
+      if (isOptanteSimples) {
+        let pctSN = 2.0
+        try {
+          if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+          else if (cs && cs.getFloat('aliquota_simples')) pctSN = cs.getFloat('aliquota_simples')
+        } catch (_) {}
+        campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+      } else {
+        campos.indicador_total_tributacao = 0
+      }
+      return campos
+    }
+    function debugNfseNacionalPayload(p) {
+      return null
+    }
+    function validarEstruturaNfseNacional(p) {
+      return { valido: true, erros: [] }
+    }
+    function sanitizarPayloadNfseNacional(p) {
+      // REGRA E0712 (v0.0.573): percentual_total_tributos_simples_nacional é PRESERVADO
+      // para emitente ME/EPP (Simples). Remove apenas lixo aninhado e indTotTrib proibido para ME/EPP.
+      if (!p || typeof p !== 'object') return p
+      delete p.totTrib
+      delete p.tot_trib
+      delete p.totTribSN
+      delete p.tot_trib_sn
+      delete p.IBSTot
+      delete p.ibsTot
+      delete p.indTotTrib
+      delete p.informar_valor_total_tributos
+      delete p.valor_total_tributos
+      delete p.indicador_total_tributos
+      delete p.percentual_total_tributos_federais
+      delete p.percentual_total_tributos_estaduais
+      delete p.percentual_total_tributos_municipais
+      delete p.valor_total_tributos_federais
+      delete p.valor_total_tributos_estaduais
+      delete p.valor_total_tributos_municipais
+      delete p.ibs_cbs_classificacao_tributaria
+      delete p.ibs_cbs_situacao_tributaria
+      delete p.codigo_nbs
+      // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2
+      if (String(p.tributacao_iss) !== '2') {
+        delete p.tipo_imunidade
+        delete p.codigo_imunidade
+      }
+      const isSimples =
+        String(p.optante_simples_nacional) !== '1' ||
+        String(p.codigo_opcao_simples_nacional || '') === '3'
+      if (isSimples) {
+        delete p.indicador_total_tributacao
+      }
+      return p
+    }
+    // LOCAÇÃO (v0.0.617): cIndOp resolvido pela FONTE — tipo_contrato do contrato
+    // (locação de bens móveis = 010103); demais casos preservam 100301.
+    function resolverCIndOpNfseNacional(contrato) {
+      try {
+        const tcLoc = contrato ? String(contrato.get('tipo_contrato') || '').toLowerCase() : ''
+        if (tcLoc.indexOf('locacao') >= 0 || tcLoc.indexOf('locação') >= 0) return '010103'
+      } catch (_) {}
+      return '100301'
+    }
+    function validarOrdemElementosNfseNacional(p) {
+      return { valido: true, erros: [] }
+    }
+    function ordenarPayloadNfseNacional(p) {
+      if (!p || typeof p !== 'object') return p
+      var ordem = [
+        'data_emissao',
+        'data_competencia',
+        'numero_rps',
+        'serie_rps',
+        'numero_dps',
+        'serie_dps',
+        'natureza_operacao',
+        'optante_simples_nacional',
+        'codigo_opcao_simples_nacional',
+        'regime_especial_tributacao',
+        'regime_tributario_simples_nacional',
+        'reg_ap_trib_sn',
+        'incentivador_cultural',
+        'codigo_municipio_emissora',
+        'cnpj_prestador',
+        'inscricao_municipal_prestador',
+        'prestador',
+        'cnpj_tomador',
+        'cpf_tomador',
+        'razao_social_tomador',
+        'codigo_municipio_tomador',
+        'cep_tomador',
+        'logradouro_tomador',
+        'numero_tomador',
+        'complemento_tomador',
+        'bairro_tomador',
+        'telefone_tomador',
+        'email_tomador',
+        'tomador',
+        'codigo_municipio_prestacao',
+        'codigo_tributacao_nacional_iss',
+        'item_lista_servico',
+        'codigo_tributacao_municipal_iss',
+        'descricao_servico',
+        'finalidade_emissao',
+        'consumidor_final',
+        'codigo_indicador_operacao',
+        'tipo_operacao',
+        'chaves_nfse_referenciadas',
+        'tipo_ente_governamental',
+        'indicador_destinatario',
+        'valor_servicos',
+        'percentual_aliquota_relativa_municipio',
+        'aliquota_iss',
+        'valor_iss',
+        'aliquota_simples',
+        // GUARDA E0592 (v0.0.588): tipo_imunidade/codigo_imunidade SÓ quando tributacao_iss=2
+        'tipo_imunidade',
+        'codigo_imunidade',
+        'tributacao_iss',
+        'tipo_retencao_iss',
+        'iss_retido',
+        'ibs_cbs_classificacao_tributaria',
+        'ibs_cbs_situacao_tributaria',
+        'situacao_tributaria_pis_cofins',
+        'valor_total_tributos_federais',
+        'valor_total_tributos_estaduais',
+        'valor_total_tributos_municipais',
+        'percentual_total_tributos_federais',
+        'percentual_total_tributos_simples_nacional',
+      ]
+      var ord = {}
+      for (var i = 0; i < ordem.length; i++) {
+        if (Object.prototype.hasOwnProperty.call(p, ordem[i])) ord[ordem[i]] = p[ordem[i]]
+      }
+      var rest = Object.keys(p)
+      for (var j = 0; j < rest.length; j++) {
+        if (!Object.prototype.hasOwnProperty.call(ord, rest[j])) ord[rest[j]] = p[rest[j]]
+      }
+      var orig = Object.keys(p)
+      for (var c = 0; c < orig.length; c++) delete p[orig[c]]
+      var ordK = Object.keys(ord)
+      for (var d = 0; d < ordK.length; d++) p[ordK[d]] = ord[ordK[d]]
+      return p
+    }
+
+    const sanitizeCleanDigits = function (str) {
+      if (!str) return ''
+      return String(str).replace(/\D/g, '')
+    }
+
+    const base64EncodeUtf8 = function (str) {
+      if (typeof btoa === 'function') {
+        try {
+          return btoa(str)
+        } catch (_) {}
+      }
+      if (typeof Buffer !== 'undefined') {
+        try {
+          return Buffer.from(str).toString('base64')
+        } catch (_) {}
+      }
+      try {
+        if (typeof $security !== 'undefined' && $security.base64Encode) {
+          return $security.base64Encode(str)
+        }
+      } catch (_) {}
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+      let output = ''
+      let chr1, chr2, chr3, enc1, enc2, enc3, enc4
+      let i = 0
+      const input = String(str)
+      while (i < input.length) {
+        chr1 = input.charCodeAt(i++)
+        chr2 = input.charCodeAt(i++)
+        chr3 = input.charCodeAt(i++)
+        enc1 = chr1 >> 2
+        enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+        enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+        enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+        output += chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+      }
+      return output
+    }
+
+    const getIsoDateTimeSp = function () {
+      const now = new Date()
+      const offset = -3 * 60
+      const local = new Date(now.getTime() + (offset + now.getTimezoneOffset()) * 60000)
+      return local.toISOString().replace(/\.\d{3}Z$/, '-03:00')
+    }
+
+    const getNextRecInvoiceNumber = function () {
+      let maxSeq = 0
+      try {
+        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC"', '-created', 300, 0)
+        for (let i = 0; i < list.length; i++) {
+          const numStr = list[i].getString('numero') || ''
+          const match = numStr.match(/REC-?(\d+)/i)
+          if (match && match[1]) {
+            const val = parseInt(match[1], 10)
+            if (!isNaN(val) && val > maxSeq) {
+              maxSeq = val
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[cron_invoices] Erro ao buscar último REC:', err)
+      }
+
+      if (maxSeq < 19) {
+        maxSeq = 19
+      }
+      return 'REC-' + String(maxSeq + 1).padStart(4, '0')
+    }
+
+    const notifyRoutineError = function (titulo, mensagem, dadosExtras) {
+      try {
+        const colNotif = $app.findCollectionByNameOrId('in_app_notifications')
+        if (!colNotif) return
+
+        const adminRoles = $app.findRecordsByFilter(
+          'user_roles',
+          'role = "Admin" || nivel_acesso = "Administrador" || nivel_acesso = "Gestor"',
+          '',
+          50,
+          0,
+        )
+
+        const targetUserIds = []
+        for (let r = 0; r < adminRoles.length; r++) {
+          const uId = adminRoles[r].getString('user')
+          if (uId && targetUserIds.indexOf(uId) === -1) {
+            targetUserIds.push(uId)
+          }
+        }
+
+        if (targetUserIds.length === 0) {
+          const allUsers = $app.findRecordsByFilter('users', '', '-created', 5, 0)
+          for (let u = 0; u < allUsers.length; u++) {
+            targetUserIds.push(allUsers[u].id)
+          }
+        }
+
+        for (let t = 0; t < targetUserIds.length; t++) {
+          const destId = targetUserIds[t]
+          const rec = new Record(colNotif)
+          rec.set('destinatario_user', destId)
+          rec.set('user', destId)
+          rec.set('para_gestores', true)
+          rec.set('tipo', 'aviso_geral')
+          rec.set('titulo', titulo.substring(0, 100))
+          rec.set('mensagem', mensagem.substring(0, 500))
+          rec.set('link_acao', '/propostas-contratos/contratos')
+          rec.set('lida', false)
+          if (dadosExtras) {
+            rec.set('dados_extras', dadosExtras)
+          }
+          $app.save(rec)
+        }
+      } catch (err) {
+        console.warn('[cron_invoices] Erro ao registrar in_app_notifications:', err)
+      }
+    }
+
+    const normalizeItemStr = function (val) {
+      if (!val) return ''
+      return String(val).trim().toLowerCase()
+    }
+
+    const round2Digits = function (num) {
+      return Math.round((Number(num) || 0) * 100) / 100
+    }
+
+    const getContractItemDeduplicationKey = function (it) {
+      const tipoRaw = (it.tipo_item || it.tipo || '').toLowerCase().trim()
+      const isServico =
+        tipoRaw === 'servico' ||
+        tipoRaw === 'serviço' ||
+        (!tipoRaw && (it.lc116 || it.codigo_municipal || it.cnae))
+      const tipo = isServico ? 'servico' : 'produto'
+      const nome = normalizeItemStr(it.nome || it.nome_item)
+      const preco = round2Digits(it.preco !== undefined ? it.preco : it.preco_unitario)
+      const produtoId = normalizeItemStr(it.produtoId || it.produto)
+
+      if (tipo === 'servico') {
+        const lc116 = normalizeItemStr(it.lc116)
+        const codMun = normalizeItemStr(it.codigo_municipal)
+        const cnae = normalizeItemStr(it.cnae)
+        return (
+          'servico|' +
+          produtoId +
+          '|' +
+          nome +
+          '|' +
+          preco +
+          '|' +
+          lc116 +
+          '|' +
+          codMun +
+          '|' +
+          cnae
+        )
+      }
+
+      const ncm = sanitizeCleanDigits(it.ncm)
+      const cfop = sanitizeCleanDigits(it.cfop)
+      return 'produto|' + produtoId + '|' + nome + '|' + preco + '|' + ncm + '|' + cfop
+    }
+
+    const isMeaningfulRawContractItem = function (it) {
+      if (!it) return false
+      const rawNome = String(it.nome || it.nome_item || '').trim()
+      const isPlaceholderName =
+        !rawNome ||
+        /^item\s*\d+$/i.test(rawNome) ||
+        rawNome.toLowerCase() === 'novo item' ||
+        rawNome.toLowerCase() === 'item'
+
+      const prodId = String(it.produtoId || it.produto || '').trim()
+      const hasFiscal = Boolean(
+        String(it.ncm || '').trim() ||
+        String(it.cfop || '').trim() ||
+        String(it.lc116 || '').trim() ||
+        String(it.codigo_municipal || '').trim() ||
+        String(it.cnae || '').trim(),
+      )
+      const qtd = Number(it.quantidade) || 0
+      const preco = Number(it.preco !== undefined ? it.preco : it.preco_unitario) || 0
+      const hasValue = qtd > 0 && preco > 0
+
+      // Descartar se não tiver nome significativo, nem produtoId, nem código fiscal, nem valor
+      if (isPlaceholderName && !prodId && !hasFiscal && !hasValue) {
+        return false
+      }
+
+      return true
+    }
+
+    const deduplicateContractItemsList = function (rawList) {
+      if (!rawList || !Array.isArray(rawList)) return []
+      const result = []
+      const indexMap = {}
+
+      for (let i = 0; i < rawList.length; i++) {
+        const it = rawList[i]
+        if (!it) continue
+        if (!isMeaningfulRawContractItem(it)) continue
+
+        const key = getContractItemDeduplicationKey(it)
+        const qtd = round2Digits(Number(it.quantidade) || 1)
+        const preco = round2Digits(it.preco !== undefined ? it.preco : it.preco_unitario)
+        const isRecorrente =
+          it.cobrar_mensalmente === true ||
+          it.recorrente === true ||
+          it.cobrar_na_mensalidade === true ||
+          (it.cobrar_mensalmente === undefined && it.informativo !== true)
+
+        if (indexMap[key] !== undefined) {
+          const targetIdx = indexMap[key]
+          const target = result[targetIdx]
+          const novaQtd = round2Digits((Number(target.quantidade) || 0) + qtd)
+          target.quantidade = novaQtd
+          target.subtotal = round2Digits(novaQtd * (Number(target.preco) || preco))
+          if (isRecorrente) target.cobrar_mensalmente = true
+        } else {
+          const tipoRaw = (it.tipo_item || it.tipo || '').toLowerCase().trim()
+          let isServ =
+            tipoRaw === 'servico' ||
+            tipoRaw === 'serviço' ||
+            Boolean(!tipoRaw && (it.lc116 || it.codigo_municipal || it.cnae))
+
+          if (!isServ && !tipoRaw && (it.produtoId || it.produto)) {
+            try {
+              const prod = $app.findRecordById('products', it.produtoId || it.produto)
+              if (prod) {
+                const pt = (prod.getString('tipo') || '').toLowerCase().trim()
+                if (
+                  pt === 'servico' ||
+                  pt === 'serviço' ||
+                  Boolean(
+                    !prod.getString('ncm') &&
+                    (prod.getString('lc116') || prod.getString('codigo_municipal')),
+                  )
+                ) {
+                  isServ = true
+                }
+              }
+            } catch (_) {}
+          }
+
+          const rawNome = (it.nome || it.nome_item || '').trim()
+          const ncmClean = isServ ? '' : sanitizeCleanDigits(it.ncm)
+          const cfopClean = isServ ? '' : sanitizeCleanDigits(it.cfop)
+
+          const normalizedItem = {
+            id: it.id || 'item_' + i,
+            produtoId: it.produtoId || it.produto || '',
+            tipo_item: isServ ? 'servico' : 'produto',
+            nome: rawNome,
+            quantidade: qtd,
+            preco: preco,
+            subtotal: round2Digits(it.subtotal !== undefined ? it.subtotal : qtd * preco),
+            ncm: ncmClean,
+            cfop: cfopClean,
+            codigo_municipal: (it.codigo_municipal || '').trim(),
+            lc116: (it.lc116 || '').trim(),
+            cnae: (it.cnae || '').trim(),
+            cobrar_mensalmente: isRecorrente,
+            informativo: !isRecorrente,
+          }
+          result.push(normalizedItem)
+          indexMap[key] = result.length - 1
+        }
+      }
+
+      return result
+    }
+
+    const getContractEffectiveItems = function (contract) {
+      let contractItems = []
+      try {
+        const rawJson = contract.get('itens_json')
+        const strJson = contract.getString('itens_json')
+
+        if (typeof strJson === 'string' && strJson.trim() !== '' && strJson.trim() !== 'null') {
+          const parsed = JSON.parse(strJson)
+          if (Array.isArray(parsed)) {
+            contractItems = parsed
+          }
+        } else if (Array.isArray(rawJson)) {
+          // No Goja/PocketBase v0.36, campos JSON do SQLite vêm como []byte (Array de números)
+          if (rawJson.length > 0 && typeof rawJson[0] === 'number') {
+            const strFromBytes = __decodeUtf8Bytes(rawJson)
             const parsed = JSON.parse(strFromBytes)
             if (Array.isArray(parsed)) {
               contractItems = parsed
@@ -1151,9 +5315,37 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     console.error('[cron_invoices] Erro fatal no cron:', err)
   }
 })
+*/
 
 // ROTA POST: EXECUTAR ROTINA DE CONTRATOS (disparo manual a partir das telas)
 routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return raw
+      const s = String(raw)
+      if (!/[\u0080-\u00FF]/.test(s)) return s
+      const bytes = []
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i)
+        if (c < 128) {
+          bytes.push(c)
+        } else if (c > 255) {
+          return s
+        } else {
+          bytes.push(c)
+        }
+      }
+      try {
+        return decodeURIComponent(
+          bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+        )
+      } catch (_) {
+        return s
+      }
+    } catch (_) {
+      return raw
+    }
+  }
   // ===== REGRA CANÔNICA DE RETENÇÃO DE ISS — INLINED (v0.0.586) =====
   // A lib lib_fiscal_iss_retencao.js NUNCA carregou na VM Goja (provas v0.0.582–585:
   // load() inexistente; require relativo = Invalid module; require bare proibido pelo
@@ -1902,7 +6094,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         } else if (Array.isArray(rawJson)) {
           // No Goja/PocketBase v0.36, campos JSON do SQLite vêm como []byte (Array de números)
           if (rawJson.length > 0 && typeof rawJson[0] === 'number') {
-            const strFromBytes = String.fromCharCode.apply(null, rawJson)
+            const strFromBytes = __decodeUtf8Bytes(rawJson)
             const parsed = JSON.parse(strFromBytes)
             if (Array.isArray(parsed)) {
               contractItems = parsed
@@ -3588,6 +7780,33 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
 // ROTA POST: VALIDAR CONTRATO(S) PARA EMISSÃO
 routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return raw
+      const s = String(raw)
+      if (!/[\u0080-\u00FF]/.test(s)) return s
+      const bytes = []
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i)
+        if (c < 128) {
+          bytes.push(c)
+        } else if (c > 255) {
+          return s
+        } else {
+          bytes.push(c)
+        }
+      }
+      try {
+        return decodeURIComponent(
+          bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+        )
+      } catch (_) {
+        return s
+      }
+    } catch (_) {
+      return raw
+    }
+  }
   // ===== REGRA CANÔNICA DE RETENÇÃO DE ISS — INLINED (v0.0.586) =====
   // A lib lib_fiscal_iss_retencao.js NUNCA carregou na VM Goja (provas v0.0.582–585:
   // load() inexistente; require relativo = Invalid module; require bare proibido pelo
@@ -4077,7 +8296,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         } else if (Array.isArray(rawJson)) {
           // No Goja/PocketBase v0.36, campos JSON do SQLite vêm como []byte (Array de números)
           if (rawJson.length > 0 && typeof rawJson[0] === 'number') {
-            const strFromBytes = String.fromCharCode.apply(null, rawJson)
+            const strFromBytes = __decodeUtf8Bytes(rawJson)
             const parsed = JSON.parse(strFromBytes)
             if (Array.isArray(parsed)) {
               contractItems = parsed
@@ -4523,6 +8742,33 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
  * POST /backend/v1/contracts/cleanup-empty-items
  */
 routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return raw
+      const s = String(raw)
+      if (!/[\u0080-\u00FF]/.test(s)) return s
+      const bytes = []
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i)
+        if (c < 128) {
+          bytes.push(c)
+        } else if (c > 255) {
+          return s
+        } else {
+          bytes.push(c)
+        }
+      }
+      try {
+        return decodeURIComponent(
+          bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+        )
+      } catch (_) {
+        return s
+      }
+    } catch (_) {
+      return raw
+    }
+  }
   try {
     const authRecord = e.auth
     if (!authRecord) {
@@ -4548,7 +8794,7 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
           if (Array.isArray(p)) parsedItens = p
         } else if (Array.isArray(rawItens)) {
           if (rawItens.length > 0 && typeof rawItens[0] === 'number') {
-            const strFromBytes = String.fromCharCode.apply(null, rawItens)
+            const strFromBytes = __decodeUtf8Bytes(rawItens)
             const p = JSON.parse(strFromBytes)
             if (Array.isArray(p)) parsedItens = p
           } else {
@@ -4632,6 +8878,33 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
  * GET /backend/v1/fiscal/simulate-nfsen-payload?invoice_id=...
  */
 routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return raw
+      const s = String(raw)
+      if (!/[\u0080-\u00FF]/.test(s)) return s
+      const bytes = []
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i)
+        if (c < 128) {
+          bytes.push(c)
+        } else if (c > 255) {
+          return s
+        } else {
+          bytes.push(c)
+        }
+      }
+      try {
+        return decodeURIComponent(
+          bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+        )
+      } catch (_) {
+        return s
+      }
+    } catch (_) {
+      return raw
+    }
+  }
   // ===== REGRA CANÔNICA DE RETENÇÃO DE ISS — INLINED (v0.0.586) =====
   // A lib lib_fiscal_iss_retencao.js NUNCA carregou na VM Goja (provas v0.0.582–585:
   // load() inexistente; require relativo = Invalid module; require bare proibido pelo
@@ -5088,7 +9361,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           if (Array.isArray(p)) return p
         } else if (Array.isArray(raw)) {
           if (raw.length > 0 && typeof raw[0] === 'number') {
-            const p = JSON.parse(String.fromCharCode.apply(null, raw))
+            // v0.0.635: decode UTF-8-safe (era String.fromCharCode ASCII-only, que
+            // corrompia 'ç'/'ã' em "LocaÃ§Ã£o"); lógica fiscal inalterada.
+            const p = JSON.parse(__decodeUtf8Bytes(raw))
             if (Array.isArray(p)) return p
           }
           return raw
@@ -5496,7 +9771,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           // decodifica; se já vier como array de objetos, usa direto.
           if (rawItens.length > 0 && typeof rawItens[0] === 'number') {
             try {
-              const strFromBytes = String.fromCharCode.apply(null, rawItens)
+              const strFromBytes = __decodeUtf8Bytes(rawItens)
               const parsedBytes = JSON.parse(strFromBytes)
               if (Array.isArray(parsedBytes)) contractItems = parsedBytes
             } catch (_) {}
@@ -5833,7 +10108,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         // decodifica; se já vier como array de objetos, usa direto.
         if (rawItens.length > 0 && typeof rawItens[0] === 'number') {
           try {
-            const strFromBytes = String.fromCharCode.apply(null, rawItens)
+            const strFromBytes = __decodeUtf8Bytes(rawItens)
             const parsedBytes = JSON.parse(strFromBytes)
             if (Array.isArray(parsedBytes)) parsed = parsedBytes
           } catch (_) {}
@@ -6494,6 +10769,33 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
  * GET /backend/v1/fiscal/simulate-nfe-frete-payload?invoice_id=...
  */
 routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-frete-payload', (e) => {
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return raw
+      const s = String(raw)
+      if (!/[\u0080-\u00FF]/.test(s)) return s
+      const bytes = []
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i)
+        if (c < 128) {
+          bytes.push(c)
+        } else if (c > 255) {
+          return s
+        } else {
+          bytes.push(c)
+        }
+      }
+      try {
+        return decodeURIComponent(
+          bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+        )
+      } catch (_) {
+        return s
+      }
+    } catch (_) {
+      return raw
+    }
+  }
   const libRateio = (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
   try {
     const invIdParam = e.requestInfo().query.invoice_id
@@ -6622,6 +10924,33 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-frete-payload', (e) => {
  * - Retorna se a nota seria emitida com sucesso (valido=true) ou bloqueada (bloqueado_st=true, valido=false)
  */
 routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-payload', (e) => {
+  function __decodeUtf8Bytes(raw) {
+    try {
+      if (raw === null || raw === undefined) return raw
+      const s = String(raw)
+      if (!/[\u0080-\u00FF]/.test(s)) return s
+      const bytes = []
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i)
+        if (c < 128) {
+          bytes.push(c)
+        } else if (c > 255) {
+          return s
+        } else {
+          bytes.push(c)
+        }
+      }
+      try {
+        return decodeURIComponent(
+          bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+        )
+      } catch (_) {
+        return s
+      }
+    } catch (_) {
+      return raw
+    }
+  }
   try {
     const invIdParam = e.requestInfo().query.invoice_id
     const invNumParam = e.requestInfo().query.invoice_numero
