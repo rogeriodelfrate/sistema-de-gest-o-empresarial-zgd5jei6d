@@ -359,7 +359,9 @@ export function calcularPrecoLocacao(
   return Number(((Number(precoVenda) * Number(indice)) / parcelas).toFixed(2))
 }
 
-export function parseLocacaoIndices(raw: Record<string, number> | string | null | undefined): Record<number, number> {
+export function parseLocacaoIndices(
+  raw: Record<string, number> | string | null | undefined,
+): Record<number, number> {
   const out: Record<number, number> = { ...LOCACAO_INDICES_PADRAO }
   if (!raw) return out
   let obj: Record<string, unknown> = {}
@@ -1879,6 +1881,7 @@ export interface ProposalModel extends RecordModel {
 }
 
 export type ContractTipo =
+  | 'Misto'
   | 'Locação de Equipamentos'
   | 'Monitoramento de Alarmes e Imagens'
   | 'Portaria Remota'
@@ -1929,16 +1932,14 @@ export interface ContractModel extends RecordModel {
   periodo_reajuste?: 'Anual' | 'Semestral' | 'Bienal' | 'Nenhum'
   centro_custo?: string
   vendedor?: string
- // v0.0.624 — Contrato Misto: componentes (principal único + adicionais) gravados em componentes_json
-export interface ContractComponenteConfig {
-  tipo: ContractTipo
-  papel: 'principal' | 'adicional'
-}
-
- // Novos campos: tipos, composição, vinculação e fiscal
+  // Novos campos: tipos, composição, vinculação e fiscal
+  // v0.0.625 — Contrato Misto: componentes (principal único + adicionais) gravados em componentes_json
   tipo_contrato?: ContractTipo
   tipo_contrato_outro?: string
   componentes_json?: ContractComponenteConfig[] | string // Contrato Misto
+  // Itens de PRODUTO: faturamento único (Venda) × mensalidade (Locação)
+  valor_locacao_mensal?: number
+  equipamentos_instalados?: boolean
   contrato_atrelado_proposta?: boolean
   custo_materiais?: number
   incluir_servicos_locacao?: boolean
@@ -1966,6 +1967,11 @@ export interface ContractComponenteConfig {
     proposta_id?: ProposalModel
     vendedor?: { id: string; name?: string; email: string }
   }
+}
+
+export interface ContractComponenteConfig {
+  tipo: string
+  papel: 'principal' | 'adicional'
 }
 
 export interface ContractItemComposition {
