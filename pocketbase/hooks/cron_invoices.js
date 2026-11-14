@@ -5072,6 +5072,175 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     return presentesSim
   }
   try {
+    // ===== MOTOR FISCAL POR NATUREZA — INLINED (v0.0.634) =====
+    // A lib lib_fiscal_natureza.js NUNCA carrega na VM Goja (prova /diag/globals
+    // desta rodada: NENHUMA __lib* visível em globalThis; load() inexistente;
+    // require relativo = Invalid module). Mesmo mecanismo da regra canônica de
+    // retenção (v0.0.586): engine INLINED no callback que simula/emite. Perfis
+    // idênticos aos da lib (fonte canônica intocada):
+    //   manutenção → 100301 / 14.01 / 07498
+    //   locação de bens móveis → 010103 / 3.01 / ISS NÃO incidente (SV 31)
+    //   software (Condfy) → 100301 / 1.05 / 02800 / alíquota 2,9%
+    function __inlineFiscalNatDecode(raw) {
+      try {
+        if (typeof raw === 'string' && raw.trim() !== '' && raw.trim() !== 'null') {
+          const p = JSON.parse(raw)
+          if (Array.isArray(p)) return p
+        } else if (Array.isArray(raw)) {
+          if (raw.length > 0 && typeof raw[0] === 'number') {
+            const p = JSON.parse(String.fromCharCode.apply(null, raw))
+            if (Array.isArray(p)) return p
+          }
+          return raw
+        }
+      } catch (_) {}
+      return []
+    }
+    function __inlineFiscalNatIsLocacao(txt) {
+      const t = String(txt || '').toLowerCase()
+      return t.indexOf('locaç') >= 0 || t.indexOf('locac') >= 0
+    }
+    function __inlineFiscalNatIsManutencao(txt) {
+      const t = String(txt || '').toLowerCase()
+      return (
+        t.indexOf('manuten') >= 0 ||
+        t.indexOf('monitoramento') >= 0 ||
+        t.indexOf('assistencia') >= 0 ||
+        t.indexOf('assistência') >= 0
+      )
+    }
+    function __inlineFiscalNatIsSoftware(txt) {
+      const t = String(txt || '').toLowerCase()
+      return (
+        t.indexOf('condfy') >= 0 ||
+        t.indexOf('licenciamento') >= 0 ||
+        t.indexOf('software') >= 0 ||
+        t.indexOf('sistema de gestão') >= 0
+      )
+    }
+    function __inlineFiscalNatResolverItem(it) {
+      if (!it || typeof it !== 'object') return 'servico'
+      const codMun = String(it.codigo_municipal || '').trim()
+      if (codMun === '010103') return 'locacao'
+      const nat = String(it.natureza || it.natureza_componente || it.tipo_componente || '').trim()
+      if (nat) {
+        if (__inlineFiscalNatIsLocacao(nat)) return 'locacao'
+        if (__inlineFiscalNatIsSoftware(nat)) return 'software'
+        if (__inlineFiscalNatIsManutencao(nat)) return 'manutencao'
+      }
+      const nome = String(it.nome || it.nome_item || it.descricao || '')
+      if (__inlineFiscalNatIsLocacao(nome)) return 'locacao'
+      if (__inlineFiscalNatIsSoftware(nome)) return 'software'
+      if (__inlineFiscalNatIsManutencao(nome)) return 'manutencao'
+      return 'servico'
+    }
+    const __inlineFiscalNatPerfis = {
+      manutencao: {
+        cIndOp: '100301',
+        lc116: '14.01',
+        codigo_municipal: '07498',
+        iss_incidente: true,
+        rotulo: 'Manutenção',
+      },
+      locacao: {
+        cIndOp: '010103',
+        lc116: '3.01',
+        codigo_municipal: '010103',
+        iss_incidente: false,
+        rotulo: 'Locação de bens móveis',
+      },
+      software: {
+        cIndOp: '100301',
+        lc116: '1.05',
+        codigo_municipal: '02800',
+        iss_incidente: true,
+        rotulo: 'Licenciamento de software (Condfy)',
+      },
+      servico: {
+        cIndOp: '100301',
+        lc116: '',
+        codigo_municipal: '',
+        iss_incidente: true,
+        rotulo: 'Serviços',
+      },
+    }
+    function __inlineFiscalNatPerfil(nat) {
+      return __inlineFiscalNatPerfis[nat] || __inlineFiscalNatPerfis.servico
+    }
+    function __inlineFiscalNatResolverCIndOp(contrato, itens) {
+      try {
+        let lista = Array.isArray(itens) && itens.length > 0 ? itens : null
+        if (!lista && contrato) {
+          const comps = __inlineFiscalNatDecode(contrato.get('componentes_json'))
+          const its = __inlineFiscalNatDecode(contrato.get('itens_json'))
+          lista = comps.concat(
+            its.filter(function (it) {
+              return !(it && typeof it === 'object' && String(it.sintetico || '') === 'true')
+            }),
+          )
+        }
+        if (lista && lista.length > 0) {
+          let temLoc = false
+          let temOutros = false
+          for (let i = 0; i < lista.length; i++) {
+            const nat = __inlineFiscalNatResolverItem(lista[i])
+            if (nat === 'locacao') temLoc = true
+            else temOutros = true
+          }
+          if (temLoc && !temOutros) return '010103'
+          if (temOutros) return '100301'
+          return null
+        }
+        if (contrato) {
+          const vLoc = Number(contrato.getFloat('valor_locacao_mensal')) || 0
+          const tipoLoc = Boolean(contrato.getBool('tipo_locacao'))
+          const tipoC = String(contrato.getString('tipo_contrato') || '').toLowerCase()
+          if (vLoc > 0 || tipoLoc || tipoC.indexOf('locac') >= 0 || tipoC.indexOf('locaç') >= 0) {
+            return '010103'
+          }
+          return '100301'
+        }
+      } catch (_) {}
+      return null
+    }
+    function __inlineFiscalNatAgrupar(itens) {
+      // Ordem das notas = ordem da composição do usuário (CON-006):
+      // manutenção → locação → software → demais serviços.
+      const ordem = ['manutencao', 'locacao', 'software', 'servico']
+      const grupos = []
+      for (let o = 0; o < ordem.length; o++)
+        grupos.push({ natureza: ordem[o], itens: [], valor: 0 })
+      const arr = Array.isArray(itens) ? itens : []
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i]
+        if (!it) continue
+        const nat = __inlineFiscalNatResolverItem(it)
+        const sub =
+          Math.round(
+            (Number(
+              it.subtotal != null && it.subtotal !== ''
+                ? it.subtotal
+                : (Number(it.quantidade) || 1) * (Number(it.preco) || 0),
+            ) || 0) * 100,
+          ) / 100
+        let g = null
+        for (let gi = 0; gi < grupos.length; gi++) {
+          if (grupos[gi].natureza === nat) {
+            g = grupos[gi]
+            break
+          }
+        }
+        if (!g) {
+          g = { natureza: nat, itens: [], valor: 0 }
+          grupos.push(g)
+        }
+        g.itens.push(it)
+        g.valor = Math.round((g.valor + sub) * 100) / 100
+      }
+      return grupos.filter(function (gr) {
+        return gr.itens.length > 0 && gr.valor > 0
+      })
+    }
     const invIdParam = e.requestInfo().query.invoice_id
     const contractNumParam = e.requestInfo().query.contract_numero
     let invoice = null
@@ -5433,18 +5602,13 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       // componentes (Misto), a simulação monta os itens a partir de
       // componentes_json (natureza real de cada componente), NUNCA do item
       // sintético "Componente principal: X (R$ y)" herdado da R1.
-      let compsSim = []
-      try {
-        const rawComps = contratoSimulado.get('componentes_json')
-        const libNatPre =
-          (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
-        if (libNatPre && typeof libNatPre.decodeJsonField === 'function') {
-          compsSim = libNatPre.decodeJsonField(rawComps)
-        }
-      } catch (_) {}
+      let compsSim = __inlineFiscalNatDecode(contratoSimulado.get('componentes_json'))
       if (compsSim.length > 0) {
-        const libNat2 =
-          (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
+        const libNat2 = {
+          decodeJsonField: __inlineFiscalNatDecode,
+          agruparItensPorNatureza: __inlineFiscalNatAgrupar,
+          perfilDaNatureza: __inlineFiscalNatPerfil,
+        }
         if (libNat2 && typeof libNat2.agruparItensPorNatureza === 'function') {
           // Substitui a visão única (item sintético) pelos grupos por natureza.
           servicosItens.length = 0
@@ -5479,6 +5643,56 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           )
         }
       }
+    }
+
+    // RODADA 2/v0.0.634 — SIMULAÇÃO POR COMPONENTE TAMBÉM NO CAMINHO DE FATURA:
+    // contrato Misto (ex.: CON-006) tem fatura REC- vinculada; a prova da
+    // separação de notas por natureza precisa da mesma visão por componente que
+    // o caminho só-contrato já tem (mesma lib validada __libFiscalNatureza).
+    // Substitui a visão única (itens da fatura) pelos grupos por natureza de
+    // componentes_json + itens_json. Só aplica quando os grupos decidem (>=1
+    // grupo com valor > 0) — senão mantém 100% do comportamento atual.
+    try {
+      const libNatFat = {
+        decodeJsonField: __inlineFiscalNatDecode,
+        agruparItensPorNatureza: __inlineFiscalNatAgrupar,
+        perfilDaNatureza: __inlineFiscalNatPerfil,
+      }
+      const compsFat = libNatFat.decodeJsonField(contratoSimulado.get('componentes_json'))
+      const itensFat = libNatFat.decodeJsonField(contratoSimulado.get('itens_json'))
+      const fontesFat = compsFat.concat(itensFat)
+      const gruposFat = fontesFat.length > 0 ? libNatFat.agruparItensPorNatureza(fontesFat) : []
+      if (gruposFat.length > 0) {
+        servicosItens.length = 0
+        totalServicosReal = 0
+        for (let gf = 0; gf < gruposFat.length; gf++) {
+          const gr = gruposFat[gf]
+          const perfil = libNatFat.perfilDaNatureza(gr.natureza)
+          const nomeGrupo =
+            perfil.rotulo + (gr.itens[0] && gr.itens[0].nome ? ' — ' + gr.itens[0].nome : '')
+          totalServicosReal = Math.round((totalServicosReal + gr.valor) * 100) / 100
+          servicosItens.push({
+            nome: nomeGrupo,
+            quantidade: 1,
+            preco_unitario: gr.valor,
+            subtotal: gr.valor,
+            codigo_municipal: perfil.codigo_municipal,
+            lc116: perfil.lc116,
+            natureza: gr.natureza,
+            itens: gr.itens,
+          })
+        }
+        console.log(
+          '[PROVA_NATUREZA] simulação por componente, fatura ' +
+            invoice.getString('numero') +
+            ' (' +
+            contratoSimulado.getString('numero') +
+            '): grupos=' +
+            gruposFat.map((g) => g.natureza + ' R$ ' + g.valor.toFixed(2)).join(' | '),
+        )
+      }
+    } catch (errNatFat) {
+      console.error('[PROVA_NATUREZA] FALHA (bloco por componente na fatura): ' + String(errNatFat))
     }
 
     // Se fatura REC-020 com valores específicos conhecidos ou itens separados:
@@ -5521,10 +5735,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // RODADA 2 (v0.0.630): cIndOp resolvido pela NATUREZA do componente (regra
     // canônica). A lib retorna null quando não decide — aí cai no fallback
     // validado tipo_contrato (resolverCIndOpNfseNacional, intocado).
-    const libNatCind = (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
-    const cIndOpPorNatureza = libNatCind
-      ? libNatCind.resolverCIndOpPorNatureza(contratoSimulado, servicosItens)
-      : null
+    const cIndOpPorNatureza = __inlineFiscalNatResolverCIndOp(contratoSimulado, servicosItens)
     const cIndOpSim = cIndOpPorNatureza || resolverCIndOpNfseNacional(contratoSimulado)
     const tributoCampos = buildNfseNacionalTributoCampos(freshFs, cs, opSimpNacEnum, cIndOpSim)
 
@@ -6073,53 +6284,14 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // MESMA fatura. Cada nota tem seu próprio item_lista_servico e LC 116.
     let gruposNotasSim = []
     {
-      const naturezaResNotas =
-        (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
-      const fonteItensNotas =
-        servicosItens.length > 0 && servicosItens[0].natureza
-          ? servicosItens
-          : contratoSimulado && !isContratoLocacao
-            ? (function () {
-                // fatura sem grupos por natureza: usa itens_json + componentes_json
-                let rawN = contratoSimulado.get('itens_json')
-                let parsedN = []
-                if (typeof rawN === 'string') {
-                  try {
-                    parsedN = JSON.parse(rawN)
-                  } catch (_) {}
-                } else if (Array.isArray(rawN)) {
-                  if (rawN.length > 0 && typeof rawN[0] === 'number') {
-                    try {
-                      parsedN = JSON.parse(String.fromCharCode.apply(null, rawN))
-                    } catch (_) {}
-                  } else {
-                    parsedN = rawN
-                  }
-                }
-                let rawC = null
-                try {
-                  rawC = contratoSimulado.get('componentes_json')
-                } catch (_) {}
-                if (rawC) {
-                  let compsN = []
-                  if (typeof rawC === 'string') {
-                    try {
-                      compsN = JSON.parse(rawC)
-                    } catch (_) {}
-                  } else if (Array.isArray(rawC)) {
-                    if (rawC.length > 0 && typeof rawC[0] === 'number') {
-                      try {
-                        compsN = JSON.parse(String.fromCharCode.apply(null, rawC))
-                      } catch (_) {}
-                    } else {
-                      compsN = rawC
-                    }
-                  }
-                  if (Array.isArray(compsN) && compsN.length > 0) parsedN = compsN.concat(parsedN)
-                }
-                return parsedN
-              })()
-            : null
+      const naturezaResNotas = {
+        agruparItensPorNatureza: __inlineFiscalNatAgrupar,
+        perfilDaNatureza: __inlineFiscalNatPerfil,
+      }
+      // servicosItens já reflete a visão por natureza (blocos acima, caminhos
+      // de fatura e de contrato); agrupar de novo é idempotente e resolve a
+      // natureza pelo texto quando o item ainda não a carrega.
+      const fonteItensNotas = servicosItens
       const idDescSimulacao = invoice
         ? 'fatura ' + invoice.getString('numero')
         : contratoSimulado
