@@ -177,7 +177,9 @@
   // SEPARAÇÃO DE NOTAS POR NATUREZA (Rodada 2): um contrato com múltiplas
   // naturezas (Misto) gera UMA NFS-e por natureza a partir da mesma fatura.
   function agruparItensPorNatureza(itens) {
-    const ordem = ['manutencao', 'software', 'locacao', 'servico']
+    // Ordem das notas = ordem da composição do usuário (CON-006):
+    // manutenção → locação → software → demais serviços.
+    const ordem = ['manutencao', 'locacao', 'software', 'servico']
     const grupos = []
     for (let o = 0; o < ordem.length; o++) {
       grupos.push({ natureza: ordem[o], itens: [], valor: 0 })
@@ -223,36 +225,3 @@
     PERFIS: PERFIS,
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this)
-
-// Auto-teste quando executado direto no Node (fora da VM PocketBase):
-if (typeof $app === 'undefined' && typeof routerAdd === 'undefined') {
-  const mk = (nome, natureza, subtotal) => ({ nome, natureza, subtotal })
-  const con006 = [
-    mk('Manutenção preventiva motores', 'manutencao', 7220),
-    mk('Locação motores', 'locacao', 1200),
-    mk('Condfy', 'software', 500),
-  ]
-  const grupos = __libFiscalNatureza.agruparItensPorNatureza(con006)
-  console.log(
-    'grupos CON-006:',
-    grupos
-      .map(function (gr) {
-        return gr.natureza + ' R$ ' + gr.valor.toFixed(2) + ' (' + gr.itens.length + ' itens)'
-      })
-      .join(' | '),
-  )
-  console.log('cIndOp CON-006:', __libFiscalNatureza.resolverCIndOpPorNatureza(null, con006))
-  console.log(
-    'cIndOp CON-007 (locação pura):',
-    __libFiscalNatureza.resolverCIndOpPorNatureza(null, [mk('Locação', 'locacao', 1000)]),
-  )
-  console.log(
-    'cIndOp sintético ignorado:',
-    __libFiscalNatureza.resolverCIndOpPorNatureza({
-      componentes_json: JSON.stringify(con006),
-      itens_json: JSON.stringify([
-        { nome: 'Componente principal: Manutenção (R$ 7220)', sintetico: 'true', subtotal: 8920 },
-      ]),
-    }),
-  )
-}
