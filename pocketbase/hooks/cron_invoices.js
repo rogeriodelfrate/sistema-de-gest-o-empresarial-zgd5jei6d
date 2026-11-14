@@ -5266,117 +5266,168 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       }
     }
 
+    // LOCAÇÃO (v0.0.624) — REGRA CANÔNICA na fonte da simulação (mesma regra de
+    // getContractEffectiveItems nas 3 cópias do gerador): contrato de locação NUNCA
+    // herda itens da proposta de origem. A simulação nasce com o item único de
+    // locação mensal (valor_locacao_mensal), SVC-527, LC 116 3.01, cIndOp 010103
+    // (ISS não incidente). Estrutural: vale para todo contrato de locação —
+    // tanto na montagem dos itens quanto na análise de retenção (itens_json
+    // da proposta de origem NUNCA participa da simulação de contrato de locação).
+    let isContratoLocacao = false
+    let valorLocacaoSim = 0
+    if (contratoSimulado) {
+      try {
+        // Mesma assinatura de isContratoDeLocacao (3 cópias do gerador):
+        // tipo_contrato / modalidade / modelo_cobranca contendo "loca...".
+        const tLoc = (contratoSimulado.getString('tipo_locacao') || '').toLowerCase()
+        const tContr = (contratoSimulado.getString('tipo_contrato') || '').toLowerCase()
+        const modalidade = (contratoSimulado.getString('modalidade') || '').toLowerCase()
+        const modelo = (contratoSimulado.getString('modelo_cobranca') || '').toLowerCase()
+        valorLocacaoSim =
+          Math.round((Number(contratoSimulado.getFloat('valor_locacao_mensal')) || 0) * 100) / 100
+        isContratoLocacao =
+          tLoc.indexOf('loca') >= 0 ||
+          tContr.indexOf('loca') >= 0 ||
+          modalidade.indexOf('loca') >= 0 ||
+          modelo.indexOf('loca') >= 0 ||
+          valorLocacaoSim > 0
+      } catch (_) {}
+    }
+
     // Se simulação direta por contrato sem fatura, monta os itens de serviço da composição do contrato
     if (!invoice && contratoSimulado) {
-      let contractItems = []
-      let rawItens = contratoSimulado.get('itens_json')
-      if (typeof rawItens === 'string') {
-        try {
-          contractItems = JSON.parse(rawItens)
-        } catch (_) {}
-      } else if (Array.isArray(rawItens)) {
-        // PocketBase/Goja: campo JSON do SQLite pode chegar como []byte (array de números) —
-        // decodifica; se já vier como array de objetos, usa direto.
-        if (rawItens.length > 0 && typeof rawItens[0] === 'number') {
-          try {
-            const strFromBytes = String.fromCharCode.apply(null, rawItens)
-            const parsedBytes = JSON.parse(strFromBytes)
-            if (Array.isArray(parsedBytes)) contractItems = parsedBytes
-          } catch (_) {}
-        } else {
-          contractItems = rawItens
-        }
-      } else if (rawItens && typeof rawItens === 'object') {
-        try {
-          const strItens = JSON.stringify(rawItens)
-          const p = JSON.parse(strItens)
-          if (Array.isArray(p)) contractItems = p
-        } catch (_) {}
-      }
-      console.log(
-        '[DEBUG_SIM] parse itens_json (montagem): fonte=' +
-          (Array.isArray(rawItens)
-            ? typeof rawItens[0] === 'number'
-              ? '[]byte'
-              : 'array-obj'
-            : typeof rawItens) +
-          ', itens_decodificados=' +
-          contractItems.length,
-      )
-
-      if (Array.isArray(contractItems) && contractItems.length > 0) {
-        // DIAGNÓSTICO: contratos legados podem ter centenas de linhas vazias em itens_json
-        // (ex.: 584 linhas sem nome/valor, gerando itens fantasma "Serviço de Contrato (R$ 0.00)").
-        // A simulação usa SOMENTE linhas com nome real ou valor > 0 — nunca linhas vazias.
-        const validContractItems = contractItems.filter((citF) => {
-          if (!citF || typeof citF !== 'object') return false
-          const nomeF = String(citF.nome || citF.item || citF.descricao || '').trim()
-          const subF =
-            Number(citF.subtotal) || (Number(citF.quantidade) || 1) * (Number(citF.preco) || 0) || 0
-          return nomeF.length > 0 || subF > 0
+      if (isContratoLocacao) {
+        totalServicosReal = valorLocacaoSim
+        servicosItens.push({
+          nome: 'Locação de Equipamentos / Sistemas',
+          quantidade: 1,
+          preco_unitario: valorLocacaoSim,
+          subtotal: valorLocacaoSim,
+          codigo_municipal: '',
+          lc116: '3.01',
         })
         console.log(
-          '[DEBUG_SIM] itens_json brutos=' +
-            contractItems.length +
-            ', válidos=' +
-            validContractItems.length +
-            ' (contrato ' +
+          '[DEBUG_SIM] contrato de locação (' +
             contratoSimulado.getString('numero') +
-            ')',
+            '): item único de locação R$ ' +
+            valorLocacaoSim.toFixed(2) +
+            ' — itens_json da proposta de origem IGNORADO pela regra canônica.',
         )
-        for (let ci = 0; ci < validContractItems.length; ci++) {
-          const cit = validContractItems[ci]
-          if (!cit) continue
-          const citSub =
-            Number(cit.subtotal) || (Number(cit.quantidade) || 1) * (Number(cit.preco) || 0) || 0
-          const citNome = cit.nome || cit.item || cit.descricao || 'Serviço de Contrato'
-          const citLc =
-            cit.lc116 || cit.codigo_lc116 || contratoSimulado.getString('lc116_codigo') || '11.02'
-          const citCodMun = cit.codigo_municipal || '07870'
-          const citTipo = (cit.tipo_item || cit.tipo || '').toLowerCase()
+      }
 
-          if (citTipo === 'produto' || citTipo === 'material') {
-            totalMateriaisReal += citSub
-            produtosItens.push({
-              nome: citNome,
-              quantidade: Number(cit.quantidade) || 1,
-              preco_unitario: Number(cit.preco) || citSub,
-              subtotal: citSub,
-              ncm: cit.ncm || '',
-              cfop: cit.cfop || '',
-            })
+      if (!isContratoLocacao) {
+        let contractItems = []
+        let rawItens = contratoSimulado.get('itens_json')
+        if (typeof rawItens === 'string') {
+          try {
+            contractItems = JSON.parse(rawItens)
+          } catch (_) {}
+        } else if (Array.isArray(rawItens)) {
+          // PocketBase/Goja: campo JSON do SQLite pode chegar como []byte (array de números) —
+          // decodifica; se já vier como array de objetos, usa direto.
+          if (rawItens.length > 0 && typeof rawItens[0] === 'number') {
+            try {
+              const strFromBytes = String.fromCharCode.apply(null, rawItens)
+              const parsedBytes = JSON.parse(strFromBytes)
+              if (Array.isArray(parsedBytes)) contractItems = parsedBytes
+            } catch (_) {}
           } else {
-            totalServicosReal += citSub
-            servicosItens.push({
-              nome: citNome,
-              quantidade: Number(cit.quantidade) || 1,
-              preco_unitario: Number(cit.preco) || citSub,
-              subtotal: citSub,
-              codigo_municipal: citCodMun,
-              lc116: citLc,
+            contractItems = rawItens
+          }
+        } else if (rawItens && typeof rawItens === 'object') {
+          try {
+            const strItens = JSON.stringify(rawItens)
+            const p = JSON.parse(strItens)
+            if (Array.isArray(p)) contractItems = p
+          } catch (_) {}
+        }
+        console.log(
+          '[DEBUG_SIM] parse itens_json (montagem): fonte=' +
+            (Array.isArray(rawItens)
+              ? typeof rawItens[0] === 'number'
+                ? '[]byte'
+                : 'array-obj'
+              : typeof rawItens) +
+            ', itens_decodificados=' +
+            contractItems.length,
+        )
+
+        if (Array.isArray(contractItems) && contractItems.length > 0) {
+          // DIAGNÓSTICO: contratos legados podem ter centenas de linhas vazias em itens_json
+          // (ex.: 584 linhas sem nome/valor, gerando itens fantasma "Serviço de Contrato (R$ 0.00)").
+          // A simulação usa SOMENTE linhas com nome real ou valor > 0 — nunca linhas vazias.
+          const validContractItems = contractItems.filter((citF) => {
+            if (!citF || typeof citF !== 'object') return false
+            const nomeF = String(citF.nome || citF.item || citF.descricao || '').trim()
+            const subF =
+              Number(citF.subtotal) ||
+              (Number(citF.quantidade) || 1) * (Number(citF.preco) || 0) ||
+              0
+            return nomeF.length > 0 || subF > 0
+          })
+          console.log(
+            '[DEBUG_SIM] itens_json brutos=' +
+              contractItems.length +
+              ', válidos=' +
+              validContractItems.length +
+              ' (contrato ' +
+              contratoSimulado.getString('numero') +
+              ')',
+          )
+          for (let ci = 0; ci < validContractItems.length; ci++) {
+            const cit = validContractItems[ci]
+            if (!cit) continue
+            const citSub =
+              Number(cit.subtotal) || (Number(cit.quantidade) || 1) * (Number(cit.preco) || 0) || 0
+            const citNome = cit.nome || cit.item || cit.descricao || 'Serviço de Contrato'
+            const citLc =
+              cit.lc116 || cit.codigo_lc116 || contratoSimulado.getString('lc116_codigo') || '11.02'
+            const citCodMun = cit.codigo_municipal || '07870'
+            const citTipo = (cit.tipo_item || cit.tipo || '').toLowerCase()
+
+            if (citTipo === 'produto' || citTipo === 'material') {
+              totalMateriaisReal += citSub
+              produtosItens.push({
+                nome: citNome,
+                quantidade: Number(cit.quantidade) || 1,
+                preco_unitario: Number(cit.preco) || citSub,
+                subtotal: citSub,
+                ncm: cit.ncm || '',
+                cfop: cit.cfop || '',
+              })
+            } else {
+              totalServicosReal += citSub
+              servicosItens.push({
+                nome: citNome,
+                quantidade: Number(cit.quantidade) || 1,
+                preco_unitario: Number(cit.preco) || citSub,
+                subtotal: citSub,
+                codigo_municipal: citCodMun,
+                lc116: citLc,
+              })
+            }
+          }
+        } else {
+          // Se contrato não tem itens_json estruturado
+          const lcContrato = contratoSimulado.getString('lc116_codigo') || ''
+          const valorContrato = Number(contratoSimulado.getFloat('valor_mensal')) || 0
+          if (valorContrato <= 0 && (!lcContrato || lcContrato.length === 0)) {
+            return e.json(400, {
+              ok: false,
+              error: 'contrato sem fatura e sem itens na composição',
             })
           }
-        }
-      } else {
-        // Se contrato não tem itens_json estruturado
-        const lcContrato = contratoSimulado.getString('lc116_codigo') || ''
-        const valorContrato = Number(contratoSimulado.getFloat('valor_mensal')) || 0
-        if (valorContrato <= 0 && (!lcContrato || lcContrato.length === 0)) {
-          return e.json(400, {
-            ok: false,
-            error: 'contrato sem fatura e sem itens na composição',
+          totalServicosReal = valorContrato
+          servicosItens.push({
+            nome: contratoSimulado.getString('nome') || 'Serviço de Contrato',
+            quantidade: 1,
+            preco_unitario: valorContrato,
+            subtotal: valorContrato,
+            codigo_municipal: '07870',
+            lc116: lcContrato || '11.02',
           })
         }
-        totalServicosReal = valorContrato
-        servicosItens.push({
-          nome: contratoSimulado.getString('nome') || 'Serviço de Contrato',
-          quantidade: 1,
-          preco_unitario: valorContrato,
-          subtotal: valorContrato,
-          codigo_municipal: '07870',
-          lc116: lcContrato || '11.02',
-        })
-      }
+      } // fim if (!isContratoLocacao)
     }
 
     // Se fatura REC-020 com valores específicos conhecidos ou itens separados:
@@ -5494,7 +5545,18 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         })()
       : null
 
-    if (cRecRef) {
+    // LOCAÇÃO (v0.0.624): contrato de locação NUNCA usa itens_json da proposta na
+    // análise de retenção — a fatura nasce com o item único de locação (LC 3.01,
+    // sem retenção). Mesma regra canônica da montagem dos itens.
+    if (cRecRef && isContratoLocacao) {
+      itensParaAnaliseRet = [
+        {
+          nome: 'Locação de Equipamentos / Sistemas',
+          lc116: '3.01',
+          subtotal: valorLocacaoSim,
+        },
+      ]
+    } else if (cRecRef) {
       let rawItens = cRecRef.get('itens_json')
       let parsed = []
       if (typeof rawItens === 'string') {
