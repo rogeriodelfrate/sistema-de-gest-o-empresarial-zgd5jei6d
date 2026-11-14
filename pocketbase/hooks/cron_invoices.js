@@ -9920,54 +9920,60 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       }
     }
 
-    // RODADA 2/v0.0.634 — SIMULAÇÃO POR COMPONENTE TAMBÉM NO CAMINHO DE FATURA:
+    // RODADA 2/v0.0.636 — SIMULAÇÃO POR COMPONENTE TAMBÉM NO CAMINHO DE FATURA:
     // contrato Misto (ex.: CON-006) tem fatura REC- vinculada; a prova da
     // separação de notas por natureza precisa da mesma visão por componente que
     // o caminho só-contrato já tem (mesma lib validada __libFiscalNatureza).
-    // Substitui a visão única (itens da fatura) pelos grupos por natureza de
-    // componentes_json + itens_json. Só aplica quando os grupos decidem (>=1
-    // grupo com valor > 0) — senão mantém 100% do comportamento atual.
-    try {
-      const libNatFat = {
-        decodeJsonField: __inlineFiscalNatDecode,
-        agruparItensPorNatureza: __inlineFiscalNatAgrupar,
-        perfilDaNatureza: __inlineFiscalNatPerfil,
-      }
-      const compsFat = libNatFat.decodeJsonField(contratoSimulado.get('componentes_json'))
-      const itensFat = libNatFat.decodeJsonField(contratoSimulado.get('itens_json'))
-      const fontesFat = compsFat.concat(itensFat)
-      const gruposFat = fontesFat.length > 0 ? libNatFat.agruparItensPorNatureza(fontesFat) : []
-      if (gruposFat.length > 0) {
-        servicosItens.length = 0
-        totalServicosReal = 0
-        for (let gf = 0; gf < gruposFat.length; gf++) {
-          const gr = gruposFat[gf]
-          const perfil = libNatFat.perfilDaNatureza(gr.natureza)
-          const nomeGrupo =
-            perfil.rotulo + (gr.itens[0] && gr.itens[0].nome ? ' — ' + gr.itens[0].nome : '')
-          totalServicosReal = Math.round((totalServicosReal + gr.valor) * 100) / 100
-          servicosItens.push({
-            nome: nomeGrupo,
-            quantidade: 1,
-            preco_unitario: gr.valor,
-            subtotal: gr.valor,
-            codigo_municipal: perfil.codigo_municipal,
-            lc116: perfil.lc116,
-            natureza: gr.natureza,
-            itens: gr.itens,
-          })
+    // CORREÇÃO ESTRUTURAL (v0.0.636): (1) o bloco só roda QUANDO HÁ FATURA —
+    // sem fatura, o caminho só-contrato (RODADA 2/v0.0.630, componentes_json
+    // como fonte única) já decidiu e NUNCA pode ser sobrescrito (era o bug que
+    // fazia a prova de CON-007 de locação voltar a cIndOp 100301 com itens da
+    // proposta herdada); (2) a fonte é SOMENTE componentes_json — itens_json
+    // (linhas herdadas da R1, com nomes legados) NUNCA re-entra na separação,
+    // pois a regra canônica por componente já cobre os mesmos valores.
+    if (invoice && contratoSimulado) {
+      try {
+        const libNatFat = {
+          decodeJsonField: __inlineFiscalNatDecode,
+          agruparItensPorNatureza: __inlineFiscalNatAgrupar,
+          perfilDaNatureza: __inlineFiscalNatPerfil,
         }
-        console.log(
-          '[PROVA_NATUREZA] simulação por componente, fatura ' +
-            invoice.getString('numero') +
-            ' (' +
-            contratoSimulado.getString('numero') +
-            '): grupos=' +
-            gruposFat.map((g) => g.natureza + ' R$ ' + g.valor.toFixed(2)).join(' | '),
+        const compsFat = libNatFat.decodeJsonField(contratoSimulado.get('componentes_json'))
+        const gruposFat = compsFat.length > 0 ? libNatFat.agruparItensPorNatureza(compsFat) : []
+        if (gruposFat.length > 0) {
+          servicosItens.length = 0
+          totalServicosReal = 0
+          for (let gf = 0; gf < gruposFat.length; gf++) {
+            const gr = gruposFat[gf]
+            const perfil = libNatFat.perfilDaNatureza(gr.natureza)
+            const nomeGrupo =
+              perfil.rotulo + (gr.itens[0] && gr.itens[0].nome ? ' — ' + gr.itens[0].nome : '')
+            totalServicosReal = Math.round((totalServicosReal + gr.valor) * 100) / 100
+            servicosItens.push({
+              nome: nomeGrupo,
+              quantidade: 1,
+              preco_unitario: gr.valor,
+              subtotal: gr.valor,
+              codigo_municipal: perfil.codigo_municipal,
+              lc116: perfil.lc116,
+              natureza: gr.natureza,
+              itens: gr.itens,
+            })
+          }
+          console.log(
+            '[PROVA_NATUREZA] simulação por componente, fatura ' +
+              invoice.getString('numero') +
+              ' (' +
+              contratoSimulado.getString('numero') +
+              '): grupos=' +
+              gruposFat.map((g) => g.natureza + ' R$ ' + g.valor.toFixed(2)).join(' | '),
+          )
+        }
+      } catch (errNatFat) {
+        console.error(
+          '[PROVA_NATUREZA] FALHA (bloco por componente na fatura): ' + String(errNatFat),
         )
       }
-    } catch (errNatFat) {
-      console.error('[PROVA_NATUREZA] FALHA (bloco por componente na fatura): ' + String(errNatFat))
     }
 
     // Se fatura REC-020 com valores específicos conhecidos ou itens separados:
