@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-14T22:43:59.704Z",
+  "generatedAt": "2026-11-15T14:34:14.695Z",
   "collections": [
     {
       "name": "users",
@@ -691,6 +691,12 @@
         {
           "name": "recorrente",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cest",
+          "type": "text",
           "required": false,
           "system": false
         }

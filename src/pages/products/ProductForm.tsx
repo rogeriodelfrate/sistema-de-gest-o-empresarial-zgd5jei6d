@@ -137,6 +137,7 @@ export default function ProductForm() {
     aliquota_ipi: 0,
     sujeito_a_st: false,
     estados_st: [] as string[],
+    cest: '',
   })
 
   // Carregar grupos, subgrupos, unidades, fornecedores e dados se for edição
@@ -317,6 +318,7 @@ export default function ProductForm() {
             aliquota_ipi: rec.aliquota_ipi || 0,
             sujeito_a_st: Boolean(rec.sujeito_a_st),
             estados_st: Array.isArray(rec.estados_st) ? rec.estados_st : [],
+            cest: rec.cest || '',
           })
         } else {
           // Gerar código sequencial automático conforme o tipo inicial
@@ -519,6 +521,7 @@ export default function ProductForm() {
         payload.aliquota_ipi = Number(formData.aliquota_ipi) || 0
         payload.sujeito_a_st = Boolean(formData.sujeito_a_st)
         payload.estados_st = Array.isArray(formData.estados_st) ? formData.estados_st : []
+        payload.cest = formData.cest?.trim() || ''
       }
 
       if (isEditing && id) {
@@ -1870,6 +1873,25 @@ export default function ProductForm() {
                         </p>
                       </div>
                     </div>
+                  </div>
+                </div>
+
+                {/* CEST (Convênio ICMS 142/2018) — 7 dígitos */}
+                <div className="md:col-span-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">CEST (7 dígitos)</Label>
+                    <Input
+                      value={formData.cest}
+                      onChange={(e) => setFormData({ ...formData, cest: e.target.value })}
+                      placeholder="Ex: 12.004.00"
+                      className="h-9 text-xs font-mono"
+                      maxLength={9}
+                      title="Código Especificador da Substituição Tributária — Convênio ICMS 142/2018"
+                    />
+                    <p className="text-[10px] text-slate-500 leading-relaxed">
+                      Preenchido quando o produto é passível de ST (cláusula 20ª do Convênio ICMS
+                      142/2018). A ST efetiva por UF é gerida em <em>estados de ST</em>, fora daqui.
+                    </p>
                   </div>
                 </div>
               </div>

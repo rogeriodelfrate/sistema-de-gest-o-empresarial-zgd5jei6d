@@ -792,6 +792,15 @@ export default function ProductsList() {
                                   NCM: {p.ncm} {p.cfop ? `| CFOP: ${p.cfop}` : ''}
                                 </span>
                               )}
+                              {p.cest && (
+                                <span
+                                  className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0 h-4 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold font-mono"
+                                  title="CEST — Convênio ICMS 142/2018 (passível de ST)"
+                                >
+                                  CEST {p.cest}
+                                  {p.sujeito_a_st ? ' · ST' : ''}
+                                </span>
+                              )}
                             </td>
                             <td className="px-4 py-3.5">
                               {p.expand?.grupo ? (

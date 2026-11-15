@@ -242,6 +242,7 @@ export interface ProductModel extends RecordModel {
   aliquota_ipi?: number
   sujeito_a_st?: boolean // Item 1778000003: Sujeito à Substituição Tributária (ICMS-ST)
   estados_st?: string[] // Estados onde o produto possui regime de ST
+  cest?: string // Convênio ICMS 142/2018 — Código Especificador da Substituição Tributária (7 dígitos)
   // Novos campos:
   markup?: number // Item 6
   marca?: string // Marca do produto (Intelbras, Hikvision, etc.)
