@@ -59,6 +59,7 @@ import { NcmCombobox } from '@/components/products/NcmCombobox'
 import { Lc116Combobox } from '@/components/products/Lc116Combobox'
 import { SerialNumberInput } from '@/components/common/SerialNumberInput'
 import { NfseNacionalCombobox } from '@/components/products/NfseNacionalCombobox'
+import { calcularCestAutomatico } from '@/lib/cestAuto'
 
 const UNIDADES_PRODUTO = ['UN', 'Pç', 'CX', 'M', 'BR', 'KG', 'M²', 'L', 'PAR']
 const UNIDADES_SERVICO = ['H', 'SERVIÇO', 'DIA', 'MÊS', 'UN', 'M²', 'PONTOS']
@@ -138,7 +139,22 @@ export default function ProductForm() {
     sujeito_a_st: false,
     estados_st: [] as string[],
     cest: '',
+    // Preenchimento automático CEST/ST: valor carregado do banco (referência de
+    // "não editado manualmente"); não é campo de formulário, só de transporte.
+    cest_original: '',
   })
+
+  // Recalcula CEST + ST automaticamente sempre que o NCM muda (Conv. 142/2018).
+  // Respeita CEST digitado manualmente (lib cestAuto.ts; backend reforça no save).
+  const handleNcmChange = (val: string) => {
+    setFormData((prev) => {
+      const resultado = calcularCestAutomatico(
+        { ...prev, ncm: val, tipo: 'Produto' },
+        prev.cest_original,
+      )
+      return { ...prev, ncm: val, cest: resultado.cest, sujeito_a_st: resultado.sujeito_a_st }
+    })
+  }
 
   // Carregar grupos, subgrupos, unidades, fornecedores e dados se for edição
   useEffect(() => {
@@ -319,6 +335,9 @@ export default function ProductForm() {
             sujeito_a_st: Boolean(rec.sujeito_a_st),
             estados_st: Array.isArray(rec.estados_st) ? rec.estados_st : [],
             cest: rec.cest || '',
+            // Preenchimento automático CEST/ST: valor carregado do banco,
+            // marcador de "não editado manualmente" (lib cestAuto.ts).
+            cest_original: rec.cest || '',
           })
         } else {
           // Gerar código sequencial automático conforme o tipo inicial
@@ -519,9 +538,17 @@ export default function ProductForm() {
         payload.nao_faturavel = false
         payload.aliquota_icms = Number(formData.aliquota_icms) || 0
         payload.aliquota_ipi = Number(formData.aliquota_ipi) || 0
-        payload.sujeito_a_st = Boolean(formData.sujeito_a_st)
+        // Preenchimento automático CEST/ST (lib cestAuto.ts, refletido também no hook)
+        const resultadoCest = calcularCestAutomatico(
+          { ...formData, tipo: 'Produto' },
+          formData.cest_original,
+        )
+        payload.sujeito_a_st = resultadoCest.sujeito_a_st
         payload.estados_st = Array.isArray(formData.estados_st) ? formData.estados_st : []
-        payload.cest = formData.cest?.trim() || ''
+        payload.cest = resultadoCest.cest
+        // Marcador de "valor carregado do banco": o hook usa para distinguir
+        // digitação manual de preenchimento automático (nunca persistido).
+        payload.cest_original = formData.cest_original || ''
       }
 
       if (isEditing && id) {
@@ -1774,7 +1801,7 @@ export default function ProductForm() {
                   </div>
                   <NcmCombobox
                     value={formData.ncm}
-                    onChange={(val) => setFormData({ ...formData, ncm: val })}
+                    onChange={handleNcmChange}
                     placeholder="0000.00.00"
                   />
                 </div>
@@ -1884,6 +1911,7 @@ export default function ProductForm() {
                       value={formData.cest}
                       onChange={(e) => setFormData({ ...formData, cest: e.target.value })}
                       placeholder="Ex: 12.004.00"
+                      autoComplete="off"
                       className="h-9 text-xs font-mono"
                       maxLength={9}
                       title="Código Especificador da Substituição Tributária — Convênio ICMS 142/2018"
@@ -1891,6 +1919,8 @@ export default function ProductForm() {
                     <p className="text-[10px] text-slate-500 leading-relaxed">
                       Preenchido quando o produto é passível de ST (cláusula 20ª do Convênio ICMS
                       142/2018). A ST efetiva por UF é gerida em <em>estados de ST</em>, fora daqui.
+                      Se o NCM estiver nos anexos do Convênio, o CEST e o "sujeito à ST" são
+                      preenchidos automaticamente (CEST digitado manualmente prevalece).
                     </p>
                   </div>
                 </div>
