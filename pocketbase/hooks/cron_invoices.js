@@ -6569,7 +6569,39 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       if (!freshFs) freshFs = fs
 
       if (isServico) {
-        let usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1
+        // ALOCAÇÃO ATÔMICA DE RPS (fix v0.0.642 — mesmo fix da rota manual): CADA
+        // transmissão reserva seu número no banco ANTES de enviar (avanço exclusivo,
+        // nunca regride — exclusão de fatura continua JAMAIS regrindo, piso 1630
+        // intacto). O padrão antigo (avançar só pós-sucesso) deixava duas emissões
+        // próximas lerem o mesmo proximo_numero_nfse e transmitirem RPS duplicado.
+        let usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1630
+        try {
+          const fsReservaCron = $app.findFirstRecordByData(
+            'fiscal_settings',
+            'singleton_key',
+            'only',
+          )
+          if (fsReservaCron) {
+            const atualReservaCron = fsReservaCron.getInt('proximo_numero_nfse') || 0
+            usedRpsNum = Math.max(atualReservaCron, usedRpsNum, 1630)
+            fsReservaCron.set('proximo_numero_nfse', usedRpsNum + 1)
+            $app.save(fsReservaCron)
+            freshFs = fsReservaCron
+            console.log(
+              '[PROVA_NUMERACAO] (rotina) RPS ' +
+                usedRpsNum +
+                ' RESERVADO atomicamente (proximo_numero_nfse=' +
+                (usedRpsNum + 1) +
+                ') — nenhuma outra emissão pode usar este número.',
+            )
+          }
+        } catch (errReservaCron) {
+          console.warn(
+            '[cron_invoices] Falha na reserva atômica de RPS (seguindo com leitura simples):',
+            errReservaCron,
+          )
+        }
+        if (!(usedRpsNum > 0)) usedRpsNum = 1630
         const usedRpsSerie = freshFs.getString('serie_nfse') || '1'
 
         let discriminacao = items

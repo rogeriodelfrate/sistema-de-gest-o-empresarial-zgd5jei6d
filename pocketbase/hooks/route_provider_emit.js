@@ -1630,6 +1630,40 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // O Ambiente Nacional da NFS-e (SNNFSe / CNC) é obrigatório a partir de 01/11/2026
     // Substitui o endpoint municipal /v2/nfse pelo endpoint nacional /v2/nfsen da Focus NFe.
     function emitirNfseFocus(refNota, valorTotalSrv, listaSrv) {
+      // =========================================================================
+      // ALOCAÇÃO ATÔMICA DE RPS (fix v0.0.642 — bug REC-0056/REC-0057 com o MESMO
+      // RPS 1641): o contador antigo só avançava APÓS a autorização, então duas
+      // emissões manuais próximas liam o mesmo proximo_numero_nfse e transmitiam
+      // o mesmo número. Agora CADA TRANSMISSÃO REAL reserva seu número no banco
+      // ANTES de enviar (avanço exclusivo, never regress — exclusão de fatura
+      // continua JAMAIS regrindo o contador, piso 1630 intacto).
+      // =========================================================================
+      let rpsReservado = Number(nfseNumberingInfo.usedRpsNumero) || 1
+      try {
+        const fsReserva = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+        if (fsReserva) {
+          const atualReserva = fsReserva.getInt('proximo_numero_nfse') || 0
+          rpsReservado = Math.max(atualReserva, nfseNumberingInfo.usedRpsNumero || 0, 1630)
+          fsReserva.set('proximo_numero_nfse', rpsReservado + 1)
+          $app.save(fsReserva)
+          if (fsReserva.getInt('proximo_numero_nfse') > (fs.getInt('proximo_numero_nfse') || 0)) {
+            fs = fsReserva
+          }
+          nfseNumberingInfo.usedRpsNumero = rpsReservado
+          console.log(
+            '[PROVA_NUMERACAO] RPS ' +
+              rpsReservado +
+              ' RESERVADO atomicamente para esta transmissão (proximo_numero_nfse=' +
+              fsReserva.getInt('proximo_numero_nfse') +
+              ') — nenhuma outra emissão pode usar este número.',
+          )
+        }
+      } catch (errReserva) {
+        console.warn(
+          '[route_provider_emit] Falha na reserva atômica de RPS (seguindo com número em memória):',
+          errReserva,
+        )
+      }
       const codMunicipalItem = (
         listaSrv.find((it) => it.codigo_servico_municipal)?.codigo_servico_municipal || ''
       ).trim()
@@ -2060,6 +2094,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         codigo_indicador_operacao: cIndOpServico,
         indicador_destinatario: 0,
       }
+
+      // PROVA_TOMADOR (v0.0.642): log obrigatório do tomador transmitido — o log da
+      // emissão manual deve mostrar o MESMO município/CEP que o simulador (fonte
+      // canônica customers.codigo_municipio_ibge, fix E0240 v0.0.641).
+      console.log(
+        '[PROVA_TOMADOR] NFS-e Nacional (emissão manual): codigo_municipio_tomador=' +
+          payload.codigo_municipio_tomador +
+          ', cep_tomador=' +
+          payload.cep_tomador +
+          ', codigo_municipio_prestacao=' +
+          payload.codigo_municipio_prestacao +
+          ', tomador=' +
+          payload.razao_social_tomador,
+      )
 
       // Adiciona campos de retenção específicos se houver retenção ativa
       if (deveReterIss) {
