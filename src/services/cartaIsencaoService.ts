@@ -32,6 +32,44 @@ export function isClienteOrgaoPublicoSemRetencao(client?: Partial<CustomerModel>
  * 1. O cliente vinculado (via expand ou objeto) é "Órgão Público sem Retenção".
  * 2. A fatura contempla prestação de serviços (tipo === 'servico', valor_servicos > 0, ou fatura mista).
  */
+// Guarda de emissão autorizada (v0.0.653, regra do usuário verbatim): a Carta de
+// Isenção só pode ser gerada DEPOIS da confirmação e autorização da nota de
+// SERVIÇO. Nota de PRODUTO nunca gera carta. Reproduz a tabela de status
+// autorizados do motor fiscal (nfe_consultar / emit): NFS-e não rejeitada, não
+// cancelada, com número no provedor = autorizada.
+const STATUS_NAO_AUTORIZADOS = [
+  'rascunho',
+  'pendente',
+  'aguardando emissão',
+  'aguardando emissao',
+  'aguardando nfe',
+  'aguardando nfse',
+  'erro na emissão',
+  'erro na emissao',
+  'erro na transmissão',
+  'erro na transmissao',
+  'rejeitada',
+  'rejeitado',
+  'cancelada',
+  'cancelado',
+  'cancelamento solicitado',
+]
+
+export function isNotaServicoAutorizada(invoice?: InvoiceModel | null): boolean {
+  if (!invoice) return false
+  // Regra do usuário: nota de PRODUTO nunca gera carta (nem fatura mista).
+  if (invoice.tipo === 'produto') return false
+  if (Number(invoice.valor_servicos || 0) <= 0) return false
+  // Sem número no provedor não existe nota autorizada (nem protocolo em curso).
+  const refProvedor = String(invoice.numero_provedor || '').trim()
+  if (!refProvedor) return false
+  const st = String(invoice.status || '')
+    .trim()
+    .toLowerCase()
+  if (STATUS_NAO_AUTORIZADOS.includes(st)) return false
+  return true
+}
+
 export function isCartaIsencaoApplicable(
   invoice?: InvoiceModel | null,
   clientOverride?: CustomerModel | null,
@@ -39,14 +77,8 @@ export function isCartaIsencaoApplicable(
   if (!invoice) return false
   const client = clientOverride || invoice.expand?.cliente || null
   if (!isClienteOrgaoPublicoSemRetencao(client)) return false
-
-  // Se for explicitamente apenas produto e não tiver valor de serviços, não se aplica
-  if (invoice.tipo === 'produto' && (!invoice.valor_servicos || invoice.valor_servicos <= 0)) {
-    return false
-  }
-
-  // É fatura de serviço ou contém serviços
-  return true
+  // Guarda v0.0.653: somente nota de SERVIÇO AUTORIZADA gera a carta.
+  return isNotaServicoAutorizada(invoice)
 }
 
 const PALETTE = {
@@ -77,7 +109,8 @@ const MESES_PT = [
 
 /**
  * Converte data para string por extenso no padrão do modelo:
- * "São Paulo, [dia] de [Mês] de [ano]"
+ * "São Paulo, [dia] de [Mês] de [ano]" — mês por extenso (ex.: "Junho"),
+ * exatamente como no gabarito ("São Paulo,19 de Junho de 2026").
  */
 export function formatDataExtensoSaoPaulo(dateVal?: string | Date | null): string {
   let d = new Date()
@@ -121,6 +154,8 @@ export function formatDataExtensoSaoPaulo(dateVal?: string | Date | null): strin
  * backend: GET /backend/v1/fiscal/simulate-carta-isencao). Nenhum dado do tomador é
  * fixo: nome/razão social, CNPJ, endereço e município vêm SEMPRE do cadastro do
  * cliente; número da nota vem da fatura; a data é a da emissão (ou a corrente).
+ * FIEL AO GABARITO do usuário ("CARTA DE ISENÇÃO Escolas"): único texto variável é
+ * o nome da escola (tomador); data é a da emissão. Assinaturas constantes.
  */
 export interface CartaIsencaoTextoInput {
   invoice?: { numero?: string; numero_provedor?: string; cliente_nome?: string } | null
@@ -145,7 +180,17 @@ export interface CartaIsencaoTexto {
   assinatura1Cnpj: string
   assinatura2Nome: string
   assinatura2Responsavel: string
+  rodapeContabilidade: string[]
 }
+
+// Rodapé do bloco contábil — linhas constantes do modelo oficial assinado
+// (gabarito "CARTA DE ISENÇÃO Escolas"): dados da contabilidade assinante.
+const RODAPE_CONTABILIDADE_MODELO = [
+  'NOBILIS ASSESSORIA CONTABIL S/S LTDA',
+  'CNPJ: 08.268.102/0001-02 CRC: 2SP024268',
+  'Endereço: Av. Jabaquara, 99 – conj.25, Mirandópolis – São Paulo - SP',
+  'Tel.: (11) 5594-1832 / (11) 5583-2800',
+]
 
 // Dados do EMITENTE conforme o modelo oficial assinado (RD Engenharia) — são dados
 // constantes da própria emitente (não variam entre tomadores).
@@ -156,7 +201,7 @@ const EMITENTE_MODELO = {
 }
 
 const SIGNATARIOS_MODELO = {
-  empresaCnpjLinha: 'CNPJ: 34.324.237/00001-40',
+  empresaCnpjLinha: 'CNPJ: 34.324.237/0001-40',
   contabilidade: 'NOBILIS ASSESSORIA CONTÁBIL',
   contador: 'ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5',
 }
@@ -192,25 +237,27 @@ export function buildCartaIsencaoTexto(input: CartaIsencaoTextoInput): CartaIsen
   const paragrafo1 =
     `${EMITENTE_MODELO.nome}, com sede ${EMITENTE_MODELO.endereco}, inscrita sob o CNPJ ${EMITENTE_MODELO.cnpj} DECLARA à ${nomeTomador}, ` +
     `para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, ` +
-    `a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 1008, que é regularmente inscrita no ` +
+    `a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 2009, que é regularmente inscrita no ` +
     `Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, ` +
     `de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III.`
 
+  // Grafia 100% fiel ao gabarito: "sem prejuízo do disposto NO art. 32" (antes "do").
   const paragrafo2 =
     'O signatário é representante legal desta empresa, assumindo o compromisso de informar à pessoa jurídica pagadora, imediatamente, ' +
     'eventual desenquadramento da presente situação e está ciente de que a falsidade na prestação destas informações, sem prejuízo do ' +
-    'disposto do art. 32 da Lei nº 9.430, de 1996, o sujeitará, juntamente com as demais pessoas que para ela concorrem às penalidades ' +
+    'disposto no art. 32 da Lei nº 9.430, de 1996, o sujeitará, juntamente com as demais pessoas que para ela concorrem às penalidades ' +
     'previstas na legislação criminal e tributária, relativas à falsidade ideológica (art. 299 do Código Penal) e ao crime contra ordem ' +
     'tributária (art. 1º da Lei nº 8.137, de 27 de dezembro de 1990).'
 
-  const rodape = input.invoice?.numero
-    ? `Documento vinculado à fatura ${input.invoice.numero}${input.invoice.numero_provedor ? ` (NFS-e: ${input.invoice.numero_provedor})` : ''}`
-    : 'Carta de Isenção emitida em conformidade com o art. 31 da Lei nº 8.212/1991'
+  // Rodapé: o gabarito não tem texto extra de conformidade nem nº de fatura —
+  // mantém apenas as assinaturas e a identificação da contabilidade. Campo
+  // preservado vazio para compatibilidade com o PDF builder existente.
+  const rodape = ''
 
   return {
     dataExtenso: formatDataExtensoSaoPaulo(input.dataEmissao),
-    titulo: 'CARTA DE ISENÇÃO DE RETENÇÃO',
-    subtitulo: 'NFS-e de Serviços — Simples Nacional (Anexo III)',
+    titulo: 'CARTA DE ISENÇÃO',
+    subtitulo: '',
     destinatarioIntro: 'Ilmo.',
     nomeTomador,
     documentoTomador,
@@ -222,6 +269,7 @@ export function buildCartaIsencaoTexto(input: CartaIsencaoTextoInput): CartaIsen
     assinatura1Cnpj: SIGNATARIOS_MODELO.empresaCnpjLinha,
     assinatura2Nome: SIGNATARIOS_MODELO.contabilidade,
     assinatura2Responsavel: SIGNATARIOS_MODELO.contador,
+    rodapeContabilidade: RODAPE_CONTABILIDADE_MODELO,
   }
 }
 
@@ -410,12 +458,12 @@ export class CartaIsencaoPdfBuilder {
 
     // =========================================================================
     // 3. PRIMEIRO PARÁGRAFO DECLARATÓRIO (VERBATIM CONFORME MODELO ASSINADO)
-    // Nota: grafia original preservada na íntegra ("Lei nº 11.933 de 1008")
+    // Nota: referência legal corrigida para a redação oficial ("Lei nº 11.933 de 2009")
     // =========================================================================
     // Montagem das partes:
     // Parte 1 (Regular): "R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA, com sede R ANTONIO DE SOUZA CAMPOS, 22 SALA 3, inscrita sob o CNPJ 34.324.237/0001-40 DECLARA à "
     // Parte 2 (Bold): "[NOME DO CLIENTE]"
-    // Parte 3 (Regular): ", para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 1008, que é regularmente inscrita no Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III."
+    // Parte 3 (Regular): ", para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 2009, que é regularmente inscrita no Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III."
     const corpoParagrafo1 = texto.paragrafo1
 
     const linhasP1 = wrapTextByFont(corpoParagrafo1, this.contentWidth, this.fontRegular, 10.5)
@@ -530,13 +578,27 @@ export class CartaIsencaoPdfBuilder {
 
     const sign2Line2 = texto.assinatura2Responsavel
     const sign2Line2W = this.fontBold.widthOfTextAtSize(sign2Line2, 9.5)
-    page.drawText(sign2Line2, {
+    page.drawText(sanitizeWinAnsiText(sign2Line2), {
       x: lineX + (lineWidth - sign2Line2W) / 2,
       y: curY,
       size: 9.5,
       font: this.fontBold,
       color: PALETTE.slateDark,
     })
+
+    // Rodapé do bloco contábil — linhas constantes do gabarito (dados da NOBILIS),
+    // sem assinatura própria: identificação abaixo do contador.
+    curY -= 20
+    for (const linha of texto.rodapeContabilidade) {
+      page.drawText(sanitizeWinAnsiText(linha), {
+        x: this.margin,
+        y: curY,
+        size: 8,
+        font: this.fontRegular,
+        color: PALETTE.slateDark,
+      })
+      curY -= 11
+    }
 
     // =========================================================================
     // 7. RODAPÉ INSTITUCIONAL DISCRETO COM IDENTIFICAÇÃO DA FATURA / NFS-E

@@ -96,27 +96,30 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-carta-isencao', (e) => {
     }
 
     // ===== Dados do EMITENTE (constantes da própria emitente — não variam entre tomadores).
-    // Fonte canônica: company_settings (com fallback ao modelo oficial assinado).
-    var EMITENTE_FALLBACK = {
+    // FONTE CANÔNICA = GABARITO oficial assinado (DOCX "CARTA DE ISENÇÃO Escolas"),
+    // espelhado do serviço frontend (src/services/cartaIsencaoService.ts) — NÃO lê
+    // company_settings: o cadastro vivo usa nome fantasia/endereço formatado, que
+    // diverge do modelo assinado e a carta tem que sair idêntica ao documento.
+    var EMITENTE_MODELO = {
       nome: 'R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA',
       cnpj: '34.324.237/0001-40',
       endereco: 'R ANTONIO DE SOUZA CAMPOS, 22 SALA 3',
     }
-    var em = Object.assign({}, EMITENTE_FALLBACK)
-    try {
-      var cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
-      if (cs) {
-        if (cs.getString('nome')) em.nome = cs.getString('nome')
-        if (cs.getString('cnpj')) em.cnpj = cs.getString('cnpj')
-        if (cs.getString('endereco')) em.endereco = cs.getString('endereco')
-      }
-    } catch (_) {}
+    var em = Object.assign({}, EMITENTE_MODELO)
 
     var SIGNATARIOS = {
-      empresaCnpjLinha: 'CNPJ: 34.324.237/00001-40', // grafia original preservada do modelo
+      empresaCnpjLinha: 'CNPJ: 34.324.237/0001-40', // mesma grafia do gabarito (34.324.237/0001-40)
       contabilidade: 'NOBILIS ASSESSORIA CONTÁBIL',
       contador: 'ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5',
     }
+    // Rodapé do bloco contábil — linhas constantes do gabarito oficial
+    // ("CARTA DE ISENÇÃO Escolas", DOCX anexado pelo usuário).
+    var RODAPE_CONTABILIDADE = [
+      'NOBILIS ASSESSORIA CONTABIL S/S LTDA',
+      'CNPJ: 08.268.102/0001-02 CRC: 2SP024268',
+      'Endereço: Av. Jabaquara, 99 – conj.25, Mirandópolis – São Paulo - SP',
+      'Tel.: (11) 5594-1832 / (11) 5583-2800',
+    ]
 
     var REGIME = 'orgao_publico_sem_retencao'
 
@@ -138,15 +141,17 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-carta-isencao', (e) => {
         em.cnpj +
         ' DECLARA à ' +
         nomeTomador +
-        ', para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 1008, que é regularmente inscrita no Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III.'
+        ', para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 2009, que é regularmente inscrita no Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III.'
+      // Grafia fiel ao gabarito: "sem prejuízo do disposto NO art. 32".
       var paragrafo2 =
-        'O signatário é representante legal desta empresa, assumindo o compromisso de informar à pessoa jurídica pagadora, imediatamente, eventual desenquadramento da presente situação e está ciente de que a falsidade na prestação destas informações, sem prejuízo do disposto do art. 32 da Lei nº 9.430, de 1996, o sujeitará, juntamente com as demais pessoas que para ela concorrem às penalidades previstas na legislação criminal e tributária, relativas à falsidade ideológica (art. 299 do Código Penal) e ao crime contra ordem tributária (art. 1º da Lei nº 8.137, de 27 de dezembro de 1990).'
+        'O signatário é representante legal desta empresa, assumindo o compromisso de informar à pessoa jurídica pagadora, imediatamente, eventual desenquadramento da presente situação e está ciente de que a falsidade na prestação destas informações, sem prejuízo do disposto no art. 32 da Lei nº 9.430, de 1996, o sujeitará, juntamente com as demais pessoas que para ela concorrem às penalidades previstas na legislação criminal e tributária, relativas à falsidade ideológica (art. 299 do Código Penal) e ao crime contra ordem tributária (art. 1º da Lei nº 8.137, de 27 de dezembro de 1990).'
       return {
         customer_id: rec.id,
         regime_tributario_tomador: rec.getString('regime_tributario_tomador') || '',
         dataExtenso: dataExtenso,
-        titulo: 'CARTA DE ISENÇÃO DE RETENÇÃO',
-        subtitulo: 'NFS-e de Serviços — Simples Nacional (Anexo III)',
+        titulo: 'CARTA DE ISENÇÃO',
+        subtitulo: '',
+        rodapeContabilidade: RODAPE_CONTABILIDADE,
         destinatarioIntro: 'Ilmo.',
         nomeTomador: nomeTomador,
         documentoTomador: documentoTomador,
@@ -154,16 +159,13 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-carta-isencao', (e) => {
         municipioIbge: rec.getString('codigo_municipio_ibge') || '',
         paragrafo1: paragrafo1,
         paragrafo2: paragrafo2,
-        rodape: 'Carta de Isenção emitida em conformidade com o art. 31 da Lei nº 8.212/1991',
+        rodape: '',
         assinatura1Nome: em.nome,
         assinatura1Cnpj: SIGNATARIOS.empresaCnpjLinha,
         assinatura2Nome: SIGNATARIOS.contabilidade,
         assinatura2Responsavel: SIGNATARIOS.contador,
         textoCompleto: [
           dataExtenso,
-          '',
-          'CARTA DE ISENÇÃO DE RETENÇÃO',
-          'NFS-e de Serviços — Simples Nacional (Anexo III)',
           '',
           'Ilmo.',
           nomeTomador,
@@ -174,6 +176,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-carta-isencao', (e) => {
           '',
           paragrafo2,
           '',
+          dataExtenso,
+          '',
           '________________________________________',
           em.nome,
           SIGNATARIOS.empresaCnpjLinha,
@@ -181,7 +185,10 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-carta-isencao', (e) => {
           '________________________________________',
           SIGNATARIOS.contabilidade,
           SIGNATARIOS.contador,
-        ].join('\n'),
+          '',
+        ]
+          .concat(RODAPE_CONTABILIDADE)
+          .join('\n'),
       }
     }
 
