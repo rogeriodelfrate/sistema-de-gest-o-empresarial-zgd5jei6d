@@ -1098,10 +1098,25 @@ routerAdd(
             }
             const motivos = []
 
-            // (1) Conferência de ref: a nota consultada deve ser a da própria fatura
+            // (1) Conferência de ref: a nota consultada deve ser a da própria fatura.
+            // v0.0.649: fatura multi-ref guarda refs unidas por ';' (ex.
+            // REC005_PRD_x;REC005_SRV_y) — a consulta de UMA ref confere se
+            // focusData.ref bate com QUALQUER parte ou com a ref consultada.
             const refNota = String(focusData.ref || '').trim()
             const refFatura = String(invoice.getString('numero_provedor') || '').trim()
-            const refConferem = !!refNota && !!refFatura && refNota === refFatura
+            const partesRefFatura = refFatura
+              .split(';')
+              .map(function (p) {
+                return p.trim()
+              })
+              .filter(function (p) {
+                return !!p
+              })
+            const refConferem =
+              !!refNota &&
+              !!refFatura &&
+              (partesRefFatura.indexOf(refNota) !== -1 ||
+                refNota === String(numProvedorParam || '').trim())
             if (refNota && refFatura && !refConferem) {
               motivos.push(
                 'ref da nota consultada (' +
@@ -1833,10 +1848,24 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
       }
       const motivos = []
 
-      // (1) Conferência de ref: a nota consultada deve ser a da própria fatura
+      // (1) Conferência de ref: a nota consultada deve ser a da própria fatura.
+      // v0.0.649: fatura multi-ref guarda refs unidas por ';' (ex.
+      // REC005_PRD_x;REC005_SRV_y) — a consulta de UMA ref confere se
+      // focusData.ref bate com QUALQUER parte ou com a ref consultada.
       const refNota = String(focusData.ref || '').trim()
       const refFatura = String(invoice.getString('numero_provedor') || '').trim()
-      const refConferem = !!refNota && !!refFatura && refNota === refFatura
+      const partesRefFatura = refFatura
+        .split(';')
+        .map(function (p) {
+          return p.trim()
+        })
+        .filter(function (p) {
+          return !!p
+        })
+      const refConferem =
+        !!refNota &&
+        !!refFatura &&
+        (partesRefFatura.indexOf(refNota) !== -1 || refNota === String(refAlvo || '').trim())
       if (refNota && refFatura && !refConferem) {
         motivos.push(
           'ref da nota consultada (' +
