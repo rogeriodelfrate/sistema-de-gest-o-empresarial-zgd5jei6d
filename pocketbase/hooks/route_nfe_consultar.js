@@ -1563,30 +1563,43 @@ routerAdd(
           // Divergência de conciliação (guarda estrutural v0.0.600 / contaminação REC-0052):
           // NADA do provedor foi gravado na fatura; a divergência cai no historico_status
           // pelo bloco de histórico padrão abaixo (consultaMensagem já contém o motivo).
+          // CORREÇÃO ESTRUTURAL REC-0057: a mensagem derivada do STATUS REAL do provedor
+          // (autorizada, cancelada, processando ou REJEIÇÃO com código/motivo da SEFAZ)
+          // tem precedência — o fallback de transporte HTTP abaixo nunca a sobrescreve.
+          // Antes, um HTTP 200 com rejeição (ex. E0240) recebia o texto genérico
+          // "Consulta ao provedor retornou HTTP 200", mascarando o motivo verdadeiro
+          // na resposta e no historico_status da fatura.
           if (conciliacaoBloqueada) {
             consultaMensagem =
               'Conciliação bloqueada: nota consultada não corresponde ao RPS/tomador da fatura (' +
               guardResMotivo +
               '). Nenhum dado do provedor foi gravado nesta fatura.'
-          } else if (lastStatusCode === 404) {
-            consultaMensagem =
-              'Nota registrada no ERP com identificador ' +
-              invoiceNumProvedor +
-              '. Não localizada na Focus NFe no ambiente de ' +
-              (isProducao ? 'Produção' : 'Homologação') +
-              '.'
-          } else if (lastStatusCode === 401 || lastStatusCode === 403) {
-            consultaMensagem =
-              'Token da Focus NFe recusado no ambiente de ' +
-              (isProducao ? 'Produção' : 'Homologação') +
-              ' (HTTP ' +
-              lastStatusCode +
-              ').'
-          } else {
-            consultaMensagem =
-              'Consulta ao provedor retornou HTTP ' +
-              lastStatusCode +
-              '. Documento registrado no ERP.'
+          } else if (!consultaMensagem) {
+            if (lastStatusCode === 404) {
+              consultaMensagem =
+                'Nota registrada no ERP com identificador ' +
+                invoiceNumProvedor +
+                '. Não localizada na Focus NFe no ambiente de ' +
+                (isProducao ? 'Produção' : 'Homologação') +
+                '.'
+            } else if (lastStatusCode === 401 || lastStatusCode === 403) {
+              consultaMensagem =
+                'Token da Focus NFe recusado no ambiente de ' +
+                (isProducao ? 'Produção' : 'Homologação') +
+                ' (HTTP ' +
+                lastStatusCode +
+                ').'
+            } else if (lastStatusCode === 200) {
+              // HTTP 200 é SUCESSO de consulta: sem status reconhecido no corpo,
+              // NUNCA é rotulado como rejeição.
+              consultaMensagem =
+                'Consulta ao provedor retornou HTTP 200 sem situação reconhecida. Documento registrado no ERP.'
+            } else {
+              consultaMensagem =
+                'Consulta ao provedor retornou HTTP ' +
+                lastStatusCode +
+                '. Documento registrado no ERP.'
+            }
           }
         } catch (netErr) {
           consultaMensagem =
