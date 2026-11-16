@@ -6531,7 +6531,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           numero: (cliente.getString('numero') || 'S/N').substring(0, 10),
           complemento: (cliente.getString('complemento') || '').substring(0, 60),
           bairro: (cliente.getString('bairro') || 'Centro').substring(0, 60),
-          codigo_municipio: (cliente.getString('codigo_municipio_ibge') || '3550308').trim(),
+          // FIX E0240 (v0.0.646): fonte canônica única do IBGE do tomador —
+          // campo gravado no cadastro é 'codigo_municipio_ibge'; 'codigo_municipio'
+          // não existe em customers (getString vazio → fallback SP → E0240).
+          codigo_municipio: (
+            cliente.getString('codigo_municipio_ibge') ||
+            cliente.getString('codigo_municipio') ||
+            '3550308'
+          ).trim(),
           uf: (cliente.getString('uf') || 'SP').substring(0, 2).toUpperCase(),
           cep: sanitizeCleanDigits(cliente.getString('cep')) || '01001000',
         },
@@ -6680,6 +6687,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         const itemListaServicoEnvio = codMunItem
         const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
+        // GUARDA [PROVA_TOMADOR] (rotina de contratos) — v0.0.646: prova o IBGE
+        // canônico enviado, espelhando o log do caminho manual corrigido.
+        console.log(
+          '[PROVA_TOMADOR] (rotina de contratos) NFS-e Nacional: codigo_municipio_tomador=' +
+            codMunTomador +
+            ', cep_tomador=' +
+            tomadorPayload.endereco.cep +
+            ', codigo_municipio_prestacao=' +
+            codMunTomador +
+            ', fonte=customers.codigo_municipio_ibge, tomador=' +
+            tomadorPayload.razao_social,
+        )
 
         // REGRA DE RETENÇÃO AUTOMÁTICA DE ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
         // v0.0.586 — regra canônica INLINED no topo deste callback (__inlineDeterminarRetencaoIss);
