@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-16T14:20:55.377Z",
+  "generatedAt": "2026-11-16T20:15:31.410Z",
   "collections": [
     {
       "name": "users",
@@ -1947,6 +1947,12 @@
         {
           "name": "componentes_snapshot",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacao_encerramento",
+          "type": "text",
           "required": false,
           "system": false
         }

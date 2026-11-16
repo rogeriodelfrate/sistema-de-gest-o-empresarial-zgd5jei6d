@@ -11273,6 +11273,184 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-payload', (e) => {
   }
 })
 
-// FIM DE cron_invoices.js — sem carga de lib: a regra de retenção de ISS vive INLINED
-// nos callbacks (v0.0.586) e o payload NFS-e Nacional é resolvido via export globalThis
-// do módulo lib_nfse_nacional.js (único mecanismo que funciona na VM Goja, prova /diag/globals v0.0.585).
+// =====================================================================
+// v0.0.651 — ENCERRAMENTO DE CONTRATO (Rodada A): POST /backend/v1/contracts/encerrar-contrato/{id}
+// Extensão aditiva — nenhuma função acima é alterada. Todo o cálculo e gravação
+// é INLINE neste callback (padrão validado do arquivo: nada fora de escopo).
+// Body: { data_fim: 'AAAA-MM-DD' }
+// Grava no contrato: data_fim (data real de término) e observacao_encerramento
+// (texto literal do rateio). NÃO transmite nada nesta rodada: a geração da última
+// nota entrará no ponto marcado com TODO_RODADA_B/C (caminho validado: tomador
+// canônico via customers.codigo_municipio_ibge + reserva atômica de RPS em
+// emitirNfseFocus — sem funções novas fora deste callback).
+// =====================================================================
+routerAdd('POST', '/backend/v1/contracts/encerrar-contrato/{id}', (e) => {
+  try {
+    const auth = e.auth
+    if (!auth || !auth.id) return e.json(401, { ok: false, error: 'Não autenticado' })
+
+    const contratoId = e.request.pathValue('id')
+
+    let body = {}
+    try {
+      body = e.requestInfo().body || {}
+    } catch (_) {
+      body = {}
+    }
+    const dataFim = String(body.data_fim || '').trim()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dataFim)) {
+      return e.json(400, {
+        ok: false,
+        error: 'data_fim é obrigatória no formato AAAA-MM-DD.',
+      })
+    }
+    const [anoF, mesF, diaF] = dataFim.split('-').map((v) => parseInt(v, 10))
+    if (!anoF || !mesF || !diaF || mesF < 1 || mesF > 12 || diaF < 1 || diaF > 31) {
+      return e.json(400, { ok: false, error: 'data_fim inválida (' + dataFim + ').' })
+    }
+
+    // ---- Validações do contrato ----
+    let contract = null
+    try {
+      contract = $app.findRecordById('contracts', contratoId)
+    } catch (_) {
+      return e.json(404, { ok: false, error: 'Contrato não encontrado.' })
+    }
+    if (!contract) return e.json(404, { ok: false, error: 'Contrato não encontrado.' })
+
+    // Já encerrado? Regra: data_fim vazio = contrato ativo (não encerrado).
+    let dataFimAtual = ''
+    try {
+      dataFimAtual = (contract.getString('data_fim') || '').slice(0, 10)
+    } catch (_) {
+      dataFimAtual = ''
+    }
+    if (dataFimAtual) {
+      return e.json(400, {
+        ok: false,
+        error: 'Contrato já está encerrado (data_fim = ' + dataFimAtual + ').',
+      })
+    }
+    let statusAtual = ''
+    try {
+      statusAtual = contract.getString('status') || ''
+    } catch (_) {}
+    if (statusAtual === 'Encerrado' || statusAtual === 'Cancelado') {
+      return e.json(400, {
+        ok: false,
+        error: 'Contrato já está ' + statusAtual + ' — encerramento não permitido.',
+      })
+    }
+
+    // Faturas vinculadas ao contrato (campo real do schema: contrato_id).
+    // Regra permanente: faturas futuras NUNCA são excluídas/canceladas.
+    const invsContrato = $app.findRecordsByFilter(
+      'invoices',
+      'contrato_id = "' + contract.id + '"',
+      '-data_emissao',
+      200,
+      0,
+    )
+    let ultimaEmissao = ''
+    const faturasFuturas = []
+    const mesFinal = dataFim.slice(0, 7)
+    for (let i = 0; i < invsContrato.length; i++) {
+      const inv = invsContrato[i]
+      const st = inv.getString('status')
+      const de = (inv.getString('data_emissao') || '').slice(0, 10)
+      if ((st === 'Emitida' || inv.getString('numero_provedor')) && de > ultimaEmissao) {
+        ultimaEmissao = de
+      }
+      if (de.slice(0, 7) > mesFinal && st !== 'Cancelada') {
+        faturasFuturas.push(inv.getString('numero'))
+      }
+    }
+    if (ultimaEmissao && dataFim < ultimaEmissao) {
+      return e.json(400, {
+        ok: false,
+        error:
+          'A data final (' +
+          dataFim +
+          ') não pode ser anterior à última fatura já emitida (' +
+          ultimaEmissao +
+          ').',
+      })
+    }
+
+    // ---- CÁLCULO DO RATEIO (inline): dia 1º do mês da data_fim até data_fim ----
+    const diasNoMes = new Date(Date.UTC(anoF, mesF, 0)).getUTCDate()
+    const valorMensal = Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+    const valorDiario = Math.round((valorMensal / diasNoMes) * 100) / 100
+    const valorRateio = Math.round(valorDiario * diaF * 100) / 100
+
+    function __pad(n) {
+      return n < 10 ? '0' + n : '' + n
+    }
+    const mesPad = __pad(mesF)
+    const diaPad = __pad(diaF)
+    const observacaoPadrao =
+      'Rateio referente ao período de 01/' +
+      mesPad +
+      '/' +
+      anoF +
+      ' a ' +
+      diaPad +
+      '/' +
+      mesPad +
+      '/' +
+      anoF +
+      ' (encerramento do contrato)'
+
+    // ---- Grava o encerramento no contrato (nada é apagado) ----
+    contract.set('data_fim', dataFim)
+    contract.set('observacao_encerramento', observacaoPadrao)
+    $app.save(contract)
+
+    console.log(
+      '[encerrar-contrato] ' +
+        (contract.getString('numero') || contract.id) +
+        ': data_fim=' +
+        dataFim +
+        ' mensal=' +
+        valorMensal.toFixed(2) +
+        ' diário=' +
+        valorDiario.toFixed(2) +
+        ' rateio=' +
+        valorRateio.toFixed(2) +
+        ' (' +
+        diasNoMes +
+        ' dias no mês × ' +
+        diaF +
+        ' dias). Faturas futuras intocadas: ' +
+        faturasFuturas.length +
+        '.',
+    )
+
+    // TODO_RODADA_B/C — GERAÇÃO DA ÚLTIMA NOTA (caminho validado):
+    // aqui entrará a criação da fatura de rateio na sequência NORMAL de REC
+    // (getNextRecInvoiceNumber, SEM sufixo "-ENC") + emissão pelo fluxo canônico
+    // já validado: validateContractForInvoice (tomador canônico lido de
+    // customers.codigo_municipio_ibge) + reserva atômica de RPS em emitirNfseFocus
+    // + guardas anti-cancelamento. NADA é transmitido nesta rodada.
+
+    return e.json(200, {
+      ok: true,
+      contrato_id: contract.id,
+      numero: contract.getString('numero') || contract.id,
+      status: statusAtual,
+      data_fim: dataFim,
+      periodo_inicio: anoF + '-' + mesPad + '-01',
+      periodo_fim: dataFim,
+      valor_mensal: valorMensal,
+      dias_do_mes: diasNoMes,
+      valor_diario: valorDiario,
+      valor_rateio: valorRateio,
+      observacao_encerramento: observacaoPadrao,
+      faturas_futuras_pendentes: faturasFuturas,
+      nota_gerada: false,
+    })
+  } catch (err) {
+    console.error('[encerrar-contrato] Falha:', String(err))
+    return e.json(500, { ok: false, error: 'Erro interno ao encerrar contrato: ' + String(err) })
+  }
+})
