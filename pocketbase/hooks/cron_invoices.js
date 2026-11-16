@@ -943,6 +943,66 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         0,
       )
 
+      // ---- v0.0.655: ENCERRAMENTO (data_fim) — última nota proporcional ----
+      // Contrato encerrado gera a fatura de rateio apenas no MÊS da data final,
+      // no dia >= data_fim (último dia de serviço). Idempotente: se a fatura de
+      // encerramento já existe no mês, não cria outra.
+      const dataFimEnc = (contract.getString('data_fim') || '').slice(0, 10)
+      const obsEncFat = dataFimEnc
+        ? contract.getString('observacao_encerramento') ||
+          'Rateio referente ao período de 01/' +
+            dataFimEnc.slice(5, 7) +
+            '/' +
+            dataFimEnc.slice(0, 4) +
+            ' a ' +
+            dataFimEnc.slice(8, 10) +
+            '/' +
+            dataFimEnc.slice(5, 7) +
+            '/' +
+            dataFimEnc.slice(0, 4) +
+            ' (encerramento do contrato)'
+        : ''
+      if (dataFimEnc) {
+        const mesFimEnc = dataFimEnc.slice(0, 7)
+        const diaFimEnc = parseInt(dataFimEnc.slice(8, 10), 10) || 1
+        if (currentMonth !== mesFimEnc || currentDay < diaFimEnc) {
+          results.push({
+            contrato_id: contract.id,
+            numero: cNum,
+            nome: contract.getString('nome'),
+            status: 'ENCERRAMENTO_AGENDADO',
+            motivo:
+              'Contrato encerrado em ' +
+              dataFimEnc +
+              '. A última nota proporcional será gerada pela rotina em ' +
+              dataFimEnc +
+              '.',
+          })
+          continue
+        }
+        let jaTemEncFat = false
+        for (let x = 0; x < existingInvoices.length; x++) {
+          if (
+            (existingInvoices[x].getString('observacoes') || '').indexOf(
+              'encerramento do contrato',
+            ) !== -1
+          ) {
+            jaTemEncFat = true
+            break
+          }
+        }
+        if (jaTemEncFat) {
+          results.push({
+            contrato_id: contract.id,
+            numero: cNum,
+            nome: contract.getString('nome'),
+            status: 'JA_EMITIDA',
+            motivo: 'Fatura de encerramento (rateio) já existe para ' + currentMonth + '.',
+          })
+          continue
+        }
+      }
+
       const alreadyEmitted = existingInvoices.find(
         (inv) => inv.getString('status') === 'Emitida' || Boolean(inv.getString('numero_provedor')),
       )
@@ -986,7 +1046,37 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       const isLocacao = validation.isLocacao || isContratoDeLocacao(contract)
       const groupsToCreate = []
 
-      if (isLocacao) {
+      if (dataFimEnc) {
+        // v0.0.655: contrato encerrado — UMA fatura proporcional (dia 1 → data_fim),
+        // na sequência NORMAL de REC SEM sufixo; valor = (mensal / dias do mês) × dia final.
+        const mesFimG = dataFimEnc.slice(0, 7)
+        const diaFimG = parseInt(dataFimEnc.slice(8, 10), 10) || 1
+        const diasNoMesG = new Date(
+          Date.UTC(parseInt(mesFimG.slice(0, 4), 10), parseInt(mesFimG.slice(5, 7), 10), 0),
+        ).getUTCDate()
+        const vLocG = valorLocacaoDoContrato(contract)
+        const vMensalG =
+          vLocG > 0 ? vLocG : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        const valorRateioG = Math.round((vMensalG / diasNoMesG) * diaFimG * 100) / 100
+        const itemEnc = {
+          nome:
+            (vLocG > 0 || isContratoDeLocacao(contract)
+              ? 'Locação de equipamentos - '
+              : 'Serviços contratados - ') + obsEncFat,
+          quantidade: 1,
+          preco: valorRateioG,
+          subtotal: valorRateioG,
+          lc116: (contract.getString('lc116') || '3.05').trim(),
+          codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+          cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+        }
+        groupsToCreate.push({
+          tipo: 'servico',
+          tipoDoc: 'NFS-e',
+          items: [itemEnc],
+          valor: valorRateioG,
+        })
+      } else if (isLocacao) {
         // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
         // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
         // locação) sai em DUAS faturas: -SRV (serviço) e -PRD (locação).
@@ -1141,7 +1231,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         inv.set('contrato_id', contract.id)
         inv.set(
           'observacoes',
-          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})`,
+          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})` +
+            (obsEncFat ? ' | ' + obsEncFat : ''),
         )
         inv.set('historico_status', [
           {
@@ -7480,9 +7571,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
     } catch (_) {}
 
+    // v0.0.655: contratos encerrados (data_fim) entram para gerar a ÚLTIMA nota
+    // proporcional no mês da data final (sequência normal de REC, sem sufixo).
     let filterExpr = 'status = "Ativo" && recorrente = true'
     if (targetContractId) {
       filterExpr = `id = "${targetContractId}"`
+    } else {
+      filterExpr =
+        '(status = "Ativo" || (status = "Encerrado" && data_fim != "")) && recorrente = true'
     }
 
     const contracts = $app.findRecordsByFilter('contracts', filterExpr, 'numero', 100, 0)
@@ -11274,22 +11370,22 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-payload', (e) => {
 })
 
 // =====================================================================
-// v0.0.651 — ENCERRAMENTO DE CONTRATO (Rodada A): POST /backend/v1/contracts/encerrar-contrato/{id}
+// v0.0.655 — ENCERRAMENTO DE CONTRATO: POST /backend/v1/contracts/terminate
 // Extensão aditiva — nenhuma função acima é alterada. Todo o cálculo e gravação
 // é INLINE neste callback (padrão validado do arquivo: nada fora de escopo).
-// Body: { data_fim: 'AAAA-MM-DD' }
-// Grava no contrato: data_fim (data real de término) e observacao_encerramento
-// (texto literal do rateio). NÃO transmite nada nesta rodada: a geração da última
-// nota entrará no ponto marcado com TODO_RODADA_B/C (caminho validado: tomador
-// canônico via customers.codigo_municipio_ibge + reserva atômica de RPS em
-// emitirNfseFocus — sem funções novas fora deste callback).
+// Body: { contrato_id, data_final: 'AAAA-MM-DD' }
+// Grava no contrato: data_fim (data real de término), status 'Encerrado' e
+// observacao_encerramento (texto literal do rateio). NÃO transmite NADA aqui:
+// a ÚLTIMA fatura (rateio dia 1º → data final, sequência NORMAL de REC, sem
+// sufixo) é gerada pela rotina validada run-routine (gate v0.0.655 abaixo),
+// que emite pelo fluxo canônico: validateContractForInvoice (tomador canônico
+// via customers.codigo_municipio_ibge) + reserva atômica de RPS em
+// emitirNfseFocus + guardas anti-cancelamento.
 // =====================================================================
-routerAdd('POST', '/backend/v1/contracts/encerrar-contrato/{id}', (e) => {
+routerAdd('POST', '/backend/v1/contracts/terminate', (e) => {
   try {
     const auth = e.auth
     if (!auth || !auth.id) return e.json(401, { ok: false, error: 'Não autenticado' })
-
-    const contratoId = e.request.pathValue('id')
 
     let body = {}
     try {
@@ -11297,7 +11393,8 @@ routerAdd('POST', '/backend/v1/contracts/encerrar-contrato/{id}', (e) => {
     } catch (_) {
       body = {}
     }
-    const dataFim = String(body.data_fim || '').trim()
+    const contratoId = String(body.contrato_id || '').trim()
+    const dataFim = String(body.data_final || body.data_fim || '').trim()
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dataFim)) {
       return e.json(400, {
         ok: false,
@@ -11404,6 +11501,7 @@ routerAdd('POST', '/backend/v1/contracts/encerrar-contrato/{id}', (e) => {
     // ---- Grava o encerramento no contrato (nada é apagado) ----
     contract.set('data_fim', dataFim)
     contract.set('observacao_encerramento', observacaoPadrao)
+    contract.set('status', 'Encerrado')
     $app.save(contract)
 
     console.log(
@@ -11426,31 +11524,157 @@ routerAdd('POST', '/backend/v1/contracts/encerrar-contrato/{id}', (e) => {
         '.',
     )
 
-    // TODO_RODADA_B/C — GERAÇÃO DA ÚLTIMA NOTA (caminho validado):
-    // aqui entrará a criação da fatura de rateio na sequência NORMAL de REC
-    // (getNextRecInvoiceNumber, SEM sufixo "-ENC") + emissão pelo fluxo canônico
-    // já validado: validateContractForInvoice (tomador canônico lido de
-    // customers.codigo_municipio_ibge) + reserva atômica de RPS em emitirNfseFocus
-    // + guardas anti-cancelamento. NADA é transmitido nesta rodada.
+    // ÚLTIMA NOTA: nada é transmitido nem criado aqui. A fatura de rateio na
+    // sequência NORMAL de REC (sem sufixo) é gerada pela rotina validada
+    // (run-routine), que lê data_fim e emite pelo fluxo canônico
+    // (validateContractForInvoice + emitInvoiceThroughFocus + reserva atômica
+    // de RPS). O frontend dispara run-routine logo após esta rota.
 
     return e.json(200, {
       ok: true,
       contrato_id: contract.id,
+      contrato_numero: contract.getString('numero') || contract.id,
       numero: contract.getString('numero') || contract.id,
-      status: statusAtual,
+      status: 'Encerrado',
       data_fim: dataFim,
+      data_final: dataFim,
       periodo_inicio: anoF + '-' + mesPad + '-01',
       periodo_fim: dataFim,
       valor_mensal: valorMensal,
+      dias_no_mes: diasNoMes,
       dias_do_mes: diasNoMes,
+      dias_considerados: diaF,
       valor_diario: valorDiario,
       valor_rateio: valorRateio,
       observacao_encerramento: observacaoPadrao,
-      faturas_futuras_pendentes: faturasFuturas,
+      fatura_rateio: null,
+      faturas_futuras_pendentes: faturasFuturas.length,
+      faturas_futuras_numeros: faturasFuturas,
       nota_gerada: false,
     })
   } catch (err) {
     console.error('[encerrar-contrato] Falha:', String(err))
     return e.json(500, { ok: false, error: 'Erro interno ao encerrar contrato: ' + String(err) })
+  }
+})
+
+// =====================================================================
+// v0.0.655 — SIMULAÇÃO do encerramento (dry-run): GET /backend/v1/contracts/terminate-simulate
+// Query: ?contrato_id=...&data_final=AAAA-MM-DD — LEITURA apenas: nada é gravado
+// e nada é transmitido. Espelha exatamente o cálculo do POST /terminate.
+// =====================================================================
+routerAdd('GET', '/backend/v1/contracts/terminate-simulate', (e) => {
+  try {
+    const auth = e.auth
+    if (!auth || !auth.id) return e.json(401, { ok: false, error: 'Não autenticado' })
+
+    const q = e.requestInfo().query || {}
+    const contratoId = String(q.contrato_id || '').trim()
+    const dataFinal = String(q.data_final || '').trim()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dataFinal)) {
+      return e.json(400, { ok: false, error: 'data_final é obrigatória no formato AAAA-MM-DD.' })
+    }
+    let contract = null
+    try {
+      contract = $app.findRecordById('contracts', contratoId)
+    } catch (_) {
+      return e.json(404, { ok: false, error: 'Contrato não encontrado.' })
+    }
+    if (!contract) return e.json(404, { ok: false, error: 'Contrato não encontrado.' })
+
+    const dataFimAtual = (contract.getString('data_fim') || '').slice(0, 10)
+    const statusAtual = contract.getString('status') || ''
+    const avisos = []
+    if (dataFimAtual) {
+      avisos.push('Contrato já está encerrado (data_fim = ' + dataFimAtual + ').')
+    }
+    if (statusAtual === 'Encerrado' || statusAtual === 'Cancelado') {
+      avisos.push('Contrato já está ' + statusAtual + ' — encerramento não permitido.')
+    }
+
+    const [anoS, mesS, diaS] = dataFinal.split('-').map(function (v) {
+      return parseInt(v, 10)
+    })
+    const diasNoMesS = new Date(Date.UTC(anoS, mesS, 0)).getUTCDate()
+    const vLocS = Math.round((contract.getFloat('valor_locacao_mensal') || 0) * 100) / 100
+    const valorMensalS =
+      vLocS > 0 ? vLocS : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+    const valorDiarioS = Math.round((valorMensalS / diasNoMesS) * 100) / 100
+    const valorRateioS = Math.round(valorDiarioS * diaS * 100) / 100
+
+    function __padS(n) {
+      return n < 10 ? '0' + n : '' + n
+    }
+    const mesPadS = __padS(mesS)
+    const diaPadS = __padS(diaS)
+    const observacaoS =
+      'Rateio referente ao período de 01/' +
+      mesPadS +
+      '/' +
+      anoS +
+      ' a ' +
+      diaPadS +
+      '/' +
+      mesPadS +
+      '/' +
+      anoS +
+      ' (encerramento do contrato)'
+
+    const mesFinalS = dataFinal.slice(0, 7)
+    const invsS = $app.findRecordsByFilter(
+      'invoices',
+      'contrato_id = "' + contract.id + '"',
+      '-data_emissao',
+      200,
+      0,
+    )
+    const faturasFuturasS = []
+    let jaTemRateioS = false
+    for (let i = 0; i < invsS.length; i++) {
+      const invS = invsS[i]
+      const stS = invS.getString('status')
+      const deS = (invS.getString('data_emissao') || '').slice(0, 10)
+      if (deS.slice(0, 7) > mesFinalS && stS !== 'Cancelada') {
+        faturasFuturasS.push(invS.getString('numero'))
+      }
+      if (deS.slice(0, 7) === mesFinalS && stS !== 'Cancelada') {
+        if ((invS.getString('observacoes') || '').indexOf('encerramento do contrato') !== -1) {
+          jaTemRateioS = true
+        }
+      }
+    }
+
+    let clienteNomeS = ''
+    try {
+      const cliS = $app.findFirstRecordByData('customers', 'id', contract.getString('cliente'))
+      if (cliS) clienteNomeS = cliS.getString('nome_razao') || ''
+    } catch (_) {}
+
+    return e.json(200, {
+      ok: true,
+      contrato: {
+        id: contract.id,
+        numero: contract.getString('numero') || contract.id,
+        nome: contract.getString('nome') || '',
+        cliente_nome: clienteNomeS,
+        status: statusAtual,
+        recorrente: contract.getBool('recorrente'),
+        valor_mensal: valorMensalS,
+      },
+      data_final: dataFinal,
+      valor_mensal: valorMensalS,
+      dias_no_mes: diasNoMesS,
+      dias_considerados: diaS,
+      dia_final: diaS,
+      valor_rateio: valorRateioS,
+      observacao_fatura: observacaoS,
+      faturas_futuras_pendentes: faturasFuturasS.length,
+      faturas_futuras_numeros: faturasFuturasS,
+      ja_tem_rateio: jaTemRateioS,
+      avisos: avisos,
+    })
+  } catch (err) {
+    console.error('[terminate-simulate] Falha:', String(err))
+    return e.json(500, { ok: false, error: 'Erro interno na simulação: ' + String(err) })
   }
 })
