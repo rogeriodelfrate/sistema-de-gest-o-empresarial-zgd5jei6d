@@ -123,19 +123,28 @@ export const ContractEncerrarModal: React.FC<ContractEncerrarModalProps> = ({
         return
       }
 
+      // v0.0.657: o terminate NUNCA gera/emite fatura na hora — o backend só
+      // grava o encerramento. A fatura final de rateio sai pela rotina quando a
+      // data atual chega à data_fim (nunca antes); antes disso, manual.
       const fatura = res.fatura_rateio
-      if (fatura?.emitida_agora) {
-        toast({
-          title: 'Contrato encerrado e última nota emitida',
-          description: `Fatura ${fatura.fatura_numero} de ${formatCurrency(fatura.valor_rateio)} transmitida pelo fluxo validado.`,
-        })
-      } else if (fatura) {
+      if (fatura) {
         toast({
           title: 'Contrato encerrado',
-          description: `Última nota agendada para ${formatDate(res.data_final)} — fatura ${fatura.fatura_numero} de ${formatCurrency(fatura.valor_rateio)} será emitida sozinha pela rotina.`,
+          description: `Última nota agendada para ${formatDate(res.data_final)} — fatura ${fatura.fatura_numero} de ${formatCurrency(fatura.valor_rateio)} será gerada pela rotina em ${formatDate(res.data_final)} (nunca antes).`,
         })
       } else {
-        toast({ title: 'Contrato encerrado', description: 'Encerramento registrado com sucesso.' })
+        toast({
+          title: 'Contrato encerrado',
+          description: `Encerramento registrado. Última nota (rateio até ${formatDate(res.data_final)}) será gerada pela rotina em ${formatDate(res.data_final)} — nunca antes.`,
+        })
+      }
+
+      if ((res.faturas_futuras_pendentes || 0) > 0) {
+        toast({
+          title: `${res.faturas_futuras_pendentes} fatura(s) futura(s) intocada(s)`,
+          description:
+            'Nada foi apagado ou cancelado. Decida cada fatura futura manualmente no Financeiro.',
+        })
       }
 
       if ((res.faturas_futuras_pendentes || 0) > 0) {

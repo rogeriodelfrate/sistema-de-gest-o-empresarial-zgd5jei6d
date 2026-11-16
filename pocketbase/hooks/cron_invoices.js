@@ -5232,7 +5232,37 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       const isLocacao = validation.isLocacao || isContratoDeLocacao(contract)
       const groupsToCreate = []
 
-      if (isLocacao) {
+      if (dataFimEncRR) {
+        // v0.0.657: contrato encerrado — UMA fatura proporcional (dia 1º → data_fim),
+        // na sequência NORMAL de REC SEM sufixo; valor = (mensal / dias do mês) × dia final.
+        const mesFimG = dataFimEncRR.slice(0, 7)
+        const diaFimG = parseInt(dataFimEncRR.slice(8, 10), 10) || 1
+        const diasNoMesG = new Date(
+          Date.UTC(parseInt(mesFimG.slice(0, 4), 10), parseInt(mesFimG.slice(5, 7), 10), 0),
+        ).getUTCDate()
+        const vLocG = valorLocacaoDoContrato(contract)
+        const vMensalG =
+          vLocG > 0 ? vLocG : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        const valorRateioG = Math.round((vMensalG / diasNoMesG) * diaFimG * 100) / 100
+        const itemEnc = {
+          nome:
+            (vLocG > 0 || isContratoDeLocacao(contract)
+              ? 'Locação de equipamentos - '
+              : 'Serviços contratados - ') + obsEncRR,
+          quantidade: 1,
+          preco: valorRateioG,
+          subtotal: valorRateioG,
+          lc116: (contract.getString('lc116') || '3.05').trim(),
+          codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+          cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+        }
+        groupsToCreate.push({
+          tipo: 'servico',
+          tipoDoc: 'NFS-e',
+          items: [itemEnc],
+          valor: valorRateioG,
+        })
+      } else if (isLocacao) {
         // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
         // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
         // locação) sai em DUAS faturas: -SRV (serviço) e -PRD (locação).
@@ -5387,7 +5417,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         inv.set('contrato_id', contract.id)
         inv.set(
           'observacoes',
-          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})`,
+          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})` +
+            (dataFimEncRR ? ' | ' + obsEncRR : ''),
         )
         inv.set('historico_status', [
           {
@@ -7571,8 +7602,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
     } catch (_) {}
 
-    // v0.0.655: contratos encerrados (data_fim) entram para gerar a ÚLTIMA nota
-    // proporcional no mês da data final (sequência normal de REC, sem sufixo).
+    // v0.0.657: contratos encerrados (data_fim) entram para gerar a ÚLTIMA nota
+    // proporcional SOMENTE quando a data atual chega à data_fim (filtro temporal
+    // no laço abaixo) — o encerramento apenas grava dados; nada emite antes.
     let filterExpr = 'status = "Ativo" && recorrente = true'
     if (targetContractId) {
       filterExpr = `id = "${targetContractId}"`
@@ -7606,6 +7638,49 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         isDue = true
       }
 
+      // ---- v0.0.657: ENCERRAMENTO (data_fim) — filtro temporal canônico ----
+      // A fatura final (rateio dia 1º → data_fim) é gerada SOMENTE quando a data
+      // atual chega à data_fim (no dia 20 no exemplo, ou depois). Passadas da
+      // rotina ANTES da data NÃO geram nem emitem nada — mesmo com disparo
+      // focal (contrato_id). Emissão manual pela fatura segue disponível.
+      // IMPORTANTE: só contratos com status 'Encerrado' (gravado pelo terminate)
+      // seguem o fluxo de encerramento — data_fim em contrato Ativo é vigência
+      // contratual e NÃO agenda nada.
+      const isEncerradoRR = contract.getString('status') === 'Encerrado'
+      const dataFimEncRR = isEncerradoRR ? (contract.getString('data_fim') || '').slice(0, 10) : ''
+      const obsEncRR = dataFimEncRR
+        ? contract.getString('observacao_encerramento') ||
+          'Rateio referente ao período de 01/' +
+            dataFimEncRR.slice(5, 7) +
+            '/' +
+            dataFimEncRR.slice(0, 4) +
+            ' a ' +
+            dataFimEncRR.slice(8, 10) +
+            '/' +
+            dataFimEncRR.slice(5, 7) +
+            '/' +
+            dataFimEncRR.slice(0, 4) +
+            ' (encerramento do contrato)'
+        : ''
+      if (dataFimEncRR) {
+        if (todayYmd < dataFimEncRR) {
+          results.push({
+            contrato_id: contract.id,
+            numero: cNum,
+            nome: contract.getString('nome'),
+            status: 'ENCERRAMENTO_AGENDADO',
+            motivo:
+              'Contrato encerrado em ' +
+              dataFimEncRR +
+              '. A última nota proporcional só será gerada pela rotina em ' +
+              dataFimEncRR +
+              ' (nunca antes).',
+          })
+          continue
+        }
+        isDue = true
+      }
+
       if (!isDue) {
         results.push({
           contrato_id: contract.id,
@@ -7624,6 +7699,31 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         10,
         0,
       )
+
+      // ---- v0.0.657: idempotência do encerramento — não duplica a fatura final ----
+      if (dataFimEncRR) {
+        let jaTemEncFatRR = false
+        for (let xr = 0; xr < existingInvoices.length; xr++) {
+          if (
+            (existingInvoices[xr].getString('observacoes') || '').indexOf(
+              'encerramento do contrato',
+            ) !== -1
+          ) {
+            jaTemEncFatRR = true
+            break
+          }
+        }
+        if (jaTemEncFatRR) {
+          results.push({
+            contrato_id: contract.id,
+            numero: cNum,
+            nome: contract.getString('nome'),
+            status: 'JA_EMITIDA',
+            motivo: 'Fatura de encerramento (rateio) já existe para ' + currentMonth + '.',
+          })
+          continue
+        }
+      }
 
       const alreadyEmitted = existingInvoices.find(
         (inv) => inv.getString('status') === 'Emitida' || Boolean(inv.getString('numero_provedor')),
@@ -7686,7 +7786,37 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       const isLocacao = validation.isLocacao || isContratoDeLocacao(contract)
       const groupsToCreate = []
 
-      if (isLocacao) {
+      if (dataFimEncRR) {
+        // v0.0.657: contrato encerrado — UMA fatura proporcional (dia 1º → data_fim),
+        // na sequência NORMAL de REC SEM sufixo; valor = (mensal / dias do mês) × dia final.
+        const mesFimG = dataFimEncRR.slice(0, 7)
+        const diaFimG = parseInt(dataFimEncRR.slice(8, 10), 10) || 1
+        const diasNoMesG = new Date(
+          Date.UTC(parseInt(mesFimG.slice(0, 4), 10), parseInt(mesFimG.slice(5, 7), 10), 0),
+        ).getUTCDate()
+        const vLocG = valorLocacaoDoContrato(contract)
+        const vMensalG =
+          vLocG > 0 ? vLocG : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        const valorRateioG = Math.round((vMensalG / diasNoMesG) * diaFimG * 100) / 100
+        const itemEnc = {
+          nome:
+            (vLocG > 0 || isContratoDeLocacao(contract)
+              ? 'Locação de equipamentos - '
+              : 'Serviços contratados - ') + obsEncRR,
+          quantidade: 1,
+          preco: valorRateioG,
+          subtotal: valorRateioG,
+          lc116: (contract.getString('lc116') || '3.05').trim(),
+          codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+          cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+        }
+        groupsToCreate.push({
+          tipo: 'servico',
+          tipoDoc: 'NFS-e',
+          items: [itemEnc],
+          valor: valorRateioG,
+        })
+      } else if (isLocacao) {
         // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
         // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
         // locação) sai em DUAS faturas: -SRV (serviço) e -PRD (locação).
@@ -7842,7 +7972,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         inv.set('contrato_id', contract.id)
         inv.set(
           'observacoes',
-          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})`,
+          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})` +
+            (dataFimEncRR ? ' | ' + obsEncRR : ''),
         )
         inv.set('historico_status', [
           {
@@ -11524,11 +11655,13 @@ routerAdd('POST', '/backend/v1/contracts/terminate', (e) => {
         '.',
     )
 
-    // ÚLTIMA NOTA: nada é transmitido nem criado aqui. A fatura de rateio na
+    // ÚLTIMA NOTA: nada é transmitido nem criado aqui, nem na hora do
+    // encerramento (v0.0.657: sem disparo de rotina). A fatura de rateio na
     // sequência NORMAL de REC (sem sufixo) é gerada pela rotina validada
-    // (run-routine), que lê data_fim e emite pelo fluxo canônico
+    // (run-routine / cron) SOMENTE quando a data atual chega à data_fim
+    // (filtro temporal), e emite pelo fluxo canônico
     // (validateContractForInvoice + emitInvoiceThroughFocus + reserva atômica
-    // de RPS). O frontend dispara run-routine logo após esta rota.
+    // de RPS). Antes disso, a emissão é manual pela fatura no Financeiro.
 
     return e.json(200, {
       ok: true,
@@ -11650,8 +11783,16 @@ routerAdd('GET', '/backend/v1/contracts/terminate-simulate', (e) => {
       if (cliS) clienteNomeS = cliS.getString('nome_razao') || ''
     } catch (_) {}
 
+    // v0.0.657: campo explícito para o frontend/log — a fatura final NÃO sai na
+    // hora do encerramento; sai pela rotina quando a data atual chega à data_final.
+    const hojeS = new Date().toISOString().slice(0, 10)
+    const faturaSeraGeradaEm = dataFinal
+
     return e.json(200, {
       ok: true,
+      gerar_fatura_quando: faturaSeraGeradaEm,
+      fatura_gerada_antes_da_data: false,
+      emissao_hoje: hojeS >= dataFinal,
       contrato: {
         id: contract.id,
         numero: contract.getString('numero') || contract.id,
