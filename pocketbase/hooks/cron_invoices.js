@@ -10027,7 +10027,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     if (cs) {
       simCnpjEmitente = (cs.getString('cnpj') || simCnpjEmitente).replace(/\D/g, '')
       simImEmitente = cs.getString('inscricao_municipal') || simImEmitente
-      const cm = (cs.getString('codigo_municipio') || '').replace(/\D/g, '')
+      const cm = (cs.getString('codigo_municipio_ibge') || '').replace(/\D/g, '')
       if (cm.length === 7) simCodMunEmitente = parseInt(cm, 10)
     }
 
@@ -10069,9 +10069,18 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const simBairroCliente = simClienteRecord
       ? (simClienteRecord.getString('bairro') || 'Bela Vista').trim()
       : 'Bela Vista'
+    // FIX E0240 (v0.0.641): o campo gravado no cadastro de clientes é 'codigo_municipio_ibge'
+    // (não existe 'codigo_municipio' em customers — getString retornava vazio e o payload
+    // caía no fallback 3550308/São Paulo, rejeição E0240 "CEP não pertence ao município").
+    // Mantido fallback ao nome antigo por segurança; o default 3550308 só vale quando o
+    // cadastro do cliente não tem IBGE preenchido.
     let simCodMunCliente = 3550308
     if (simClienteRecord) {
-      const cmc = (simClienteRecord.getString('codigo_municipio') || '').replace(/\D/g, '')
+      const cmc = (
+        simClienteRecord.getString('codigo_municipio_ibge') ||
+        simClienteRecord.getString('codigo_municipio') ||
+        ''
+      ).replace(/\D/g, '')
       if (cmc.length === 7) simCodMunCliente = parseInt(cmc, 10)
     }
 

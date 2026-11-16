@@ -1800,9 +1800,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const regimeTomadorCliente = cliente
         ? (cliente.getString('regime_tributario_tomador') || '').trim()
         : ''
+      // FIX E0240 (v0.0.641): o IBGE do CADASTRO do cliente é a FONTE DA VERDADE —
+      // lido SEMPRE PRIMEIRO e sem nunca ser sobrescrito pelo tomadorEnvio
+      // (montado do mesmo campo). O fallback 3550308 só vale quando o cadastro
+      // do cliente não tem o código preenchido.
       const codMunTomador = (
+        (cliente ? (cliente.getString('codigo_municipio_ibge') || '').trim() : '') ||
         (tomadorEnvio && tomadorEnvio.endereco && tomadorEnvio.endereco.codigo_municipio) ||
-        (cliente ? cliente.getString('codigo_municipio_ibge') : '') ||
         '3550308'
       ).trim()
       const isForaMunicipioEmitente = codMunTomador !== codigoMunPrestador
