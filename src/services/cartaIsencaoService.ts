@@ -117,6 +117,115 @@ export function formatDataExtensoSaoPaulo(dateVal?: string | Date | null): strin
 }
 
 /**
+ * Fonte ÚNICA de dados/textos da Carta de Isenção (espelhada pela rota de prova no
+ * backend: GET /backend/v1/fiscal/simulate-carta-isencao). Nenhum dado do tomador é
+ * fixo: nome/razão social, CNPJ, endereço e município vêm SEMPRE do cadastro do
+ * cliente; número da nota vem da fatura; a data é a da emissão (ou a corrente).
+ */
+export interface CartaIsencaoTextoInput {
+  invoice?: { numero?: string; numero_provedor?: string; cliente_nome?: string } | null
+  client?: Partial<CustomerModel> | null
+  company?: Partial<CompanySettingsModel> | null
+  nomeCliente?: string
+  dataEmissao?: string | Date | null
+}
+
+export interface CartaIsencaoTexto {
+  dataExtenso: string
+  titulo: string
+  subtitulo: string
+  destinatarioIntro: string
+  nomeTomador: string
+  documentoTomador: string
+  enderecoTomador: string
+  paragrafo1: string
+  paragrafo2: string
+  rodape: string
+  assinatura1Nome: string
+  assinatura1Cnpj: string
+  assinatura2Nome: string
+  assinatura2Responsavel: string
+}
+
+// Dados do EMITENTE conforme o modelo oficial assinado (RD Engenharia) — são dados
+// constantes da própria emitente (não variam entre tomadores).
+const EMITENTE_MODELO = {
+  nome: 'R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA',
+  cnpj: '34.324.237/0001-40',
+  endereco: 'R ANTONIO DE SOUZA CAMPOS, 22 SALA 3',
+}
+
+const SIGNATARIOS_MODELO = {
+  empresaCnpjLinha: 'CNPJ: 34.324.237/00001-40',
+  contabilidade: 'NOBILIS ASSESSORIA CONTÁBIL',
+  contador: 'ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5',
+}
+
+/** Endereço completo do tomador a partir do cadastro (logradouro, nº, complemento, bairro, cidade/UF, CEP). */
+export function formatEnderecoCliente(client?: Partial<CustomerModel> | null): string {
+  if (!client) return ''
+  const partes: string[] = []
+  const logradouro = [client.logradouro?.trim(), client.numero?.trim()].filter(Boolean).join(', ')
+  if (logradouro) partes.push(logradouro)
+  if (client.complemento?.trim()) partes.push(client.complemento.trim())
+  if (client.bairro?.trim()) partes.push(client.bairro.trim())
+  const cidadeUf = [client.cidade?.trim(), client.uf?.trim()].filter(Boolean).join('/')
+  if (cidadeUf) partes.push(cidadeUf)
+  if (client.cep?.trim()) partes.push(`CEP: ${client.cep.trim()}`)
+  return partes.join(' - ')
+}
+
+export function buildCartaIsencaoTexto(input: CartaIsencaoTextoInput): CartaIsencaoTexto {
+  const nomeTomador =
+    input.nomeCliente?.trim() ||
+    input.client?.nome_razao?.trim() ||
+    input.invoice?.cliente_nome?.trim() ||
+    ''
+
+  const docLimpo = (input.client?.documento || '').trim()
+  const documentoTomador = docLimpo
+    ? docLimpo.replace(/\D/g, '').length === 11
+      ? `CPF: ${docLimpo}`
+      : `CNPJ: ${docLimpo}`
+    : ''
+
+  const paragrafo1 =
+    `${EMITENTE_MODELO.nome}, com sede ${EMITENTE_MODELO.endereco}, inscrita sob o CNPJ ${EMITENTE_MODELO.cnpj} DECLARA à ${nomeTomador}, ` +
+    `para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, ` +
+    `a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 1008, que é regularmente inscrita no ` +
+    `Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, ` +
+    `de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III.`
+
+  const paragrafo2 =
+    'O signatário é representante legal desta empresa, assumindo o compromisso de informar à pessoa jurídica pagadora, imediatamente, ' +
+    'eventual desenquadramento da presente situação e está ciente de que a falsidade na prestação destas informações, sem prejuízo do ' +
+    'disposto do art. 32 da Lei nº 9.430, de 1996, o sujeitará, juntamente com as demais pessoas que para ela concorrem às penalidades ' +
+    'previstas na legislação criminal e tributária, relativas à falsidade ideológica (art. 299 do Código Penal) e ao crime contra ordem ' +
+    'tributária (art. 1º da Lei nº 8.137, de 27 de dezembro de 1990).'
+
+  const rodape = input.invoice?.numero
+    ? `Documento vinculado à fatura ${input.invoice.numero}${input.invoice.numero_provedor ? ` (NFS-e: ${input.invoice.numero_provedor})` : ''}`
+    : 'Carta de Isenção emitida em conformidade com o art. 31 da Lei nº 8.212/1991'
+
+  return {
+    dataExtenso: formatDataExtensoSaoPaulo(input.dataEmissao),
+    titulo: 'CARTA DE ISENÇÃO DE RETENÇÃO',
+    subtitulo: 'NFS-e de Serviços — Simples Nacional (Anexo III)',
+    destinatarioIntro: 'Ilmo.',
+    nomeTomador,
+    documentoTomador,
+    enderecoTomador: formatEnderecoCliente(input.client),
+    paragrafo1,
+    paragrafo2,
+    rodape,
+    assinatura1Nome: EMITENTE_MODELO.nome,
+    assinatura1Cnpj: SIGNATARIOS_MODELO.empresaCnpjLinha,
+    assinatura2Nome: SIGNATARIOS_MODELO.contabilidade,
+    assinatura2Responsavel: SIGNATARIOS_MODELO.contador,
+  }
+}
+
+/**
  * Construtor em pdf-lib para a Carta de Isenção Oficial (Órgão Público sem Retenção).
  * Reproduz o modelo exato do documento oficial assinado (DOCX anexado).
  */
@@ -139,7 +248,19 @@ export class CartaIsencaoPdfBuilder {
       options.nomeCliente?.trim() ||
       options.client?.nome_razao?.trim() ||
       options.invoice?.cliente_nome?.trim() ||
-      'APM DA EMEI'
+      '—'
+
+    // Fonte ÚNICA de textos da carta (espelhada pela rota de prova no backend):
+    // nenhum dado do tomador fixo no template; data = data de emissão.
+    const texto = buildCartaIsencaoTexto({
+      invoice: options.invoice
+        ? { numero: options.invoice.numero, numero_provedor: options.invoice.numero_provedor }
+        : null,
+      client: options.client,
+      company: options.company,
+      nomeCliente: options.nomeCliente,
+      dataEmissao: options.dataEmissao,
+    })
 
     // Carregar logo oficial da empresa
     let embeddedLogo: PDFImage | null = null
@@ -206,7 +327,7 @@ export class CartaIsencaoPdfBuilder {
     }
 
     // Título no canto direito do cabeçalho
-    const titleText = 'CARTA DE ISENÇÃO DE RETENÇÃO'
+    const titleText = texto.titulo
     const titleW = this.fontBold.widthOfTextAtSize(titleText, 11)
     page.drawText(titleText, {
       x: this.margin + this.contentWidth - titleW,
@@ -216,7 +337,7 @@ export class CartaIsencaoPdfBuilder {
       color: PALETTE.navyDark,
     })
 
-    const subTitleText = 'NFS-e de Serviços — Simples Nacional (Anexo III)'
+    const subTitleText = texto.subtitulo
     const subTitleW = this.fontRegular.widthOfTextAtSize(subTitleText, 8.5)
     page.drawText(subTitleText, {
       x: this.margin + this.contentWidth - subTitleW,
@@ -241,7 +362,7 @@ export class CartaIsencaoPdfBuilder {
     // =========================================================================
     // 2. DESTINATÁRIO (ILMO. & NOME DO CLIENTE)
     // =========================================================================
-    page.drawText('Ilmo.', {
+    page.drawText(texto.destinatarioIntro, {
       x: this.margin,
       y: curY,
       size: 11,
@@ -258,7 +379,34 @@ export class CartaIsencaoPdfBuilder {
       font: this.fontBold,
       color: PALETTE.navyDark,
     })
-    curY -= 32
+    curY -= 18
+
+    // CNPJ e endereço do tomador — SEMPRE do cadastro do cliente (dinâmico)
+    if (texto.documentoTomador) {
+      page.drawText(sanitizeWinAnsiText(texto.documentoTomador), {
+        x: this.margin,
+        y: curY,
+        size: 10,
+        font: this.fontRegular,
+        color: PALETTE.slateDark,
+      })
+      curY -= 15
+    }
+    const enderecoTomador = texto.enderecoTomador
+    if (enderecoTomador) {
+      const linhasEnd = wrapTextByFont(enderecoTomador, this.contentWidth, this.fontRegular, 10)
+      for (const linha of linhasEnd) {
+        page.drawText(sanitizeWinAnsiText(linha), {
+          x: this.margin,
+          y: curY,
+          size: 10,
+          font: this.fontRegular,
+          color: PALETTE.slateDark,
+        })
+        curY -= 14
+      }
+    }
+    curY -= 16
 
     // =========================================================================
     // 3. PRIMEIRO PARÁGRAFO DECLARATÓRIO (VERBATIM CONFORME MODELO ASSINADO)
@@ -268,7 +416,7 @@ export class CartaIsencaoPdfBuilder {
     // Parte 1 (Regular): "R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA, com sede R ANTONIO DE SOUZA CAMPOS, 22 SALA 3, inscrita sob o CNPJ 34.324.237/0001-40 DECLARA à "
     // Parte 2 (Bold): "[NOME DO CLIENTE]"
     // Parte 3 (Regular): ", para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 1008, que é regularmente inscrita no Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III."
-    const corpoParagrafo1 = `R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA, com sede R ANTONIO DE SOUZA CAMPOS, 22 SALA 3, inscrita sob o CNPJ 34.324.237/0001-40 DECLARA à ${nomeClienteEfetivo}, para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 1008, que é regularmente inscrita no Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III.`
+    const corpoParagrafo1 = texto.paragrafo1
 
     const linhasP1 = wrapTextByFont(corpoParagrafo1, this.contentWidth, this.fontRegular, 10.5)
     for (const linha of linhasP1) {
@@ -288,8 +436,7 @@ export class CartaIsencaoPdfBuilder {
     // =========================================================================
     // 4. SEGUNDO PARÁGRAFO: RESPONSABILIDADE LEGAL & PENALIDADES (VERBATIM)
     // =========================================================================
-    const corpoParagrafo2 =
-      'O signatário é representante legal desta empresa, assumindo o compromisso de informar à pessoa jurídica pagadora, imediatamente, eventual desenquadramento da presente situação e está ciente de que a falsidade na prestação destas informações, sem prejuízo do disposto do art. 32 da Lei nº 9.430, de 1996, o sujeitará, juntamente com as demais pessoas que para ela concorrem às penalidades previstas na legislação criminal e tributária, relativas à falsidade ideológica (art. 299 do Código Penal) e ao crime contra ordem tributária (art. 1º da Lei nº 8.137, de 27 de dezembro de 1990).'
+    const corpoParagrafo2 = texto.paragrafo2
 
     const linhasP2 = wrapTextByFont(corpoParagrafo2, this.contentWidth, this.fontRegular, 10.5)
     for (const linha of linhasP2) {
@@ -309,7 +456,7 @@ export class CartaIsencaoPdfBuilder {
     // =========================================================================
     // 5. DATA POR EXTENSO
     // =========================================================================
-    const dataExtenso = formatDataExtensoSaoPaulo(options.dataEmissao)
+    const dataExtenso = texto.dataExtenso
     page.drawText(sanitizeWinAnsiText(dataExtenso), {
       x: this.margin,
       y: curY,
@@ -337,7 +484,7 @@ export class CartaIsencaoPdfBuilder {
     })
     curY -= 14
 
-    const sign1Line1 = 'R.D.E. DE ALMEIDA ENGENHARIA & SEGURANÇA'
+    const sign1Line1 = texto.assinatura1Nome
     const sign1Line1W = this.fontBold.widthOfTextAtSize(sign1Line1, 10)
     page.drawText(sign1Line1, {
       x: lineX + (lineWidth - sign1Line1W) / 2,
@@ -349,7 +496,7 @@ export class CartaIsencaoPdfBuilder {
     curY -= 13
 
     // CNPJ original com grafia preservada do modelo
-    const sign1Line2 = 'CNPJ: 34.324.237/00001-40'
+    const sign1Line2 = texto.assinatura1Cnpj
     const sign1Line2W = this.fontBold.widthOfTextAtSize(sign1Line2, 9.5)
     page.drawText(sign1Line2, {
       x: lineX + (lineWidth - sign1Line2W) / 2,
@@ -370,7 +517,7 @@ export class CartaIsencaoPdfBuilder {
     })
     curY -= 14
 
-    const sign2Line1 = 'NOBILIS ASSESSORIA CONTÁBIL'
+    const sign2Line1 = texto.assinatura2Nome
     const sign2Line1W = this.fontBold.widthOfTextAtSize(sign2Line1, 10)
     page.drawText(sign2Line1, {
       x: lineX + (lineWidth - sign2Line1W) / 2,
@@ -381,7 +528,7 @@ export class CartaIsencaoPdfBuilder {
     })
     curY -= 13
 
-    const sign2Line2 = 'ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5'
+    const sign2Line2 = texto.assinatura2Responsavel
     const sign2Line2W = this.fontBold.widthOfTextAtSize(sign2Line2, 9.5)
     page.drawText(sign2Line2, {
       x: lineX + (lineWidth - sign2Line2W) / 2,
@@ -402,9 +549,7 @@ export class CartaIsencaoPdfBuilder {
       color: PALETTE.slateBorder,
     })
 
-    const refInfo = options.invoice?.numero
-      ? `Documento vinculado à fatura ${options.invoice.numero}${options.invoice.numero_provedor ? ` (NFS-e: ${options.invoice.numero_provedor})` : ''}`
-      : 'Carta de Isenção emitida em conformidade com o art. 31 da Lei nº 8.212/1991'
+    const refInfo = texto.rodape
 
     page.drawText(sanitizeWinAnsiText(refInfo), {
       x: this.margin,
