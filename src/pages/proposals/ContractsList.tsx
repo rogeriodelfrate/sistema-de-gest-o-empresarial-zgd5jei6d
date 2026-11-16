@@ -29,12 +29,14 @@ import {
   ShieldCheck,
   Play,
   Eraser,
+  CalendarCheck,
 } from 'lucide-react'
 import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { ContractPdfPreviewDialog } from '@/components/documents/ContractPdfPreviewDialog'
 import { ContractTerminationModal } from '@/components/contracts/ContractTerminationModal'
 import { ContractValidationDialog } from '@/components/contracts/ContractValidationDialog'
 import { RunRoutineModal } from '@/components/contracts/RunRoutineModal'
+import { ContractEncerrarModal } from '@/components/contracts/ContractEncerrarModal'
 import { contractRoutineService } from '@/services/contractRoutineService'
 
 export default function ContractsList() {
@@ -53,6 +55,7 @@ export default function ContractsList() {
   // Estados dos modais de PDF e Multa Rescisória
   const [previewContract, setPreviewContract] = useState<ContractModel | null>(null)
   const [terminationContract, setTerminationContract] = useState<ContractModel | null>(null)
+  const [encerrarContract, setEncerrarContract] = useState<ContractModel | null>(null)
   const [cleaningUp, setCleaningUp] = useState(false)
 
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
@@ -287,17 +290,32 @@ export default function ContractsList() {
                       )}
                     </td>
                     <td className="px-4 py-3.5 text-center">
-                      <Badge
-                        className={
-                          c.status === 'Ativo'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : c.status === 'Pausado'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-100 text-slate-700'
-                        }
-                      >
-                        {c.status || 'Ativo'}
-                      </Badge>
+                      {c.status === 'Encerrado' && c.data_fim ? (
+                        <Badge
+                          className="bg-slate-100 text-slate-700 border border-slate-300 flex flex-col items-center gap-0.5 mx-auto w-fit py-1"
+                          title={`Contrato encerrado em ${formatDate(c.data_fim)}`}
+                        >
+                          <span className="flex items-center gap-1">
+                            <CalendarCheck className="h-3 w-3 text-slate-500" />
+                            Encerrado
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            em {formatDate(c.data_fim)}
+                          </span>
+                        </Badge>
+                      ) : (
+                        <Badge
+                          className={
+                            c.status === 'Ativo'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : c.status === 'Pausado'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-700'
+                          }
+                        >
+                          {c.status || 'Ativo'}
+                        </Badge>
+                      )}
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
                       {/* BOTÃO DE VALIDAÇÃO DE PRONTIDÃO PARA EMISSÃO */}
@@ -350,6 +368,18 @@ export default function ContractsList() {
                         onClick={() => setTerminationContract(c)}
                         disabled={c.status === 'Cancelado' || c.status === 'Encerrado'}
                       />
+
+                      {/* BOTÃO DE ENCERRAMENTO: RATEIO PROPORCIONAL DOS DIAS REMANESCENTES */}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEncerrarContract(c)}
+                        disabled={c.status === 'Cancelado' || c.status === 'Encerrado'}
+                        className="h-7 text-xs border-teal-300 text-teal-900 bg-teal-50/70 hover:bg-teal-100"
+                        title="Encerrar contrato com rateio proporcional do dia 1 até a data final — última nota pelo fluxo validado"
+                      >
+                        <CalendarCheck className="mr-1 h-3 w-3 text-teal-700" /> Encerrar contrato
+                      </Button>
 
                       {hasPermission('propostas_contratos', 'editar') && (
                         <Link to={`/propostas-contratos/contratos/${c.id}/editar`}>
@@ -423,6 +453,16 @@ export default function ContractsList() {
       <RunRoutineModal
         open={runRoutineModalOpen}
         onOpenChange={setRunRoutineModalOpen}
+        onSuccess={() => {
+          loadContracts()
+        }}
+      />
+
+      {/* Modal de Encerramento de Contrato (rateio proporcional dos dias remanescentes) */}
+      <ContractEncerrarModal
+        contract={encerrarContract}
+        open={Boolean(encerrarContract)}
+        onOpenChange={(open) => !open && setEncerrarContract(null)}
         onSuccess={() => {
           loadContracts()
         }}
