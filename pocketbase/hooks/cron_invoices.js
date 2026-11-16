@@ -10267,15 +10267,24 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       aliquota_iss_retida: deveReterIssSim ? aliquotaIssEfetivaSim : undefined,
       codigo_indicador_operacao: cIndOpSim,
     }
-    // RODADA 2 — prova da resolução pela NATUREZA do componente (não pelo tipo do contrato)
+    // RODADA 2 — prova da resolução pela NATUREZA do componente (não pelo tipo do contrato).
+    // CORREÇÃO ESTRUTURAL (v0.0.643): o motor fiscal por natureza é INLINED no topo
+    // deste callback (__inlineFiscalNat*, prova /diag/globals: nenhuma lib fiscal
+    // carrega na VM Goja — a checagem antiga de globalThis.__libFiscalNatureza SEMPRE
+    // logava "FALHA ESTRUTURAL ... não carregada na VM", mesmo com o motor válido
+    // decidindo o cIndOp umas 250 linhas acima). Lógica fiscal INTOCADA: a prova
+    // verifica o MESMO motor inlined que realmente decide, 1:1 com os outros caminhos.
     const naturezaResSim =
-      (typeof globalThis !== 'undefined' && globalThis.__libFiscalNatureza) || null
+      (typeof __inlineFiscalNatResolverCIndOp === 'function' &&
+        typeof __inlineFiscalNatAgrupar === 'function' &&
+        typeof __inlineFiscalNatPerfil === 'function') ||
+      null
     const idDescSim = invoice
       ? 'fatura ' + invoice.getString('numero')
       : contratoSimulado
         ? 'contrato ' + contratoSimulado.getString('numero')
         : 'simulação'
-    if (naturezaResSim && typeof naturezaResSim.resolverCIndOpPorNatureza === 'function') {
+    if (naturezaResSim) {
       console.log(
         '[PROVA_NATUREZA] simulação ' +
           idDescSim +
@@ -10283,12 +10292,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           cIndOpSim +
           ' (fallback tipo_contrato=' +
           resolverCIndOpNfseNacional(contratoSimulado) +
-          '), perfis=' +
-          JSON.stringify(naturezaResSim.PERFIS ? Object.keys(naturezaResSim.PERFIS) : []),
+          '), fonte=motor_inlined, perfis=' +
+          JSON.stringify(Object.keys(__inlineFiscalNatPerfis)),
       )
     } else {
       console.error(
-        '[PROVA_NATUREZA] FALHA ESTRUTURAL: lib __libFiscalNatureza não carregada na VM — cIndOp cai no fallback tipo_contrato.',
+        '[PROVA_NATUREZA] FALHA ESTRUTURAL: motor inlined de natureza não disponível neste callback — cIndOp cai no fallback tipo_contrato.',
       )
     }
 
