@@ -1005,6 +1005,32 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     const emailPrincipalTomador = emailsList[0] || ''
     const emailTomadorFocus = emailsList.join(',')
 
+    // GUARDA ANTI-CANCELAMENTO (estrutural — vale para NFS-e e NF-e deste caminho):
+    // LC 214/2025 art. 341-G (incl. LC 227/2026) pune cancelamento de nota com multa
+    // de até 66% do tributo (33% fora do prazo). Nota NUNCA sai com cadastro do
+    // tomador incompleto: IBGE (7 dígitos) e CEP são obrigatórios ANTES de transmitir.
+    const ibgeGuardManual = cliente ? cleanDigits(cliente.getString('codigo_municipio_ibge')) : ''
+    const cepGuardManual = cliente ? cleanDigits(cliente.getString('cep')) : ''
+    if (!cliente || !ibgeGuardManual || ibgeGuardManual.length !== 7 || !cepGuardManual) {
+      const motivoGuarda = !cliente
+        ? 'fatura sem cliente vinculado'
+        : !ibgeGuardManual || ibgeGuardManual.length !== 7
+          ? 'código IBGE do município ausente ou inválido no cadastro (precisa ter 7 dígitos)'
+          : 'CEP ausente no cadastro'
+      const errGuarda =
+        'Emissão BLOQUEADA (erro_validacao_local) — GUARDA ANTI-CANCELAMENTO: ' +
+        motivoGuarda +
+        '. Corrija o cadastro do cliente em Clientes antes de emitir: nota com tomador incompleto seria rejeitada ou exigiria cancelamento, e a partir de 2027 o cancelamento pode custar multa de até 66% do tributo (LC 214/2025, art. 341-G).'
+      console.log(
+        '[GUARDA_ANTI_CANCELAMENTO] (emit manual) fatura=' +
+          invoice.getString('numero') +
+          ' bloqueada: ' +
+          motivoGuarda,
+      )
+      registrarFalhaFatura(invoice, 'Guarda Anti-Cancelamento (cadastro incompleto)', errGuarda)
+      return e.json(400, { ok: false, error: errGuarda, status: 'erro_validacao_local' })
+    }
+
     const tomadorPayload = {
       razao_social: cliente
         ? (cliente.getString('nome_razao') || 'Tomador').substring(0, 115)
@@ -1345,6 +1371,29 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       if (!ufDestinatarioGeral) {
         inconsistenciasPreEmissao.push('UF do destinatário não informada no cadastro do cliente.')
       }
+
+      // GUARDA ANTI-CANCELAMENTO (estrutural, todos os tipos de nota — NFS-e e NF-e):
+      // A LC 214/2025 art. 341-G (incluído pela LC 227/2026) pune o cancelamento de nota
+      // após o fato gerador com multa de até 66% do tributo de referência (33% fora do
+      // prazo). Por isso NENHUMA nota é transmitida com cadastro do cliente incompleto:
+      // sem codigo_municipio_ibge (7 dígitos) ou sem CEP, a emissão é bloqueada ANTES de
+      // falar com o provedor, com status erro_validacao_local e orientação clara.
+      const ibgeClienteGuard = cleanDigits(cliente.getString('codigo_municipio_ibge'))
+      if (!ibgeClienteGuard || ibgeClienteGuard.length !== 7) {
+        inconsistenciasPreEmissao.push(
+          'GUARDA ANTI-CANCELAMENTO: cliente "' +
+            ((cliente.getString('nome_razao') || '').trim() || 'sem nome') +
+            '" está sem o código IBGE do município (7 dígitos) no cadastro. Corrija o cadastro em Clientes (Código Município IBGE) antes de emitir — nota com tomador incompleto seria rejeitada/cancelada e o cancelamento pode custar multa de até 66% do tributo.',
+        )
+      }
+      const cepClienteGuard = cleanDigits(cliente.getString('cep'))
+      if (!cepClienteGuard || cepClienteGuard.length !== 8) {
+        inconsistenciasPreEmissao.push(
+          'GUARDA ANTI-CANCELAMENTO: cliente "' +
+            ((cliente.getString('nome_razao') || '').trim() || 'sem nome') +
+            '" está sem CEP válido (8 dígitos) no cadastro. Corrija o cadastro em Clientes (CEP) antes de emitir — nota com endereço incompleto seria rejeitada/cancelada e o cancelamento pode custar multa de até 66% do tributo.',
+        )
+      }
     }
 
     // Identificar tipo de contribuinte ICMS do cliente
@@ -1471,13 +1520,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         inconsistenciasPreEmissao.push('Valor total dos serviços está zerado (R$ 0,00).')
       }
 
-      // Código IBGE do Município do Tomador/Prestação
-      const ibgeTomadorPre = cliente ? cleanDigits(cliente.getString('codigo_municipio_ibge')) : ''
-      if (!ibgeTomadorPre || ibgeTomadorPre.length !== 7) {
-        inconsistenciasPreEmissao.push(
-          'Código IBGE do município do tomador/prestação ausente ou inválido (deve conter 7 dígitos numéricos, ex: 3550308).',
-        )
-      }
+      // Código IBGE do Município do Tomador/Prestação — agora coberto pela
+      // GUARDA ANTI-CANCELAMENTO incondicional (vale para NFS-e E NF-e).
 
       // Validação de itens de serviço
       for (let sIdx = 0; sIdx < itensServicos.length; sIdx++) {

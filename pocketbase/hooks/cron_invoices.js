@@ -704,6 +704,18 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           if (!cep || cep.length !== 8) {
             issues.push('CEP do cliente inválido ou ausente.')
           }
+          // GUARDA ANTI-CANCELAMENTO (estrutural): LC 214/2025 art. 341-G (LC 227/2026)
+          // pune cancelamento de nota com multa de até 66% do tributo. Nota NUNCA é
+          // transmitida com cadastro do cliente sem codigo_municipio_ibge (7 dígitos)
+          // ou sem CEP — a pendência bloqueia a emissão ANTES de falar com o provedor.
+          const ibgeGuardContrato = sanitizeCleanDigits(cliente.getString('codigo_municipio_ibge'))
+          if (!ibgeGuardContrato || ibgeGuardContrato.length !== 7) {
+            issues.push(
+              'GUARDA ANTI-CANCELAMENTO: cliente "' +
+                ((cliente.getString('nome_razao') || '').trim() || 'sem nome') +
+                '" está sem o código IBGE do município (7 dígitos) no cadastro. Corrija o cadastro em Clientes (Código Município IBGE) antes de emitir — nota com tomador incompleto seria rejeitada/cancelada e o cancelamento pode custar multa de até 66% do tributo.',
+            )
+          }
         }
       }
 
@@ -4847,6 +4859,18 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           if (!cep || cep.length !== 8) {
             issues.push('CEP do cliente inválido ou ausente.')
           }
+          // GUARDA ANTI-CANCELAMENTO (estrutural): LC 214/2025 art. 341-G (LC 227/2026)
+          // pune cancelamento de nota com multa de até 66% do tributo. Nota NUNCA é
+          // transmitida com cadastro do cliente sem codigo_municipio_ibge (7 dígitos)
+          // ou sem CEP — a pendência bloqueia a emissão ANTES de falar com o provedor.
+          const ibgeGuardCron = sanitizeCleanDigits(cliente.getString('codigo_municipio_ibge'))
+          if (!ibgeGuardCron || ibgeGuardCron.length !== 7) {
+            issues.push(
+              'GUARDA ANTI-CANCELAMENTO: cliente "' +
+                ((cliente.getString('nome_razao') || '').trim() || 'sem nome') +
+                '" está sem o código IBGE do município (7 dígitos) no cadastro. Corrija o cadastro em Clientes (Código Município IBGE) antes de emitir — nota com tomador incompleto seria rejeitada/cancelada e o cancelamento pode custar multa de até 66% do tributo.',
+            )
+          }
         }
       }
 
@@ -6469,6 +6493,31 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     }
 
     const emitInvoiceThroughFocus = function (invoice, fs, cs, cliente) {
+      // GUARDA ANTI-CANCELAMENTO (estrutural): LC 214/2025 art. 341-G (incl. LC 227/2026)
+      // pune cancelamento de nota com multa de até 66% do tributo (33% fora do prazo).
+      // Nota NUNCA sai com cadastro do tomador incompleto — bloqueia ANTES de transmitir.
+      const ibgeGuardRotina = cliente
+        ? sanitizeCleanDigits(cliente.getString('codigo_municipio_ibge'))
+        : ''
+      const cepGuardRotina = cliente ? sanitizeCleanDigits(cliente.getString('cep')) : ''
+      if (!cliente || !ibgeGuardRotina || ibgeGuardRotina.length !== 7 || !cepGuardRotina) {
+        const motivoGuarda = !cliente
+          ? 'fatura sem cliente vinculado'
+          : !ibgeGuardRotina || ibgeGuardRotina.length !== 7
+            ? 'código IBGE do município ausente ou inválido no cadastro (precisa ter 7 dígitos)'
+            : 'CEP ausente no cadastro'
+        const errGuarda =
+          'GUARDA ANTI-CANCELAMENTO — emissão bloqueada (erro_validacao_local): ' +
+          motivoGuarda +
+          '. Corrija o cadastro do cliente em Clientes (Código Município IBGE e CEP) antes de emitir: nota com tomador incompleto seria rejeitada ou exigiria cancelamento, e a partir de 2027 o cancelamento pode custar multa de até 66% do tributo.'
+        console.log(
+          '[GUARDA_ANTI_CANCELAMENTO] (rotina de contratos) fatura=' +
+            invoice.getString('numero') +
+            ' bloqueada: ' +
+            motivoGuarda,
+        )
+        return { ok: false, error: errGuarda, status: 'erro_validacao_local' }
+      }
       if (!fs || fs.getString('provedor') !== 'focus_nfe' || !fs.getBool('conectado')) {
         return {
           ok: false,
