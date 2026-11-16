@@ -1651,11 +1651,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           }
           nfseNumberingInfo.usedRpsNumero = rpsReservado
           console.log(
-            '[PROVA_NUMERACAO] RPS ' +
+            '[PROVA_NUMERACAO] (manual) RPS ' +
               rpsReservado +
               ' RESERVADO atomicamente para esta transmissão (proximo_numero_nfse=' +
               fsReserva.getInt('proximo_numero_nfse') +
-              ') — nenhuma outra emissão pode usar este número.',
+              ') — nenhuma outra emissão pode usar este número (piso 1630, nunca regride).',
           )
         }
       } catch (errReserva) {
@@ -2099,12 +2099,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // emissão manual deve mostrar o MESMO município/CEP que o simulador (fonte
       // canônica customers.codigo_municipio_ibge, fix E0240 v0.0.641).
       console.log(
-        '[PROVA_TOMADOR] NFS-e Nacional (emissão manual): codigo_municipio_tomador=' +
+        '[PROVA_TOMADOR] (manual) NFS-e Nacional: codigo_municipio_tomador=' +
           payload.codigo_municipio_tomador +
           ', cep_tomador=' +
           payload.cep_tomador +
           ', codigo_municipio_prestacao=' +
           payload.codigo_municipio_prestacao +
+          ', fonte=customers.codigo_municipio_ibge' +
           ', tomador=' +
           payload.razao_social_tomador,
       )
