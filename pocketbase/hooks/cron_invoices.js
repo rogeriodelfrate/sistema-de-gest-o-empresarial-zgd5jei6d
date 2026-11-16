@@ -9979,44 +9979,38 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       // sintético "Componente principal: X (R$ y)" herdado da R1.
       let compsSim = __inlineFiscalNatDecode(contratoSimulado.get('componentes_json'))
       if (compsSim.length > 0) {
-        const libNat2 = {
-          decodeJsonField: __inlineFiscalNatDecode,
-          agruparItensPorNatureza: __inlineFiscalNatAgrupar,
-          perfilDaNatureza: __inlineFiscalNatPerfil,
+        // v0.0.651: o motor de natureza é INLINED neste callback (mesmo motor da
+        // emissão real, 1:1) — as funções __inlineFiscalNat* são declarações locais
+        // e SEMPRE existem; o ramo de "FALHA ESTRUTURAL: lib __libFiscalNatureza
+        // não carregada" era inalcançável (cheque morto de globalThis da era pré-
+        // v0.0.643) e foi removido para a prova nunca mais logar falha falsa.
+        const gruposSim = __inlineFiscalNatAgrupar(compsSim)
+        servicosItens.length = 0
+        totalServicosReal = 0
+        for (let gs = 0; gs < gruposSim.length; gs++) {
+          const gr = gruposSim[gs]
+          const perfil = __inlineFiscalNatPerfil(gr.natureza)
+          const nomeGrupo =
+            perfil.rotulo + (gr.itens[0] && gr.itens[0].nome ? ' — ' + gr.itens[0].nome : '')
+          totalServicosReal = Math.round((totalServicosReal + gr.valor) * 100) / 100
+          servicosItens.push({
+            nome: nomeGrupo,
+            quantidade: 1,
+            preco_unitario: gr.valor,
+            subtotal: gr.valor,
+            codigo_municipal: perfil.codigo_municipal,
+            lc116: perfil.lc116,
+            natureza: gr.natureza,
+            itens: gr.itens,
+          })
         }
-        if (libNat2 && typeof libNat2.agruparItensPorNatureza === 'function') {
-          // Substitui a visão única (item sintético) pelos grupos por natureza.
-          servicosItens.length = 0
-          totalServicosReal = 0
-          const gruposSim = libNat2.agruparItensPorNatureza(compsSim)
-          for (let gs = 0; gs < gruposSim.length; gs++) {
-            const gr = gruposSim[gs]
-            const perfil = libNat2.perfilDaNatureza(gr.natureza)
-            const nomeGrupo =
-              perfil.rotulo + (gr.itens[0] && gr.itens[0].nome ? ' — ' + gr.itens[0].nome : '')
-            totalServicosReal = Math.round((totalServicosReal + gr.valor) * 100) / 100
-            servicosItens.push({
-              nome: nomeGrupo,
-              quantidade: 1,
-              preco_unitario: gr.valor,
-              subtotal: gr.valor,
-              codigo_municipal: perfil.codigo_municipal,
-              lc116: perfil.lc116,
-              natureza: gr.natureza,
-              itens: gr.itens,
-            })
-          }
-          console.log(
-            '[PROVA_NATUREZA] simulação por componente (' +
-              contratoSimulado.getString('numero') +
-              '): grupos=' +
-              gruposSim.map((g) => g.natureza + ' R$ ' + g.valor.toFixed(2)).join(' | '),
-          )
-        } else {
-          console.error(
-            '[PROVA_NATUREZA] FALHA ESTRUTURAL: lib __libFiscalNatureza não carregada — simulação cai no comportamento R1 (item sintético único).',
-          )
-        }
+        console.log(
+          '[PROVA_NATUREZA] simulação por componente (' +
+            contratoSimulado.getString('numero') +
+            '): grupos=' +
+            gruposSim.map((g) => g.natureza + ' R$ ' + g.valor.toFixed(2)).join(' | ') +
+            ', fonte=motor_inlined',
+        )
       }
     }
 
