@@ -35,9 +35,14 @@ function sanitizarPayloadNfseNacionalPlanos(payload) {
 // para qualquer fatura nos dois caminhos de conciliação (rota consultar e
 // nfse-conciliar). O contador proximo_numero_nfse não é tocado aqui.
 // ============================================================================
-// Registrada em globalThis (padrão do projeto, cf. __generateBipartiteInstallmentsForBlock):
-// declarações top-level não são visíveis dentro de callbacks no JSVM do PocketBase.
-globalThis.__guardaConciliacaoNfse = function (invoice, focusData) {
+// FIX 16/11/2026 (REC-0057, ReferenceError "__guardaConciliacaoNfse is not defined"):
+// a guarda NÃO fica em globalThis — atribuição top-level não fica visível dentro
+// de callbacks no JSVM do PocketBase (diagnóstico /diag/globals, v0.0.585). A
+// definição ATIVA vive INLINE dentro de cada callback que a chama (rota consultar
+// e rota nfse-conciliar), padrão validado do projeto. O corpo abaixo é mantido
+// apenas como referência histórica INERTE (nunca chamado) — lógica idêntica à
+// das cópias inline.
+function __guardaConciliacaoNfseReferenciaInerte(invoice, focusData) {
   const resultado = { permitido: true, motivo: '' }
   if (!invoice || !focusData) return resultado
   const statusF = String(focusData.status || '')
@@ -1078,8 +1083,125 @@ routerAdd(
           // nada é gravado (url, status, RPS, numero oficial); registra só a divergência.
           let conciliacaoBloqueada = false
           let guardResMotivo = ''
+          // Definição INLINE da guarda (padrão do projeto): helpers usados dentro de
+          // callbacks precisam ser declarados dentro do próprio callback — globalThis
+          // top-level não é visível aqui no JSVM (causa do ReferenceError REC-0057).
+          const __guardaConciliacaoNfseLocal = function (invoice, focusData) {
+            const resultado = { permitido: true, motivo: '' }
+            if (!invoice || !focusData) return resultado
+            const statusF = String(focusData.status || '')
+            const isAutorizada =
+              statusF === 'autorizado' || statusF === 'emitido' || statusF === 'aprovado'
+            if (!isAutorizada) return resultado
+            const digitos = function (v) {
+              return String(v || '').replace(/\D+/g, '')
+            }
+            const motivos = []
+
+            // (1) Conferência de ref: a nota consultada deve ser a da própria fatura
+            const refNota = String(focusData.ref || '').trim()
+            const refFatura = String(invoice.getString('numero_provedor') || '').trim()
+            const refConferem = !!refNota && !!refFatura && refNota === refFatura
+            if (refNota && refFatura && !refConferem) {
+              motivos.push(
+                'ref da nota consultada (' +
+                  refNota +
+                  ') nao corresponde a ref da fatura (' +
+                  refFatura +
+                  ')',
+              )
+            }
+
+            // (2) Conferência de número para NFS-e (serviço), quando a ref não provou a correspondência
+            const isServicoGuard =
+              refFatura.indexOf('_SRV_') >= 0 ||
+              refFatura.indexOf('NFS') >= 0 ||
+              String(invoice.getString('tipo') || '') === 'servico'
+            if (isServicoGuard && !refConferem) {
+              const candidatosNota = [
+                focusData.numero,
+                focusData.numero_nfse,
+                focusData.numero_dps,
+                focusData.numero_rps,
+              ]
+                .map(function (n) {
+                  return String(n || '').trim()
+                })
+                .filter(function (n) {
+                  return !!n
+                })
+              const esperados = [
+                invoice.getString('numero_rps'),
+                invoice.getString('numero_nfse_oficial'),
+                invoice.getString('numero_nfe_oficial'),
+              ]
+                .map(function (n) {
+                  return String(n || '').trim()
+                })
+                .filter(function (n) {
+                  return !!n
+                })
+              if (!esperados.length) {
+                motivos.push(
+                  'fatura sem numero_rps/numero oficial esperado (fatura limpa/reemissao pendente): conciliacao de nota autorizada nao permitida',
+                )
+              } else if (!candidatosNota.length) {
+                motivos.push(
+                  'nota autorizada sem numero retornado e sem ref conferivel com a fatura',
+                )
+              } else if (
+                !candidatosNota.some(function (c) {
+                  return esperados.indexOf(c) !== -1
+                })
+              ) {
+                motivos.push(
+                  'numero da nota consultada (' +
+                    candidatosNota.join('/') +
+                    ') nao confere com o RPS/numero oficial esperado da fatura (' +
+                    esperados.join('/') +
+                    ')',
+                )
+              }
+            }
+
+            // (3) Conferência de tomador — somente quando a resposta traz o documento do tomador
+            let tomadorDoc = ''
+            if (focusData.tomador && typeof focusData.tomador === 'object') {
+              tomadorDoc = digitos(
+                focusData.tomador.cpf_cnpj || focusData.tomador.cnpj || focusData.tomador.cpf,
+              )
+            } else if (
+              focusData.cpf_cnpj_tomador ||
+              focusData.cnpj_tomador ||
+              focusData.cpf_tomador
+            ) {
+              tomadorDoc = digitos(
+                focusData.cpf_cnpj_tomador || focusData.cnpj_tomador || focusData.cpf_tomador,
+              )
+            }
+            if (tomadorDoc) {
+              let clienteDoc = ''
+              try {
+                const cli = $app.findRecordById('customers', invoice.getString('cliente'))
+                if (cli) clienteDoc = digitos(cli.getString('documento'))
+              } catch (_) {}
+              if (clienteDoc && tomadorDoc !== clienteDoc) {
+                motivos.push(
+                  'tomador da nota consultada (doc ' +
+                    tomadorDoc +
+                    ') nao confere com o cliente da fatura (doc ' +
+                    clienteDoc +
+                    ')',
+                )
+              }
+            }
+
+            resultado.permitido = motivos.length === 0
+            resultado.motivo = motivos.join('; ')
+            return resultado
+          }
           if (focusData) {
-            const guardRes = __guardaConciliacaoNfse(invoice, focusData)
+            const guardRes = __guardaConciliacaoNfseLocal(invoice, focusData)
             if (!guardRes.permitido) {
               conciliacaoBloqueada = true
               guardResMotivo = guardRes.motivo
@@ -1683,7 +1805,118 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
     // gravado na fatura; registra somente a divergência em historico_status.
     const isServico = refAlvo.indexOf('_SRV_') >= 0
     let acao = 'indefinido'
-    const guardConc = __guardaConciliacaoNfse(invoice, focusData)
+    // Definição INLINE da guarda (padrão do projeto): helper usado dentro de callback
+    // precisa ser declarado dentro do próprio callback — globalThis top-level não é
+    // visível aqui no JSVM (causa do ReferenceError REC-0057 em 16/11/2026).
+    const __guardaConciliacaoNfseLocal = function (invoice, focusData) {
+      const resultado = { permitido: true, motivo: '' }
+      if (!invoice || !focusData) return resultado
+      const statusF = String(focusData.status || '')
+      const isAutorizada =
+        statusF === 'autorizado' || statusF === 'emitido' || statusF === 'aprovado'
+      if (!isAutorizada) return resultado
+      const digitos = function (v) {
+        return String(v || '').replace(/\D+/g, '')
+      }
+      const motivos = []
+
+      // (1) Conferência de ref: a nota consultada deve ser a da própria fatura
+      const refNota = String(focusData.ref || '').trim()
+      const refFatura = String(invoice.getString('numero_provedor') || '').trim()
+      const refConferem = !!refNota && !!refFatura && refNota === refFatura
+      if (refNota && refFatura && !refConferem) {
+        motivos.push(
+          'ref da nota consultada (' +
+            refNota +
+            ') nao corresponde a ref da fatura (' +
+            refFatura +
+            ')',
+        )
+      }
+
+      // (2) Conferência de número para NFS-e (serviço), quando a ref não provou a correspondência
+      const isServicoGuard =
+        refFatura.indexOf('_SRV_') >= 0 ||
+        refFatura.indexOf('NFS') >= 0 ||
+        String(invoice.getString('tipo') || '') === 'servico'
+      if (isServicoGuard && !refConferem) {
+        const candidatosNota = [
+          focusData.numero,
+          focusData.numero_nfse,
+          focusData.numero_dps,
+          focusData.numero_rps,
+        ]
+          .map(function (n) {
+            return String(n || '').trim()
+          })
+          .filter(function (n) {
+            return !!n
+          })
+        const esperados = [
+          invoice.getString('numero_rps'),
+          invoice.getString('numero_nfse_oficial'),
+          invoice.getString('numero_nfe_oficial'),
+        ]
+          .map(function (n) {
+            return String(n || '').trim()
+          })
+          .filter(function (n) {
+            return !!n
+          })
+        if (!esperados.length) {
+          motivos.push(
+            'fatura sem numero_rps/numero oficial esperado (fatura limpa/reemissao pendente): conciliacao de nota autorizada nao permitida',
+          )
+        } else if (!candidatosNota.length) {
+          motivos.push('nota autorizada sem numero retornado e sem ref conferivel com a fatura')
+        } else if (
+          !candidatosNota.some(function (c) {
+            return esperados.indexOf(c) !== -1
+          })
+        ) {
+          motivos.push(
+            'numero da nota consultada (' +
+              candidatosNota.join('/') +
+              ') nao confere com o RPS/numero oficial esperado da fatura (' +
+              esperados.join('/') +
+              ')',
+          )
+        }
+      }
+
+      // (3) Conferência de tomador — somente quando a resposta traz o documento do tomador
+      let tomadorDoc = ''
+      if (focusData.tomador && typeof focusData.tomador === 'object') {
+        tomadorDoc = digitos(
+          focusData.tomador.cpf_cnpj || focusData.tomador.cnpj || focusData.tomador.cpf,
+        )
+      } else if (focusData.cpf_cnpj_tomador || focusData.cnpj_tomador || focusData.cpf_tomador) {
+        tomadorDoc = digitos(
+          focusData.cpf_cnpj_tomador || focusData.cnpj_tomador || focusData.cpf_tomador,
+        )
+      }
+      if (tomadorDoc) {
+        let clienteDoc = ''
+        try {
+          const cli = $app.findRecordById('customers', invoice.getString('cliente'))
+          if (cli) clienteDoc = digitos(cli.getString('documento'))
+        } catch (_) {}
+        if (clienteDoc && tomadorDoc !== clienteDoc) {
+          motivos.push(
+            'tomador da nota consultada (doc ' +
+              tomadorDoc +
+              ') nao confere com o cliente da fatura (doc ' +
+              clienteDoc +
+              ')',
+          )
+        }
+      }
+
+      resultado.permitido = motivos.length === 0
+      resultado.motivo = motivos.join('; ')
+      return resultado
+    }
+    const guardConc = __guardaConciliacaoNfseLocal(invoice, focusData)
     if (
       statusProvedor === 'autorizado' ||
       statusProvedor === 'emitido' ||
