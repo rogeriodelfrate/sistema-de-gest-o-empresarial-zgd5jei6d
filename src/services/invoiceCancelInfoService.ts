@@ -33,7 +33,7 @@ export const extractCancelamentoInfo = (inv: InvoiceModel): InvoiceCancelamentoI
   let urlNota = buildProvedorUrl(inv)
 
   if (!urlNota && Array.isArray(inv.historico_status)) {
-    for (const h of inv.historico_status as Array<Record<string, unknown>>) {
+    for (const h of inv.historico_status as unknown as Array<Record<string, unknown>>) {
       const cand = String(h?.url || h?.url_provedor || h?.pdf || '').trim()
       if (cand && /^https?:\/\//i.test(cand)) {
         urlNota = cand
@@ -48,7 +48,7 @@ export const extractCancelamentoInfo = (inv: InvoiceModel): InvoiceCancelamentoI
     typeof asRecord.cancel_motivo === 'string' ? (asRecord.cancel_motivo as string).trim() : ''
 
   if (!motivo && Array.isArray(inv.historico_status)) {
-    for (const h of inv.historico_status as Array<Record<string, unknown>>) {
+    for (const h of inv.historico_status as unknown as Array<Record<string, unknown>>) {
       const novoStatus = String(h?.novo_status ?? '').toLowerCase()
       const cancelLike =
         novoStatus.includes('cancel') ||

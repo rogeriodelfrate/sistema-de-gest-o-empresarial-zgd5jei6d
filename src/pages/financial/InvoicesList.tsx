@@ -55,6 +55,7 @@ import { ServiceOrderModel, CompanySettingsModel, CustomerModel } from '@/types/
 import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
 import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
+import { extractCancelamentoInfo } from '@/services/invoiceCancelInfoService'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -1458,7 +1459,10 @@ export default function InvoicesList() {
       (originRef?.label || '').toLowerCase().includes(search.toLowerCase()) ||
       (i.observacoes || '').toLowerCase().includes(search.toLowerCase())
 
-    const matchesStatus = statusFilter === 'all' || i.status === statusFilter
+    const matchesStatus =
+      statusFilter === 'all' ||
+      i.status === statusFilter ||
+      (statusFilter === 'canceladas' && i.status === 'Cancelada')
 
     const numVal = i.valor || 0
     const minVal = minValueFilter ? parseFloat(minValueFilter.replace(',', '.')) : null
@@ -1491,9 +1495,14 @@ export default function InvoicesList() {
     const isSearchOrFilterActive = Boolean(
       search.trim() || statusFilter !== 'all' || minValueFilter || maxValueFilter,
     )
+    const isCancelFilterActive = statusFilter === 'canceladas'
 
     // Se houver busca ativa, mostramos todas as que batem com o filtro para facilitar a localização
     if (isSearchOrFilterActive) {
+      // Filtro dedicado "Canceladas": somente notas canceladas, uma linha por fatura
+      if (isCancelFilterActive) {
+        return filtered.filter((i) => i.status === 'Cancelada')
+      }
       return filtered
     }
 
@@ -1556,6 +1565,7 @@ export default function InvoicesList() {
         inv.data_emissao?.startsWith(currentMonth) || inv.created?.startsWith(currentMonth)
       if (isMonth) faturamento += val
 
+      // Canceladas NÃO entram em nenhum KPI
       if (inv.status === 'Cancelada') return
 
       const isBipartida =
@@ -1697,8 +1707,44 @@ export default function InvoicesList() {
         return <Badge className="bg-teal-100 text-teal-800">Emitida</Badge>
       case 'Vencida':
         return <Badge className="bg-rose-100 text-rose-800">Vencida</Badge>
-      case 'Cancelada':
-        return <Badge className="bg-slate-100 text-slate-600">Cancelada</Badge>
+      case 'Cancelada': {
+        const info = inv
+          ? extractCancelamentoInfo(inv)
+          : { motivo: '', urlNota: '', numeroNota: '' }
+        const motivo = info.motivo
+        const urlNota = info.urlNota
+        return (
+          <div className="flex flex-col items-center gap-1">
+            <Badge
+              className="bg-slate-100 text-slate-600"
+              title={motivo ? `Motivo do cancelamento: ${motivo}` : undefined}
+            >
+              Cancelada
+            </Badge>
+            {motivo && (
+              <span
+                className="text-[10px] text-rose-600 text-center leading-tight max-w-[180px]"
+                title={motivo}
+              >
+                {motivo.length > 60 ? `${motivo.slice(0, 60)}…` : motivo}
+              </span>
+            )}
+            {urlNota && (
+              <a
+                href={urlNota}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-0.5 h-5 px-1.5 text-[10px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors"
+                title="Abrir o PDF/DANFE da nota no provedor"
+              >
+                <ExternalLink className="h-2.5 w-2.5 text-emerald-700" />
+                Ver nota
+              </a>
+            )}
+          </div>
+        )
+      }
       default:
         return <Badge className="bg-slate-100 text-slate-700">Rascunho</Badge>
     }
@@ -1821,6 +1867,7 @@ export default function InvoicesList() {
                 <option value="Paga">Paga</option>
                 <option value="Vencida">Vencida</option>
                 <option value="Cancelada">Cancelada</option>
+                <option value="canceladas">Canceladas (com motivo)</option>
               </select>
             </div>
             <div className="flex items-center gap-1.5">

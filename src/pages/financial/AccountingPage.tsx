@@ -45,6 +45,9 @@ import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { SearchCheck } from 'lucide-react'
 import { accountingService, type MonthSummary } from '@/services/accountingService'
+import { contabCanceladasService, buildContabBlocos } from '@/services/contabCanceladasService'
+import { buildContabCsv, downloadCsvPtBr } from '@/services/contabCanceladasCsv'
+import { FileDown, Ban as BanIcon, CheckCircle2 as CheckCircleIcon } from 'lucide-react'
 import { ProcessedInvoicesModal } from '@/components/financial/ProcessedInvoicesModal'
 import { DriveAccountingImportModal } from '@/components/financial/DriveAccountingImportModal'
 import { FolderSearch } from 'lucide-react'
@@ -122,11 +125,23 @@ export default function AccountingPage() {
   // Estado do modal de importação do Google Drive
   const [driveImportModalOpen, setDriveImportModalOpen] = useState(false)
 
+  // Notas canceladas (lançamentos marcados pelo hook da regra automática v0.0.663)
+  const [cancelados, setCancelados] = useState<Array<AccountingInvoiceModel & { motivo?: string }>>(
+    [],
+  )
+
   // Carregar dados
   const loadData = useCallback(async () => {
     try {
       const records = await accountingService.listAll()
       setInvoices(records)
+      // Lançamentos cancelados não somam ao faturamento — vêm daqui
+      try {
+        const c = await contabCanceladasService.listCancelados()
+        setCancelados(c)
+      } catch {
+        setCancelados([])
+      }
     } catch (err: any) {
       console.error('Erro ao carregar notas contábeis:', err)
       toast({
@@ -326,6 +341,40 @@ export default function AccountingPage() {
     } finally {
       setDeleting(false)
     }
+  }
+
+  // Competência do mês selecionado (usada nas seções autorizadas/canceladas e no CSV)
+  const competenciaSelecionada = `${resumoAno}-${String(resumoMes).padStart(2, '0')}`
+  const labelMesSelecionado = `${accountingService.monthNames[resumoMes - 1]}/${resumoAno}`
+
+  // Cancelados da competência selecionada (seção separada, sem somar)
+  const canceladosDoMes = useMemo(() => {
+    return cancelados.filter((l) => (l.competencia || '') === competenciaSelecionada)
+  }, [cancelados, competenciaSelecionada])
+
+  // Autorizados do mês (somam ao faturamento; exclui os marcados como cancelados)
+  const autorizadosDoMes = useMemo(() => {
+    return invoices.filter(
+      (l) =>
+        (l.competencia || '') === competenciaSelecionada &&
+        (l as { status_lancamento?: string }).status_lancamento !== 'cancelado',
+    )
+  }, [invoices, competenciaSelecionada])
+
+  // Gera e baixa o CSV pt-BR do mês selecionado
+  const handleGerarCsv = () => {
+    const blocos = buildContabBlocos(competenciaSelecionada, invoices, canceladosDoMes)
+    const csv = buildContabCsv([
+      {
+        label: `Notas autorizadas - ${labelMesSelecionado}`,
+        linhas: blocos.autorizadas,
+      },
+      {
+        label: `Notas canceladas - ${labelMesSelecionado}`,
+        linhas: blocos.canceladas,
+      },
+    ])
+    downloadCsvPtBr(`contabilidade-${competenciaSelecionada}.csv`, csv)
   }
 
   // Lista de competências calculadas para o resumo selecionado
@@ -807,6 +856,134 @@ export default function AccountingPage() {
                   Janela móvel ({accountingService.monthNames[currentMonth - 1]}/{currentYear})
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* SEÇÕES DO MÊS SELECIONADO: AUTORIZADAS x CANCELADAS (parte 2) */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-slate-800">Detalhe do mês:</span>
+              <Select value={String(resumoMes)} onValueChange={(val) => setResumoMes(Number(val))}>
+                <SelectTrigger className="w-[130px] h-8 bg-white border-slate-300 text-xs">
+                  <SelectValue placeholder="Mês" />
+                </SelectTrigger>
+                <SelectContent>
+                  {accountingService.monthNames.map((nome, idx) => (
+                    <SelectItem key={idx + 1} value={String(idx + 1)}>
+                      {nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={String(resumoAno)} onValueChange={(val) => setResumoAno(Number(val))}>
+                <SelectTrigger className="w-[95px] h-8 bg-white border-slate-300 text-xs">
+                  <SelectValue placeholder="Ano" />
+                </SelectTrigger>
+                <SelectContent>
+                  {anosDisponiveis.map((a) => (
+                    <SelectItem key={a} value={String(a)}>
+                      {a}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleGerarCsv}
+                className="h-8 px-2.5 text-xs font-semibold bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                title={`Baixar CSV pt-BR de ${labelMesSelecionado} (separador ;, decimal vírgula, data DD/MM/AAAA)`}
+              >
+                <FileDown className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                Gerar CSV de {labelMesSelecionado}
+              </Button>
+            </div>
+
+            {/* SEÇÃO: NOTAS AUTORIZADAS (somam ao faturamento) */}
+            <div className="rounded-xl border border-emerald-200 bg-white p-3">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircleIcon className="h-4 w-4 text-emerald-600" />
+                  <span className="text-sm font-bold text-emerald-900">
+                    Notas autorizadas — {labelMesSelecionado}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] text-emerald-700 border-emerald-300"
+                  >
+                    {autorizadosDoMes.length} nota(s) — somam ao faturamento
+                  </Badge>
+                </div>
+                <span className="text-sm font-bold text-emerald-800">
+                  {accountingService.formatBRL(
+                    autorizadosDoMes.reduce((acc, l) => acc + (l.valor_total || 0), 0),
+                  )}
+                </span>
+              </div>
+              {autorizadosDoMes.length === 0 ? (
+                <p className="text-xs text-slate-400">Nenhuma nota autorizada neste mês.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {autorizadosDoMes.slice(0, 50).map((l) => (
+                    <li
+                      key={l.id}
+                      className="py-1.5 text-xs text-slate-700 flex justify-between gap-2"
+                    >
+                      <span className="truncate">
+                        <span className="font-mono font-semibold">#{l.numero_nota}</span>
+                        {' — '}
+                        {l.cliente || 'Cliente não informado'}
+                        <span className="text-slate-400"> · {l.data_emissao?.split(' ')[0]}</span>
+                      </span>
+                      <span className="font-mono font-semibold text-slate-900 shrink-0">
+                        {accountingService.formatBRL(l.valor_total || 0)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* SEÇÃO: NOTAS CANCELADAS (listadas à parte, NÃO somam) */}
+            <div className="rounded-xl border border-rose-200 bg-white p-3">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <BanIcon className="h-4 w-4 text-rose-600" />
+                  <span className="text-sm font-bold text-rose-900">
+                    Notas canceladas — {labelMesSelecionado}
+                  </span>
+                  <Badge variant="outline" className="text-[10px] text-rose-700 border-rose-300">
+                    {canceladosDoMes.length} nota(s) — NÃO somam ao faturamento
+                  </Badge>
+                </div>
+              </div>
+              {canceladosDoMes.length === 0 ? (
+                <p className="text-xs text-slate-400">Nenhuma nota cancelada neste mês.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {canceladosDoMes.slice(0, 50).map((l) => (
+                    <li key={l.id} className="py-1.5 text-xs text-slate-700">
+                      <div className="flex justify-between gap-2">
+                        <span className="truncate">
+                          <span className="font-mono font-semibold">#{l.numero_nota}</span>
+                          {' — '}
+                          {l.cliente || 'Cliente não informado'}
+                          <span className="text-slate-400"> · {l.data_emissao?.split(' ')[0]}</span>
+                        </span>
+                        <span className="font-mono font-semibold text-slate-400 line-through shrink-0">
+                          {accountingService.formatBRL(l.valor_total || 0)}
+                        </span>
+                      </div>
+                      {l.motivo && (
+                        <div className="text-[11px] text-rose-600 mt-0.5">
+                          <span className="font-semibold">Motivo:</span> {l.motivo}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
 
