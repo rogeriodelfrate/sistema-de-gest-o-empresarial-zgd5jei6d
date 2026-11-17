@@ -2878,6 +2878,7 @@ export interface AccountingInvoiceModel extends RecordModel {
   drive_file_id?: string
   drive_file_name?: string
   status_lancamento?: 'ativo' | 'cancelado'
+  cancel_motivo?: string
   invoice_id?: string
 }
 

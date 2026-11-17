@@ -1,0 +1,93 @@
+import defaultPb from '@/lib/pocketbase/client'
+import type { AccountingInvoiceModel } from '@/types/erp'
+import type { ContabCsvLinha } from '@/services/contabCanceladasCsv'
+
+/**
+ * Serviço da seção "Notas canceladas" na Contabilidade (parte 2).
+ *
+ * O hook da parte 1 (lib_accounting_rule.js) MARCA o lançamento com
+ * status_lancamento='cancelado' em vez de apagar — preservando número,
+ * data, cliente, valor e motivo. Este serviço lê esses lançamentos e os
+ * agrega por competência para a tela do mês escolhido.
+ */
+export const contabCanceladasService = {
+  /** Todos os lançamentos marcados como cancelados pelo hook. */
+  async listCancelados(): Promise<AccountingInvoiceModel[]> {
+    try {
+      const records = await defaultPb.collection('accounting_invoices').getFullList({
+        filter: `status_lancamento = 'cancelado'`,
+        sort: '-data_emissao',
+      })
+      return records as unknown as AccountingInvoiceModel[]
+    } catch {
+      return []
+    }
+  },
+
+  /**
+   * Cancelados de uma competência (YYYY-MM), enriquecidos com o motivo
+   * gravado no hook (cancel_motivo) e a nota de origem (para "Ver nota").
+   */
+  async listCanceladosByCompetencia(
+    competencia: string,
+  ): Promise<Array<AccountingInvoiceModel & { motivo?: string }>> {
+    const todos = await this.listCancelados()
+    const doMes = todos.filter((l) => (l.competencia || '') === competencia)
+
+    // Enriquecer com motivo do cancelamento
+    return doMes.map((l) => {
+      const motivo = (l as { cancel_motivo?: string }).cancel_motivo?.trim() || ''
+      return { ...l, motivo }
+    })
+  },
+}
+
+/**
+ * Linhas do CSV / seção do mês na Contabilidade:
+ * - "Notas autorizadas": lançamentos ativos (status_lancamento != 'cancelado')
+ *   que somam ao faturamento;
+ * - "Notas canceladas": lançamentos marcados como cancelados — listados à
+ *   parte, SEM somar.
+ */
+export const buildContabBlocos = (
+  competencia: string,
+  lancamentos: AccountingInvoiceModel[],
+  cancelados: Array<AccountingInvoiceModel & { motivo?: string }>,
+): ContabBlocos => {
+  const doMes = lancamentos.filter((l) => (l.competencia || '') === competencia)
+
+  const autorizadas = doMes.filter(
+    (l) => (l as { status_lancamento?: string }).status_lancamento !== 'cancelado',
+  )
+
+  const mapMotivo = new Map<string, string>()
+  cancelados.forEach((c) => mapMotivo.set(c.id, c.motivo || ''))
+
+  const linhasAutorizadas: ContabCsvLinha[] = autorizadas.map((l) => ({
+    numero: l.numero_nota || '',
+    data: l.data_emissao || '',
+    cliente: l.cliente || '',
+    valor: l.valor_total || 0,
+    situacao: 'Autorizada',
+    motivo: '',
+  }))
+
+  const linhasCanceladas: ContabCsvLinha[] = cancelados.map((l) => ({
+    numero: l.numero_nota || '',
+    data: l.data_emissao || '',
+    cliente: l.cliente || '',
+    valor: l.valor_total || 0,
+    situacao: 'Cancelada',
+    motivo: mapMotivo.get(l.id) || '',
+  }))
+
+  return { autorizadas: linhasAutorizadas, canceladas: linhasCanceladas }
+}
+
+export interface ContabBlocos {
+  autorizadas: ContabCsvLinha[]
+  canceladas: ContabCsvLinha[]
+}
+
+// Re-export para a tela usar o mesmo tipo do utilitário de CSV
+export type { ContabCsvLinha } from '@/services/contabCanceladasCsv'
