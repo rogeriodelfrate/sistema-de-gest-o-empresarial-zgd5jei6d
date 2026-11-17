@@ -5,14 +5,19 @@
  * empilhado na coluna A (o separador ";" aparecia como texto). Aqui cada
  * informação vai em uma CÉLULA real de planilha — colunas A..G de verdade.
  *
- * Estrutura de conteúdo idêntica à v0.0.668 (CSV validado):
+ * Estrutura de conteúdo (v0.0.672 — grupos por tipo dentro de autorizadas):
  *   - linha 1: título com a competência;
  *   - linha 2: totais do período (autorizadas somam; canceladas NÃO somam);
- *   - seção "NOTAS AUTORIZADAS (somam ao faturamento)" com cabeçalho próprio;
- *   - seção "NOTAS CANCELADAS (não somam)" com coluna extra de motivo;
+ *   - seção "NOTAS AUTORIZADAS (somam ao faturamento)" com cabeçalho próprio,
+ *     agora em DOIS grupos com subtítulos e TOTAL cada:
+ *       • "NOTAS DE SERVIÇO"  — autorizadas tipo=servico + TOTAL DO GRUPO;
+ *       • "NOTAS DE PRODUTO"  — autorizadas tipo=produto + TOTAL DO GRUPO;
+ *     e linha TOTAL AUTORIZADAS (serviço + produto) fechando a seção;
+ *   - seção "NOTAS CANCELADAS (não somam)" com coluna extra de motivo,
+ *     SEM linha de soma (canceladas nunca somam);
  *   - coluna Tipo sempre por extenso: Serviço / Produto / Serviço + Produto;
  *   - valores como número real formatado em R$ pt-BR (vírgula decimal);
- *   - cabeçalhos de seção e linhas TOTAL em negrito.
+ *   - cabeçalhos de seção/grupo e linhas TOTAL em negrito.
  */
 
 import * as XLSX from 'xlsx'
@@ -107,15 +112,51 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
   ])
   rows.push([])
 
-  // Seção 1 — autorizadas (somam)
+  // Seção 1 — autorizadas (somam), em DOIS grupos: serviço e produto
   rows.push([negrito('=== NOTAS AUTORIZADAS (somam ao faturamento) ===')])
-  rows.push(HEAD_AUTORIZADAS)
+
+  const deServico = mes.autorizadas.filter((l) => l.tipo === 'servico')
+  const deProduto = mes.autorizadas.filter((l) => l.tipo === 'produto')
+
   if (mes.autorizadas.length === 0) {
     rows.push([texto('(nenhuma nota no período)')])
   } else {
-    for (const l of mes.autorizadas) rows.push(celulasNota(l, false))
+    // Grupo 1 — notas de serviço (cada grupo com seu TOTAL)
+    rows.push([negrito('--- NOTAS DE SERVIÇO ---')])
+    rows.push(HEAD_AUTORIZADAS)
+    if (deServico.length === 0) {
+      rows.push([texto('(nenhuma nota de serviço no período)')])
+    } else {
+      for (const l of deServico) rows.push(celulasNota(l, false))
+      rows.push([
+        negrito('TOTAL NOTAS DE SERVIÇO'),
+        texto(''),
+        texto(''),
+        texto(''),
+        { ...numero(somar(deServico)), negrito: true },
+      ])
+    }
+
+    // Grupo 2 — notas de produto (cada grupo com seu TOTAL)
+    rows.push([])
+    rows.push([negrito('--- NOTAS DE PRODUTO ---')])
+    rows.push(HEAD_AUTORIZADAS)
+    if (deProduto.length === 0) {
+      rows.push([texto('(nenhuma nota de produto no período)')])
+    } else {
+      for (const l of deProduto) rows.push(celulasNota(l, false))
+      rows.push([
+        negrito('TOTAL NOTAS DE PRODUTO'),
+        texto(''),
+        texto(''),
+        texto(''),
+        { ...numero(somar(deProduto)), negrito: true },
+      ])
+    }
+
+    // Total geral das autorizadas (serviço + produto)
     rows.push([
-      negrito('TOTAL AUTORIZADAS'),
+      negrito('TOTAL AUTORIZADAS (serviço + produto)'),
       texto(''),
       texto(''),
       texto(''),
