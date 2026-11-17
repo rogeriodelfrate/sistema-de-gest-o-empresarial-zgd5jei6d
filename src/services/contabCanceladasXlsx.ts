@@ -1,0 +1,206 @@
+/**
+ * Exportação .xlsx (Excel de verdade) do Resumo de Contabilidade (mês selecionado).
+ *
+ * Motivo da troca do CSV textual: no WPS Office mobile o CSV abria tudo
+ * empilhado na coluna A (o separador ";" aparecia como texto). Aqui cada
+ * informação vai em uma CÉLULA real de planilha — colunas A..G de verdade.
+ *
+ * Estrutura de conteúdo idêntica à v0.0.668 (CSV validado):
+ *   - linha 1: título com a competência;
+ *   - linha 2: totais do período (autorizadas somam; canceladas NÃO somam);
+ *   - seção "NOTAS AUTORIZADAS (somam ao faturamento)" com cabeçalho próprio;
+ *   - seção "NOTAS CANCELADAS (não somam)" com coluna extra de motivo;
+ *   - coluna Tipo sempre por extenso: Serviço / Produto / Serviço + Produto;
+ *   - valores como número real formatado em R$ pt-BR (vírgula decimal);
+ *   - cabeçalhos de seção e linhas TOTAL em negrito.
+ */
+
+import * as XLSX from 'xlsx'
+import type { ContabCsvLinha, ContabCsvMes } from '@/services/contabCanceladasCsv'
+import { tipoLegivel } from '@/services/contabCanceladasCsv'
+
+/** Célula intermediária: valor + tipo + formato e marcação de negrito. */
+interface CelulaPlanilha {
+  v: string | number
+  t: 's' | 'n'
+  /** Formato numérico (apenas células de valor) */
+  formato?: string
+  negrito?: boolean
+}
+
+const dataValor = (iso: string): string => {
+  if (!iso) return ''
+  const only = iso.split(' ')[0].split('T')[0]
+  const parts = only.split('-')
+  if (parts.length !== 3) return only
+  return `${parts[2]}/${parts[1]}/${parts[0]}`
+}
+
+const somar = (linhas: ContabCsvLinha[]): number =>
+  linhas.reduce((acc, l) => acc + (Number.isFinite(l.valor) ? l.valor : 0), 0)
+
+const texto = (v: string): CelulaPlanilha => ({
+  v: (v ?? '').toString().replace(/\r?\n/g, ' ').trim(),
+  t: 's',
+})
+
+const negrito = (v: string): CelulaPlanilha => ({ ...texto(v), negrito: true })
+
+const numero = (v: number): CelulaPlanilha => ({
+  v: Number.isFinite(v) ? v : 0,
+  t: 'n',
+  formato: '"R$" #,##0.00',
+})
+
+/** Linha de dados de nota — colunas A..G na ordem validada. */
+const celulasNota = (l: ContabCsvLinha, cancelada: boolean): CelulaPlanilha[] => {
+  const base: CelulaPlanilha[] = [
+    texto(l.numero || '(sem número)'),
+    texto(dataValor(l.data)),
+    texto(l.cliente),
+    texto(tipoLegivel(l)),
+    numero(l.valor),
+    texto(l.situacao || (cancelada ? 'Cancelada' : 'Autorizada')),
+  ]
+  if (cancelada) {
+    base.push(texto(l.motivo || '(sem motivo registrado)'))
+  }
+  return base
+}
+
+const HEAD_AUTORIZADAS: CelulaPlanilha[] = [
+  negrito('Número'),
+  negrito('Data emissão'),
+  negrito('Cliente'),
+  negrito('Tipo'),
+  negrito('Valor (R$)'),
+  negrito('Status'),
+]
+
+const HEAD_CANCELADAS: CelulaPlanilha[] = [...HEAD_AUTORIZADAS, negrito('Motivo do cancelamento')]
+
+/** 4116 -> "4.116,00" (mesma regra do CSV validado) */
+const fmtValor = (v: number): string => {
+  const n = Number.isFinite(v) ? v : 0
+  const [inteira, decimal] = Math.abs(n).toFixed(2).split('.')
+  const milhar = inteira.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return `${n < 0 ? '-' : ''}${milhar},${decimal}`
+}
+
+/**
+ * Monta a worksheet "Contabilidade" com as duas seções — cada informação
+ * em uma célula real (colunas A..G de verdade).
+ */
+export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
+  const rows: CelulaPlanilha[][] = []
+
+  // Linha 1 — título com a competência do seletor
+  rows.push([negrito(`Contabilidade — Competência ${mes.label}`)])
+
+  // Linha 2 — totais do período (canceladas NÃO somam)
+  const totalAut = somar(mes.autorizadas)
+  rows.push([
+    negrito(
+      `Total autorizadas: R$ ${fmtValor(totalAut)} | Qtde autorizadas: ${mes.autorizadas.length}` +
+        ` | Total canceladas: R$ ${fmtValor(somar(mes.canceladas))} | Qtde canceladas: ${mes.canceladas.length}`,
+    ),
+  ])
+  rows.push([])
+
+  // Seção 1 — autorizadas (somam)
+  rows.push([negrito('=== NOTAS AUTORIZADAS (somam ao faturamento) ===')])
+  rows.push(HEAD_AUTORIZADAS)
+  if (mes.autorizadas.length === 0) {
+    rows.push([texto('(nenhuma nota no período)')])
+  } else {
+    for (const l of mes.autorizadas) rows.push(celulasNota(l, false))
+    rows.push([
+      negrito('TOTAL AUTORIZADAS'),
+      texto(''),
+      texto(''),
+      texto(''),
+      { ...numero(totalAut), negrito: true },
+    ])
+  }
+  rows.push([])
+
+  // Seção 2 — canceladas (não somam)
+  rows.push([negrito('=== NOTAS CANCELADAS (não somam) ===')])
+  rows.push(HEAD_CANCELADAS)
+  if (mes.canceladas.length === 0) {
+    rows.push([texto('(nenhuma nota no período)')])
+  } else {
+    for (const l of mes.canceladas) rows.push(celulasNota(l, true))
+    rows.push([
+      negrito('TOTAL CANCELADAS (não somam)'),
+      texto(''),
+      texto(''),
+      texto(''),
+      { ...numero(somar(mes.canceladas)), negrito: true },
+      texto(''),
+    ])
+  }
+
+  // Monta a worksheet: cada linha vira células reais em colunas distintas
+  const ws: XLSX.WorkSheet = {}
+  let maxCol = 0
+  rows.forEach((row, r) => {
+    row.forEach((cell, c) => {
+      maxCol = Math.max(maxCol, c)
+      const addr = XLSX.utils.encode_cell({ r, c })
+      if (cell.t === 'n') {
+        ws[addr] = { t: 'n', v: cell.v as number, z: cell.formato }
+      } else {
+        ws[addr] = { t: 's', v: cell.v as string }
+      }
+      if (cell.negrito) {
+        ws[addr] = { ...ws[addr], s: { font: { bold: true } } } as XLSX.CellObject
+      }
+    })
+  })
+  ws['!ref'] = XLSX.utils.encode_range({
+    s: { r: 0, c: 0 },
+    e: { r: rows.length - 1, c: maxCol },
+  })
+
+  // Larguras de coluna fixas e legíveis no celular
+  ws['!cols'] = [
+    { wch: 20 }, // A — Número
+    { wch: 14 }, // B — Data emissão
+    { wch: 38 }, // C — Cliente
+    { wch: 18 }, // D — Tipo
+    { wch: 16 }, // E — Valor (R$)
+    { wch: 12 }, // F — Status
+    { wch: 42 }, // G — Motivo do cancelamento
+  ]
+
+  return ws
+}
+
+/**
+ * Monta o workbook completo e gera o blob .xlsx.
+ * Retorna nome do arquivo (padrão atual: contabilidade-2026-11.xlsx) e o blob.
+ */
+export const buildContabXlsx = (mes: ContabCsvMes): { nome: string; blob: Blob } => {
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, buildContabWorksheet(mes), 'Contabilidade')
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+  const blob = new Blob([out], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
+  return { nome: `contabilidade-${mes.competencia}.xlsx`, blob }
+}
+
+/** Gera o .xlsx e dispara o download no navegador. Retorna o nome do arquivo. */
+export const downloadContabXlsx = (mes: ContabCsvMes): string => {
+  const { nome, blob } = buildContabXlsx(mes)
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nome
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+  return nome
+}

@@ -46,7 +46,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { SearchCheck } from 'lucide-react'
 import { accountingService, type MonthSummary } from '@/services/accountingService'
 import { contabCanceladasService, buildContabBlocos } from '@/services/contabCanceladasService'
-import { buildContabCsv, downloadCsvPtBr } from '@/services/contabCanceladasCsv'
+import { downloadContabXlsx } from '@/services/contabCanceladasXlsx'
+// CSV textual mantido como referência do formato validado (v0.0.668); a tela agora exporta .xlsx
 import { FileDown, Ban as BanIcon, CheckCircle2 as CheckCircleIcon } from 'lucide-react'
 import { ProcessedInvoicesModal } from '@/components/financial/ProcessedInvoicesModal'
 import { DriveAccountingImportModal } from '@/components/financial/DriveAccountingImportModal'
@@ -361,16 +362,15 @@ export default function AccountingPage() {
     )
   }, [invoices, competenciaSelecionada])
 
-  // Gera e baixa o CSV pt-BR do mês selecionado (formato legível p/ Excel)
-  const handleGerarCsv = () => {
+  // Gera e baixa o .xlsx (Excel de verdade, células reais) do mês selecionado
+  const handleGerarExcel = () => {
     const blocos = buildContabBlocos(competenciaSelecionada, invoices, canceladosDoMes)
-    const csv = buildContabCsv({
+    downloadContabXlsx({
       competencia: competenciaSelecionada,
       label: labelMesSelecionado,
       autorizadas: blocos.autorizadas,
       canceladas: blocos.canceladas,
     })
-    downloadCsvPtBr(`contabilidade-${competenciaSelecionada}.csv`, csv)
   }
 
   // Lista de competências calculadas para o resumo selecionado
@@ -887,12 +887,12 @@ export default function AccountingPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleGerarCsv}
+                onClick={handleGerarExcel}
                 className="h-8 px-2.5 text-xs font-semibold bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50"
-                title={`Baixar CSV pt-BR de ${labelMesSelecionado} (separador ;, decimal vírgula, data DD/MM/AAAA)`}
+                title={`Baixar Excel (.xlsx) de ${labelMesSelecionado} — colunas reais, abre direto no WPS Office/Excel`}
               >
                 <FileDown className="h-3.5 w-3.5 mr-1 text-emerald-600" />
-                Gerar CSV de {labelMesSelecionado}
+                Gerar Excel de {labelMesSelecionado}
               </Button>
             </div>
 
