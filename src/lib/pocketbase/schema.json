@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T14:12:23.327Z",
+  "generatedAt": "2026-11-17T15:51:06.383Z",
   "collections": [
     {
       "name": "users",
@@ -11875,6 +11875,12 @@
           "required": false,
           "system": false,
           "selectValues": ["ativo", "cancelado"]
+        },
+        {
+          "name": "cancel_motivo",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
