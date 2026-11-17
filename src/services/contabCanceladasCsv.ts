@@ -1,21 +1,33 @@
 /**
- * Exportação CSV pt-BR do Resumo de Contabilidade (parte 2).
- * Formato: separador ";", datas DD/MM/AAAA, decimais com vírgula.
- * Duas seções: "Notas autorizadas" (somam) e "Notas canceladas" (não somam).
+ * Exportação CSV pt-BR do Resumo de Contabilidade (mês selecionado).
+ *
+ * Formato pedido pelo usuário (padrão Excel pt-BR):
+ *   - separador ";" e decimais com vírgula (4116,00), abre direto no Excel;
+ *   - linha 1: título com a competência;
+ *   - linha 2: totais do período (autorizadas somam; canceladas NÃO somam);
+ *   - seção "NOTAS AUTORIZADAS (somam ao faturamento)" com cabeçalho próprio;
+ *   - seção "NOTAS CANCELADAS (não somam)" com coluna extra de motivo;
+ *   - coluna Tipo sempre por extenso: Serviço / Produto / Serviço + Produto.
  */
 
 export interface ContabCsvLinha {
   numero: string
   data: string // YYYY-MM-DD ou ''
   cliente: string
+  /** 'produto' | 'servico' — código interno; o CSV mostra por extenso */
+  tipo?: 'produto' | 'servico'
+  /** true quando a nota é bipartida (produto + serviço) */
+  bipartida?: boolean
   valor: number
   situacao: string
   motivo: string
 }
 
-export interface ContabCsvBloco {
-  label: string // "Janeiro/2026"
-  linhas: ContabCsvLinha[]
+export interface ContabCsvMes {
+  competencia: string // "2026-11"
+  label: string // "Novembro/2026"
+  autorizadas: ContabCsvLinha[]
+  canceladas: ContabCsvLinha[]
 }
 
 const escapeCell = (v: string): string => {
@@ -32,36 +44,82 @@ const fmtData = (iso: string): string => {
   return `${parts[2]}/${parts[1]}/${parts[0]}`
 }
 
-const fmtValor = (v: number): string => (Number.isFinite(v) ? v : 0).toFixed(2).replace('.', ',')
+/** 4116 -> "4.116,00" (separador de milhar + vírgula decimal) */
+export const fmtValorPtBr = (v: number): string => {
+  const n = Number.isFinite(v) ? v : 0
+  const [inteira, decimal] = Math.abs(n).toFixed(2).split('.')
+  const milhar = inteira.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return `${n < 0 ? '-' : ''}${milhar},${decimal}`
+}
 
-const totalBloco = (b: ContabCsvBloco): number => b.linhas.reduce((acc, l) => acc + l.valor, 0)
+/** Tipo por extenso — nunca código interno ("servico") */
+export const tipoLegivel = (linha: Pick<ContabCsvLinha, 'tipo' | 'bipartida'>): string => {
+  if (linha.bipartida) return 'Serviço + Produto'
+  if (linha.tipo === 'produto') return 'Produto'
+  if (linha.tipo === 'servico') return 'Serviço'
+  return 'Não informado'
+}
 
-export const buildContabCsv = (blocos: ContabCsvBloco[]): string => {
+const HEAD_AUTORIZADAS = 'Número;Data emissão;Cliente;Tipo;Valor (R$);Status'
+const HEAD_CANCELADAS = 'Número;Data emissão;Cliente;Tipo;Valor (R$);Status;Motivo do cancelamento'
+
+const linhaAutorizada = (l: ContabCsvLinha): string =>
+  [
+    escapeCell(l.numero || '(sem número)'),
+    fmtData(l.data),
+    escapeCell(l.cliente),
+    tipoLegivel(l),
+    fmtValorPtBr(l.valor),
+    escapeCell(l.situacao || 'Autorizada'),
+  ].join(';')
+
+const linhaCancelada = (l: ContabCsvLinha): string =>
+  [
+    escapeCell(l.numero || '(sem número)'),
+    fmtData(l.data),
+    escapeCell(l.cliente),
+    tipoLegivel(l),
+    fmtValorPtBr(l.valor),
+    escapeCell(l.situacao || 'Cancelada'),
+    escapeCell(l.motivo || '(sem motivo registrado)'),
+  ].join(';')
+
+const somar = (linhas: ContabCsvLinha[]): number =>
+  linhas.reduce((acc, l) => acc + (Number.isFinite(l.valor) ? l.valor : 0), 0)
+
+export const buildContabCsv = (mes: ContabCsvMes): string => {
   const lines: string[] = []
-  lines.push('Resumo de Contabilidade - RD Engenharia')
+
+  // Linha 1 — título com a competência do seletor
+  lines.push(`Contabilidade — Competência ${mes.label}`)
+
+  // Linha 2 — totais do período (canceladas NÃO somam)
+  const totalAut = somar(mes.autorizadas)
+  lines.push(
+    `Total autorizadas: R$ ${fmtValorPtBr(totalAut)} | Qtde autorizadas: ${mes.autorizadas.length}` +
+      ` | Total canceladas: R$ ${fmtValorPtBr(somar(mes.canceladas))} | Qtde canceladas: ${mes.canceladas.length}`,
+  )
   lines.push('')
 
-  for (const bloco of blocos) {
-    lines.push(bloco.label)
-    lines.push('Numero da Nota;Data;Cliente;Valor;Situacao;Motivo')
-    if (bloco.linhas.length === 0) {
-      lines.push('-;-;-;0,00;-;-')
-    } else {
-      for (const l of bloco.linhas) {
-        lines.push(
-          [
-            escapeCell(l.numero),
-            fmtData(l.data),
-            escapeCell(l.cliente),
-            fmtValor(l.valor),
-            escapeCell(l.situacao),
-            escapeCell(l.motivo),
-          ].join(';'),
-        )
-      }
-      lines.push(`Total;${fmtData(bloco.linhas[0]?.data || '')};-;${fmtValor(totalBloco(bloco))};;`)
-    }
-    lines.push('')
+  // Seção 1 — autorizadas (somam)
+  lines.push('=== NOTAS AUTORIZADAS (somam ao faturamento) ===')
+  lines.push(HEAD_AUTORIZADAS)
+  if (mes.autorizadas.length === 0) {
+    lines.push('(nenhuma nota no período)')
+  } else {
+    for (const l of mes.autorizadas) lines.push(linhaAutorizada(l))
+    lines.push(`TOTAL AUTORIZADAS; ; ; ;${fmtValorPtBr(totalAut)}; `)
+  }
+  lines.push('')
+
+  // Seção 2 — canceladas (não somam)
+  lines.push('=== NOTAS CANCELADAS (não somam) ===')
+  lines.push(HEAD_CANCELADAS)
+  if (mes.canceladas.length === 0) {
+    lines.push('(nenhuma nota no período)')
+  } else {
+    for (const l of mes.canceladas) lines.push(linhaCancelada(l))
+    lines.push(`TOTAL CANCELADAS (não somam); ; ; ;${fmtValorPtBr(somar(mes.canceladas))}; ; `)
   }
 
   return lines.join('\r\n')

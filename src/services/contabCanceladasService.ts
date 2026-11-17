@@ -9,6 +9,9 @@ import type { ContabCsvLinha } from '@/services/contabCanceladasCsv'
  * status_lancamento='cancelado' em vez de apagar — preservando número,
  * data, cliente, valor e motivo. Este serviço lê esses lançamentos e os
  * agrega por competência para a tela do mês escolhido.
+ *
+ * Regra permanente respeitada: NADA aqui altera o hook, a emissão fiscal
+ * nem o filtro de canceladas — é só leitura + mapeamento para a tela/CSV.
  */
 export const contabCanceladasService = {
   /** Todos os lançamentos marcados como cancelados pelo hook. */
@@ -48,6 +51,9 @@ export const contabCanceladasService = {
  *   que somam ao faturamento;
  * - "Notas canceladas": lançamentos marcados como cancelados — listados à
  *   parte, SEM somar.
+ *
+ * Campo "tipo": vem do lançamento (produto/servico). Fatura bipartida
+ * (nota_divisao != 'unica') vira "Serviço + Produto" no CSV por extenso.
  */
 export const buildContabBlocos = (
   competencia: string,
@@ -67,6 +73,10 @@ export const buildContabBlocos = (
     numero: l.numero_nota || '',
     data: l.data_emissao || '',
     cliente: l.cliente || '',
+    tipo: l.tipo,
+    bipartida: (l as { nota_divisao?: string }).nota_divisao
+      ? (l as { nota_divisao?: string }).nota_divisao !== 'unica'
+      : false,
     valor: l.valor_total || 0,
     situacao: 'Autorizada',
     motivo: '',
@@ -76,6 +86,10 @@ export const buildContabBlocos = (
     numero: l.numero_nota || '',
     data: l.data_emissao || '',
     cliente: l.cliente || '',
+    tipo: l.tipo,
+    bipartida: (l as { nota_divisao?: string }).nota_divisao
+      ? (l as { nota_divisao?: string }).nota_divisao !== 'unica'
+      : false,
     valor: l.valor_total || 0,
     situacao: 'Cancelada',
     motivo: mapMotivo.get(l.id) || '',

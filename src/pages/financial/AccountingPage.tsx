@@ -361,19 +361,15 @@ export default function AccountingPage() {
     )
   }, [invoices, competenciaSelecionada])
 
-  // Gera e baixa o CSV pt-BR do mês selecionado
+  // Gera e baixa o CSV pt-BR do mês selecionado (formato legível p/ Excel)
   const handleGerarCsv = () => {
     const blocos = buildContabBlocos(competenciaSelecionada, invoices, canceladosDoMes)
-    const csv = buildContabCsv([
-      {
-        label: `Notas autorizadas - ${labelMesSelecionado}`,
-        linhas: blocos.autorizadas,
-      },
-      {
-        label: `Notas canceladas - ${labelMesSelecionado}`,
-        linhas: blocos.canceladas,
-      },
-    ])
+    const csv = buildContabCsv({
+      competencia: competenciaSelecionada,
+      label: labelMesSelecionado,
+      autorizadas: blocos.autorizadas,
+      canceladas: blocos.canceladas,
+    })
     downloadCsvPtBr(`contabilidade-${competenciaSelecionada}.csv`, csv)
   }
 
