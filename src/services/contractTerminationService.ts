@@ -1,4 +1,20 @@
 import pb from '@/lib/pocketbase/client'
+import { ClientResponseError } from 'pocketbase'
+
+// v0.0.662 — extrai a mensagem EXATA que o backend retornou (campo "error"
+// do corpo JSON), em pt-BR, para o modal nunca ficar sem rastro do motivo.
+function extrairMensagemErroBackend(err: unknown, fallback: string): string {
+  if (err instanceof ClientResponseError) {
+    const resp: unknown = err.response
+    if (resp && typeof resp === 'object' && 'error' in resp) {
+      const msg = (resp as { error?: unknown }).error
+      if (typeof msg === 'string' && msg.trim()) return msg.trim()
+    }
+    if (err.message && err.message.trim()) return err.message.trim()
+  }
+  if (err instanceof Error && err.message.trim()) return err.message.trim()
+  return fallback
+}
 
 // ============================================================
 // Encerramento de Contrato com Rateio Proporcional (v0.0.651)
@@ -77,9 +93,10 @@ export const contractTerminationService = {
         `/backend/v1/contracts/terminate-simulate?${qs}`,
         { method: 'GET' },
       )
-    } catch (err: any) {
-      console.error('[contractTerminationService] Erro ao simular encerramento:', err)
-      return { ok: false, error: err?.message || 'Falha ao simular encerramento' }
+    } catch (err) {
+      const msg = extrairMensagemErroBackend(err, 'Falha ao simular encerramento')
+      console.error('[contractTerminationService] Erro ao simular encerramento:', msg)
+      return { ok: false, error: msg }
     }
   },
 
@@ -94,8 +111,9 @@ export const contractTerminationService = {
         method: 'POST',
         body: request,
       })
-    } catch (err: any) {
-      console.error('[contractTerminationService] Erro ao encerrar contrato:', err)
+    } catch (err) {
+      const msg = extrairMensagemErroBackend(err, 'Falha ao encerrar contrato')
+      console.error('[contractTerminationService] Erro ao encerrar contrato:', msg)
       return {
         ok: false,
         contrato_id: request.contrato_id,
@@ -109,7 +127,7 @@ export const contractTerminationService = {
         fatura_rateio: null,
         faturas_futuras_pendentes: 0,
         cron_ignorara: false,
-        error: err?.message || 'Falha ao encerrar contrato',
+        error: msg,
       }
     }
   },

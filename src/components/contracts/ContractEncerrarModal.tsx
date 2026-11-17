@@ -46,6 +46,7 @@ export const ContractEncerrarModal: React.FC<ContractEncerrarModalProps> = ({
   const [sim, setSim] = useState<ContractTerminateSimulateResponse | null>(null)
   const [simLoading, setSimLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [erroEncerramento, setErroEncerramento] = useState<string | null>(null)
 
   const hoje = useMemo(() => new Date().toISOString().slice(0, 10), [])
 
@@ -53,6 +54,7 @@ export const ContractEncerrarModal: React.FC<ContractEncerrarModalProps> = ({
     if (open && contract) {
       setDataFinal('')
       setSim(null)
+      setErroEncerramento(null)
     }
   }, [open, contract])
 
@@ -109,15 +111,20 @@ export const ContractEncerrarModal: React.FC<ContractEncerrarModalProps> = ({
   const handleConfirmar = async () => {
     if (!contract || !dataFinal) return
     setSubmitting(true)
+    setErroEncerramento(null)
     try {
       const res = await contractTerminationService.terminate({
         contrato_id: contract.id,
         data_final: dataFinal,
       })
       if (!res.ok) {
+        // v0.0.662: erro VISÍVEL dentro do modal, em pt-BR, com a mensagem
+        // exata do backend — o clique nunca fica sem reação.
+        const msg = res.error || 'Falha no encerramento do contrato.'
+        setErroEncerramento(msg)
         toast({
           title: 'Não foi possível encerrar',
-          description: res.error || 'Falha no encerramento do contrato.',
+          description: msg,
           variant: 'destructive',
         })
         return
@@ -247,6 +254,18 @@ export const ContractEncerrarModal: React.FC<ContractEncerrarModalProps> = ({
                   ⚠ {sim.error || 'Falha na conferência do cálculo no servidor.'}
                 </p>
               )}
+            </div>
+          )}
+
+          {/* v0.0.662: erro do encerramento exibido DENTRO do modal — o clique
+              nunca fica sem reação quando o backend recusa. */}
+          {erroEncerramento && (
+            <div className="flex items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
+              <TriangleAlert className="mt-0.5 h-4 w-4 flex-shrink-0 text-rose-600" />
+              <div>
+                <p className="font-semibold">Não foi possível encerrar o contrato</p>
+                <p className="mt-0.5">{erroEncerramento}</p>
+              </div>
             </div>
           )}
 

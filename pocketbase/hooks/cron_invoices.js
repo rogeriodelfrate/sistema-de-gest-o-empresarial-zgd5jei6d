@@ -11527,6 +11527,13 @@ routerAdd('POST', '/backend/v1/contracts/terminate', (e) => {
     const contratoId = String(body.contrato_id || '').trim()
     const dataFim = String(body.data_final || body.data_fim || '').trim()
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dataFim)) {
+      console.warn(
+        '[encerrar-contrato] Recusa 400: data_final ausente ou fora do formato AAAA-MM-DD — valor recebido: "' +
+          dataFim +
+          '" (contrato_id recebido: "' +
+          contratoId +
+          '").',
+      )
       return e.json(400, {
         ok: false,
         error: 'data_fim é obrigatória no formato AAAA-MM-DD.',
@@ -11534,6 +11541,9 @@ routerAdd('POST', '/backend/v1/contracts/terminate', (e) => {
     }
     const [anoF, mesF, diaF] = dataFim.split('-').map((v) => parseInt(v, 10))
     if (!anoF || !mesF || !diaF || mesF < 1 || mesF > 12 || diaF < 1 || diaF > 31) {
+      console.warn(
+        '[encerrar-contrato] Recusa 400: data_final inválida — valor recebido: "' + dataFim + '".',
+      )
       return e.json(400, { ok: false, error: 'data_fim inválida (' + dataFim + ').' })
     }
 
@@ -11542,28 +11552,87 @@ routerAdd('POST', '/backend/v1/contracts/terminate', (e) => {
     try {
       contract = $app.findRecordById('contracts', contratoId)
     } catch (_) {
+      console.warn(
+        '[encerrar-contrato] Recusa 404: contrato não encontrado pelo id recebido: "' +
+          contratoId +
+          '" (data_final=' +
+          dataFim +
+          ').',
+      )
       return e.json(404, { ok: false, error: 'Contrato não encontrado.' })
     }
-    if (!contract) return e.json(404, { ok: false, error: 'Contrato não encontrado.' })
+    if (!contract) {
+      console.warn(
+        '[encerrar-contrato] Recusa 404: contrato não encontrado pelo id recebido: "' +
+          contratoId +
+          '" (data_final=' +
+          dataFim +
+          ').',
+      )
+      return e.json(404, { ok: false, error: 'Contrato não encontrado.' })
+    }
 
-    // Já encerrado? Regra: data_fim vazio = contrato ativo (não encerrado).
+    // v0.0.662 — "Já encerrado?" exige MARCA DE ENCERRAMENTO, e não qualquer
+    // data_fim: contratos podem ser criados com data_fim = prazo ORIGINAL
+    // (ex.: CON-023 criado com data_fim 2026-12-31 e status Ativo) — isso NÃO
+    // é encerramento. Encerrado = observacao_encerramento preenchida (campo
+    // que SOMENTE este endpoint grava) OU status Encerrado/Cancelado.
+    // Toda recusa 400 é logada em pt-BR com campo e valor — nunca mais sem rastro.
+    const numeroContrato = contract.getString('numero') || contract.id
+    console.log(
+      '[encerrar-contrato] POST recebido: contrato=' +
+        numeroContrato +
+        ' (id=' +
+        contract.id +
+        ') data_final=' +
+        dataFim +
+        ' usuario=' +
+        (auth.id || ''),
+    )
     let dataFimAtual = ''
+    let obsEncerramento = ''
+    let statusAtual = ''
     try {
       dataFimAtual = (contract.getString('data_fim') || '').slice(0, 10)
     } catch (_) {
       dataFimAtual = ''
     }
-    if (dataFimAtual) {
-      return e.json(400, {
-        ok: false,
-        error: 'Contrato já está encerrado (data_fim = ' + dataFimAtual + ').',
-      })
+    try {
+      obsEncerramento = (contract.getString('observacao_encerramento') || '').trim()
+    } catch (_) {
+      obsEncerramento = ''
     }
-    let statusAtual = ''
     try {
       statusAtual = contract.getString('status') || ''
     } catch (_) {}
+    if (obsEncerramento) {
+      console.warn(
+        '[encerrar-contrato] Recusa 400 (contrato ' +
+          numeroContrato +
+          '): já foi encerrado — campo observacao_encerramento tem valor: "' +
+          obsEncerramento +
+          '" (status=' +
+          (statusAtual || 'vazio') +
+          ', data_fim=' +
+          (dataFimAtual || 'vazio') +
+          ').',
+      )
+      return e.json(400, {
+        ok: false,
+        error:
+          'Contrato já está encerrado (observação de encerramento registrada' +
+          (dataFimAtual ? ' em ' + dataFimAtual : '') +
+          ').',
+      })
+    }
     if (statusAtual === 'Encerrado' || statusAtual === 'Cancelado') {
+      console.warn(
+        '[encerrar-contrato] Recusa 400 (contrato ' +
+          numeroContrato +
+          '): campo status tem valor "' +
+          statusAtual +
+          '" — encerramento não permitido.',
+      )
       return e.json(400, {
         ok: false,
         error: 'Contrato já está ' + statusAtual + ' — encerramento não permitido.',
@@ -11594,6 +11663,15 @@ routerAdd('POST', '/backend/v1/contracts/terminate', (e) => {
       }
     }
     if (ultimaEmissao && dataFim < ultimaEmissao) {
+      console.warn(
+        '[encerrar-contrato] Recusa 400 (contrato ' +
+          numeroContrato +
+          '): data_final (' +
+          dataFim +
+          ') anterior à última fatura já emitida (' +
+          ultimaEmissao +
+          ').',
+      )
       return e.json(400, {
         ok: false,
         error:
@@ -11715,14 +11793,46 @@ routerAdd('GET', '/backend/v1/contracts/terminate-simulate', (e) => {
     }
     if (!contract) return e.json(404, { ok: false, error: 'Contrato não encontrado.' })
 
-    const dataFimAtual = (contract.getString('data_fim') || '').slice(0, 10)
+    // v0.0.662 — espelha o POST: "já encerrado" exige marca de encerramento
+    // (observacao_encerramento ou status Encerrado/Cancelado) — data_fim com
+    // prazo original do contrato NÃO é aviso de encerramento.
+    let dataFimAtualS = ''
+    let obsEncerramentoS = ''
+    try {
+      dataFimAtualS = (contract.getString('data_fim') || '').slice(0, 10)
+    } catch (_) {
+      dataFimAtualS = ''
+    }
+    try {
+      obsEncerramentoS = (contract.getString('observacao_encerramento') || '').trim()
+    } catch (_) {
+      obsEncerramentoS = ''
+    }
     const statusAtual = contract.getString('status') || ''
     const avisos = []
-    if (dataFimAtual) {
-      avisos.push('Contrato já está encerrado (data_fim = ' + dataFimAtual + ').')
+    if (obsEncerramentoS) {
+      avisos.push(
+        'Contrato já está encerrado (observação de encerramento registrada' +
+          (dataFimAtualS ? ' em ' + dataFimAtualS : '') +
+          ').',
+      )
+      console.warn(
+        '[encerrar-contrato][simulate] Aviso (contrato ' +
+          (contract.getString('numero') || contract.id) +
+          '): já encerrado — observacao_encerramento: "' +
+          obsEncerramentoS +
+          '".',
+      )
     }
     if (statusAtual === 'Encerrado' || statusAtual === 'Cancelado') {
       avisos.push('Contrato já está ' + statusAtual + ' — encerramento não permitido.')
+      console.warn(
+        '[encerrar-contrato][simulate] Aviso (contrato ' +
+          (contract.getString('numero') || contract.id) +
+          '): status = "' +
+          statusAtual +
+          '".',
+      )
     }
 
     const [anoS, mesS, diaS] = dataFinal.split('-').map(function (v) {
