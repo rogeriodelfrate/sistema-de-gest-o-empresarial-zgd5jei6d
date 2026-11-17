@@ -19,6 +19,7 @@ import {
   dedupeLocacaoItemsForDisplay,
 } from '@/lib/contractItemMerge'
 import { formatCurrency } from '@/lib/formatters'
+import { traduzirErroPocketbase } from '@/lib/contractValidationError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -717,7 +718,11 @@ export default function ContractForm() {
       }
       navigate('/propostas-contratos/contratos')
     } catch (err: any) {
-      toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
+      toast({
+        title: 'Erro ao salvar',
+        description: traduzirErroPocketbase(err),
+        variant: 'destructive',
+      })
     } finally {
       setLoading(false)
     }
