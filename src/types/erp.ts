@@ -2877,6 +2877,8 @@ export interface AccountingInvoiceModel extends RecordModel {
   origem_lancamento?: 'manual' | 'drive_import' | 'sistema'
   drive_file_id?: string
   drive_file_name?: string
+  status_lancamento?: 'ativo' | 'cancelado'
+  invoice_id?: string
 }
 
 export interface AccountingInvoiceInput {
@@ -2890,4 +2892,6 @@ export interface AccountingInvoiceInput {
   origem_lancamento?: 'manual' | 'drive_import' | 'sistema'
   drive_file_id?: string
   drive_file_name?: string
+  status_lancamento?: 'ativo' | 'cancelado'
+  invoice_id?: string
 }

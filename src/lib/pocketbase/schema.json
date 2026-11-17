@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T11:26:23.612Z",
+  "generatedAt": "2026-11-17T13:42:27.135Z",
   "collections": [
     {
       "name": "users",
@@ -11862,13 +11862,27 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "invoice_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_lancamento",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["ativo", "cancelado"]
         }
       ],
       "indexes": [
         "CREATE INDEX idx_acc_inv_comp ON accounting_invoices (competencia)",
         "CREATE INDEX idx_acc_inv_data ON accounting_invoices (data_emissao)",
         "CREATE INDEX idx_acc_inv_tipo ON accounting_invoices (tipo)",
-        "CREATE INDEX idx_acc_inv_num ON accounting_invoices (numero_nota)"
+        "CREATE INDEX idx_acc_inv_num ON accounting_invoices (numero_nota)",
+        "CREATE INDEX idx_acc_inv_invoice_id ON accounting_invoices (invoice_id)"
       ]
     },
     {

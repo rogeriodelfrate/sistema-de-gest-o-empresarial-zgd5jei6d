@@ -45,7 +45,9 @@ export interface ProcessedInvoiceItem {
 
 export const accountingService = {
   /**
-   * Lista todos os lançamentos ordenados por data_emissao desc
+   * Lista todos os lançamentos ordenados por data_emissao desc.
+   * Lançamentos com status_lancamento='cancelado' (nota cancelada — regra
+   * automática v0.0.663) ficam FORA da lista: não somam ao faturamento.
    */
   async listAll(options?: {
     competencia?: string
@@ -53,7 +55,7 @@ export const accountingService = {
     dataInicio?: string
     dataFim?: string
   }): Promise<AccountingInvoiceModel[]> {
-    const filters: string[] = []
+    const filters: string[] = ['(status_lancamento != "cancelado")']
 
     if (options?.competencia) {
       filters.push(`competencia = "${options.competencia}"`)
@@ -327,7 +329,11 @@ export const accountingService = {
     invoices: AccountingInvoiceModel[],
   ): MonthSummary[] {
     return months.map((m) => {
-      const inMonth = invoices.filter((inv) => inv.competencia === m.competencia)
+      // Lançamentos cancelados (nota cancelada) NÃO somam ao faturamento
+      const ativos = invoices.filter(
+        (inv) => (inv as { status_lancamento?: string }).status_lancamento !== 'cancelado',
+      )
+      const inMonth = ativos.filter((inv) => inv.competencia === m.competencia)
       const totalProdutos = inMonth
         .filter((inv) => inv.tipo === 'produto')
         .reduce((acc, inv) => acc + (Number(inv.valor_total) || 0), 0)

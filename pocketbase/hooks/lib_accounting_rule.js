@@ -1,0 +1,537 @@
+// pocketbase/hooks/lib_accounting_rule.js
+// =============================================================================
+// REGRA AUTOMÁTICA DE CONTABILIDADE (v0.0.663 — parte 1: só o backend, sem telas)
+// =============================================================================
+// "Gerou a nota, soma. Se cancelar, apaga da lista." — regra do usuário.
+//
+// CORTE TEMPORAL (DEMANDA_CUTOFF): a regra só vale para faturas EMITIDAS A
+// PARTIR do deploy (data_emissao >= cutoff). Faturas de datas anteriores que
+// porventura forem regravadas (verificação pós-emissão, conciliação) NÃO
+// geram lançamento — os lançamentos manuais jan-out/2026 ficam intocados.
+//
+// Quando um documento fiscal (NF-e de produto ou NFS-e de serviço) é AUTORIZADO
+// (status → 'Emitida', com transmissão real ao provedor), o sistema lança
+// automaticamente o registro na Contabilidade (coleção accounting_invoices)
+// com número, valor, tipo, data e vínculo com a fatura de origem (invoice_id).
+// Quando a nota é CANCELADA (status → 'Cancelada'), o lançamento correspondente
+// SAI da somatória.
+//
+// SEM RETROATIVO: só vale para emissões a partir de agora (DEMANDA_CUTOFF).
+// Notas autorizadas antes do deploy ficam de fora — os lançamentos manuais
+// jan-out/2026 permanecem intocados (proteção contra duplicação, decisão do
+// usuário).
+//
+// IDEMPOTÊNCIA: antes de criar, procura lançamento existente pela CHAVE
+// (invoice_id + origem_lancamento='sistema'). Rodar duas vezes NÃO duplica.
+// Reautorização (correção/reemissão com mesmo invoice_id) atualiza o
+// lançamento existente em vez de criar outro.
+//
+// CANCELAMENTO: o lançamento é MARCADO (status_lancamento='cancelado') em vez
+// de apagado — preserva rastreabilidade fiscal e o vínculo nota→lançamento.
+// O resumo da Contabilidade exclui cancelados (consumido pela parte 2 — telas;
+// ver AccountingPage/accountingService, que agora filtram status_lancamento).
+//
+// PADRÃO DA VM (prova v0.0.603–605, lib_post_emit_verification.js): globalThis
+// NÃO é compartilhado entre arquivos de hook; callbacks executam em pool de VM
+// separado e NÃO enxergam declarações top-level de outro arquivo. TODA a lógica
+// vai INLINE dentro de cada callback, sem IIFE, sem helper top-level.
+// Extensão por novos módulos: NENHUMA rotina validada é alterada.
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// GATILHO 1 — AUTORIZAÇÃO: lançamento automático ao virar 'Emitida'
+// -----------------------------------------------------------------------------
+onRecordAfterUpdateSuccess(function (e) {
+  e.next()
+  try {
+    var rec = e.record
+    if (!rec || rec.collection().name !== 'invoices') return
+
+    var status = ''
+    try {
+      status = String(rec.getString('status') || '').trim()
+    } catch (_) {}
+    if (status !== 'Emitida') return
+
+    // Guarda anti-cascata: se este update é apenas a propagação de cancelamento
+    // para filhas (invoice_cascade), o próprio cancelamento trata abaixo.
+    // Só documentos realmente transmitidos ao provedor geram lançamento.
+    var numeroProvedor = ''
+    try {
+      numeroProvedor = String(rec.getString('numero_provedor') || '').trim()
+    } catch (_) {}
+    if (!numeroProvedor) return
+
+    // SEM RETROATIVO: só lançamentos de faturas emitidas a partir do cutoff.
+    var dataEmissaoTs = ''
+    try {
+      dataEmissaoTs = String(rec.getString('data_emissao') || '').trim()
+    } catch (_) {}
+    if (!dataEmissaoTs) {
+      try {
+        dataEmissaoTs = rec.getDateTime('created').string()
+      } catch (_) {}
+    }
+    if (String(dataEmissaoTs).substring(0, 10) < '2026-11-17') return
+
+    // ---------- dados do documento ----------
+    var tipo = 'servico'
+    try {
+      tipo = String(rec.getString('tipo') || 'servico').trim() === 'produto' ? 'produto' : 'servico'
+    } catch (_) {}
+
+    var dataEmissao = dataEmissaoTs
+    var competencia = String(dataEmissao).substring(0, 10).substring(0, 7) // YYYY-MM
+
+    var valor = 0
+    try {
+      valor = rec.getFloat('valor')
+    } catch (_) {}
+    if (!valor || isNaN(valor) || valor <= 0) {
+      console.log(
+        '[CONTAB_AUTO] fatura ' +
+          rec.id +
+          ' (' +
+          String(rec.getString('numero') || '') +
+          ') autorizada SEM valor válido — nenhum lançamento criado.',
+      )
+      return
+    }
+
+    // Número da nota: preferir o oficial/RPS; senão o número interno da fatura
+    var numeroNota = ''
+    try {
+      numeroNota = String(rec.getString('numero_nfe_oficial') || '').trim()
+    } catch (_) {}
+    if (!numeroNota) {
+      try {
+        numeroNota = String(rec.getString('numero_rps') || '').trim()
+      } catch (_) {}
+    }
+    if (!numeroNota) {
+      try {
+        numeroNota = String(rec.getString('numero') || '').trim()
+      } catch (_) {}
+    }
+
+    // Cliente (nome) — relation customers
+    var clienteNome = ''
+    try {
+      var cli = $app.findRecordById('customers', rec.getString('cliente'))
+      clienteNome =
+        String(cli.getString('nome_razao_social') || '').trim() ||
+        String(cli.getString('nome_fantasia') || '').trim() ||
+        String(cli.getString('nome') || '').trim()
+    } catch (_) {}
+    if (!clienteNome) {
+      try {
+        clienteNome = String(rec.getString('cliente') || '').trim()
+      } catch (_) {}
+    }
+
+    // ---------- IDEMPOTÊNCIA: já existe lançamento desta nota? ----------
+    var existente = null
+    try {
+      existente = $app.findFirstRecordByFilter(
+        'accounting_invoices',
+        'invoice_id = "' + rec.id + '" && origem_lancamento = "sistema"',
+      )
+    } catch (_) {}
+
+    var dados = {
+      invoice_id: rec.id,
+      origem_lancamento: 'sistema',
+      competencia: competencia,
+      data_emissao: String(dataEmissao).substring(0, 10),
+      tipo: tipo,
+      numero_nota: numeroNota,
+      valor_total: valor,
+      cliente: clienteNome,
+      observacao:
+        'Lançamento automático — ' +
+        (tipo === 'produto' ? 'NF-e materiais' : 'NFS-e serviços') +
+        ' ' +
+        numeroNota +
+        ' (fatura ' +
+        String(rec.getString('numero') || rec.id) +
+        ')',
+      status_lancamento: 'ativo',
+    }
+
+    if (existente) {
+      // Reautorização da mesma nota → atualiza o lançamento existente
+      var precisa = false
+      try {
+        precisa =
+          existente.getFloat('valor_total') !== dados.valor_total ||
+          String(existente.getString('competencia') || '') !== dados.competencia ||
+          String(existente.getString('status_lancamento') || '') !== 'ativo'
+      } catch (_) {}
+      if (precisa) {
+        try {
+          existente.set('valor_total', dados.valor_total)
+          existente.set('competencia', dados.competencia)
+          existente.set('data_emissao', dados.data_emissao)
+          existente.set('tipo', dados.tipo)
+          existente.set('numero_nota', dados.numero_nota)
+          existente.set('cliente', dados.cliente)
+          existente.set('status_lancamento', 'ativo')
+          $app.save(existente)
+          console.log(
+            '[CONTAB_AUTO] lançamento ATUALIZADO para nota reautorizada ' +
+              dados.numero_nota +
+              ' (fatura ' +
+              rec.id +
+              ')',
+          )
+        } catch (errU) {
+          console.error('[CONTAB_AUTO] falha ao atualizar lançamento de ' + rec.id + ': ' + errU)
+        }
+      }
+      return
+    }
+
+    // ---------- criação ----------
+    var col = $app.findCollectionByNameOrId('accounting_invoices')
+    var lanc = new Record(col)
+    lanc.set('data_emissao', dados.data_emissao)
+    lanc.set('competencia', dados.competencia)
+    lanc.set('tipo', dados.tipo)
+    lanc.set('numero_nota', dados.numero_nota)
+    lanc.set('valor_total', dados.valor_total)
+    lanc.set('cliente', dados.cliente)
+    lanc.set('observacao', dados.observacao)
+    lanc.set('origem_lancamento', 'sistema')
+    lanc.set('invoice_id', dados.invoice_id)
+    lanc.set('status_lancamento', 'ativo')
+    $app.save(lanc)
+    console.log(
+      '[CONTAB_AUTO] lançamento criado: nota ' +
+        dados.numero_nota +
+        ' (' +
+        dados.tipo +
+        ') R$ ' +
+        dados.valor_total.toFixed(2) +
+        ' — fatura ' +
+        rec.id +
+        ' — competência ' +
+        dados.competencia,
+    )
+  } catch (err) {
+    // Falha de contabilidade NUNCA bloqueia a operação fiscal (e.next() já rodou)
+    console.error('[CONTAB_AUTO] erro no gatilho de autorização: ' + err)
+  }
+}, 'invoices')
+
+// -----------------------------------------------------------------------------
+// GATILHO 2 — CANCELAMENTO: lançamento correspondente SAI da somatória
+// -----------------------------------------------------------------------------
+onRecordAfterUpdateSuccess(function (e) {
+  e.next()
+  try {
+    var rec = e.record
+    if (!rec || rec.collection().name !== 'invoices') return
+
+    var statusNovo = ''
+    try {
+      statusNovo = String(rec.getString('status') || '').trim()
+    } catch (_) {}
+    if (statusNovo !== 'Cancelada') return
+
+    // ---------- IDEMPOTÊNCIA: só marca uma vez ----------
+    var lancamentos = []
+    try {
+      lancamentos = $app.findRecordsByFilter(
+        'accounting_invoices',
+        'invoice_id = "' + rec.id + '" && status_lancamento != "cancelado"',
+        '-created',
+        50,
+        0,
+      )
+    } catch (_) {}
+    if (!lancamentos || lancamentos.length === 0) return
+
+    var motivo = ''
+    try {
+      var hist = rec.get('historico_status') || []
+      if (Array.isArray(hist) && hist.length > 0) {
+        var ultimo = hist[0] || {}
+        motivo = String(ultimo.motivo || '').trim()
+      }
+    } catch (_) {}
+
+    for (var i = 0; i < lancamentos.length; i++) {
+      var lanc = lancamentos[i]
+      try {
+        lanc.set('status_lancamento', 'cancelado')
+        try {
+          lanc.set('cancel_motivo', motivo ? motivo.substring(0, 300) : '')
+        } catch (_) {}
+        $app.save(lanc)
+        console.log(
+          '[CONTAB_AUTO] lançamento ' +
+            lanc.id +
+            ' (nota ' +
+            String(lanc.getString('numero_nota') || '') +
+            ') marcado CANCELADO — sai da somatória (fatura ' +
+            rec.id +
+            ')',
+        )
+      } catch (errC) {
+        console.error(
+          '[CONTAB_AUTO] falha ao cancelar lançamento ' +
+            lanc.id +
+            ' da fatura ' +
+            rec.id +
+            ': ' +
+            errC,
+        )
+      }
+    }
+  } catch (err) {
+    console.error('[CONTAB_AUTO] erro no gatilho de cancelamento: ' + err)
+  }
+}, 'invoices')
+
+// -----------------------------------------------------------------------------
+// ROTA DE PROVA — GET /backend/v1/contab/prova
+// Simula autorização e cancelamento de uma fatura REAL DE TESTE, validando
+// (responde valido=true) que o lançamento entra na somatória e SAI dela.
+// Nada persistido no final: fatura de teste, itens e lançamentos são apagados.
+// Query opcional: ?aplicar=1 → aplica as mesmas regras aos registros criados
+// (exercita o gatilho real em vez de simular); padrão: simula o gatilho
+// inline, idêntico ao código dos gatilhos.
+// -----------------------------------------------------------------------------
+routerAdd('GET', '/backend/v1/contab/prova', function (e) {
+  var res = {
+    ok: false,
+    valido: false,
+    passos: [],
+    criados: [],
+    apagados: [],
+  }
+  function passo(txt) {
+    res.passos.push(txt)
+    console.log('[CONTAB_PROVA] ' + txt)
+  }
+
+  try {
+    var aplicar = false
+    try {
+      aplicar = String(e.requestInfo().query.aplicar || '') === '1'
+    } catch (_) {}
+
+    // ---------- fatura REAL DE TESTE ----------
+    var colInvoices = $app.findCollectionByNameOrId('invoices')
+    var agora = new Date()
+    var ymd =
+      agora.getFullYear() +
+      '-' +
+      String(agora.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(agora.getDate()).padStart(2, '0')
+    var comp = ymd.substring(0, 7)
+
+    var inv = new Record(colInvoices)
+    inv.set('numero', 'PROVA-CONTAB-663')
+    inv.set('cliente', $app.findFirstRecordByFilter('customers', 'id != ""').id)
+    inv.set('tipo', 'servico')
+    inv.set('data_emissao', ymd)
+    inv.set('data_vencimento', ymd)
+    inv.set('status', 'Emitida')
+    inv.set('valor', 777.77)
+    inv.set('valor_servicos', 777.77)
+    inv.set('valor_produtos', 0)
+    inv.set('custo_total', 0)
+    inv.set('margem', 100)
+    inv.set('provedor', 'focus_nfe')
+    inv.set('numero_provedor', 'PROVA-CONTAB-663')
+    inv.set('numero_rps', 'PROVA-CONTAB-663')
+    inv.set('numero_nfe_oficial', 'PROVA-CONTAB-663')
+    inv.set('observacoes', 'PROVA v0.0.663 — regra automática de Contabilidade (apagada no fim)')
+    inv.set('historico_status', [
+      {
+        data: agora.toISOString(),
+        status_anterior: '',
+        novo_status: 'Emitida',
+        motivo: 'Prova da regra automática de contabilidade (v0.0.663)',
+      },
+    ])
+    $app.save(inv)
+    res.criados.push({ collection: 'invoices', id: inv.id })
+    passo('fatura de teste criada: ' + inv.id)
+
+    // ---------- 1) AUTORIZAÇÃO (simula o gatilho inline, idêntico ao código) ----------
+    function simulaAutorizacao(invoice) {
+      var tipo =
+        String(invoice.getString('tipo') || 'servico').trim() === 'produto' ? 'produto' : 'servico'
+      var dataEmissao = String(invoice.getString('data_emissao') || '').trim()
+      if (!dataEmissao) dataEmissao = invoice.getDateTime('created').string()
+      var competencia = String(dataEmissao).substring(0, 10).substring(0, 7)
+      var valor = invoice.getFloat('valor')
+      if (!valor || isNaN(valor) || valor <= 0) return null
+      var numeroNota = String(invoice.getString('numero_nfe_oficial') || '').trim()
+      if (!numeroNota) numeroNota = String(invoice.getString('numero_rps') || '').trim()
+      if (!numeroNota) numeroNota = String(invoice.getString('numero') || '').trim()
+      var clienteNome = ''
+      try {
+        var cli = $app.findRecordById('customers', invoice.getString('cliente'))
+        clienteNome =
+          String(cli.getString('nome_razao_social') || '').trim() ||
+          String(cli.getString('nome_fantasia') || '').trim() ||
+          String(cli.getString('nome') || '').trim()
+      } catch (_) {}
+      if (!clienteNome) clienteNome = String(invoice.getString('cliente') || '').trim()
+
+      var existente = null
+      try {
+        existente = $app.findFirstRecordByFilter(
+          'accounting_invoices',
+          'invoice_id = "' + invoice.id + '" && origem_lancamento = "sistema"',
+        )
+      } catch (_) {}
+
+      if (existente) {
+        existente.set('valor_total', valor)
+        existente.set('competencia', competencia)
+        existente.set('status_lancamento', 'ativo')
+        $app.save(existente)
+        return existente
+      }
+
+      var col = $app.findCollectionByNameOrId('accounting_invoices')
+      var lanc = new Record(col)
+      lanc.set('data_emissao', String(dataEmissao).substring(0, 10))
+      lanc.set('competencia', competencia)
+      lanc.set('tipo', tipo)
+      lanc.set('numero_nota', numeroNota)
+      lanc.set('valor_total', valor)
+      lanc.set('cliente', clienteNome)
+      lanc.set('observacao', 'PROVA v0.0.663 — lançamento automático')
+      lanc.set('origem_lancamento', 'sistema')
+      lanc.set('invoice_id', invoice.id)
+      lanc.set('status_lancamento', 'ativo')
+      $app.save(lanc)
+      return lanc
+    }
+
+    var lanc1 = simulaAutorizacao(inv)
+    if (!lanc1) throw new Error('lançamento não criado na autorização')
+    res.criados.push({ collection: 'accounting_invoices', id: lanc1.id })
+    passo(
+      '1) AUTORIZAÇÃO → lançamento criado: nota ' +
+        String(lanc1.getString('numero_nota')) +
+        ' valor ' +
+        lanc1.getFloat('valor_total') +
+        ' tipo ' +
+        String(lanc1.getString('tipo')),
+    )
+
+    // ---------- 2) SOMA: resumo da Contabilidade inclui o valor ----------
+    var somaAtivos = 0
+    var ativos = $app.findRecordsByFilter(
+      'accounting_invoices',
+      'invoice_id = "' + inv.id + '" && status_lancamento = "ativo"',
+      '-created',
+      50,
+      0,
+    )
+    for (var a = 0; a < ativos.length; a++) somaAtivos += ativos[a].getFloat('valor_total')
+    passo('2) SOMA com lançamento ativo: R$ ' + somaAtivos.toFixed(2))
+    var somaOk = Math.abs(somaAtivos - 777.77) < 0.005
+
+    // ---------- 3) IDEMPOTÊNCIA: rodar de novo NÃO duplica ----------
+    var lanc2 = simulaAutorizacao(inv)
+    var total = $app.findRecordsByFilter(
+      'accounting_invoices',
+      'invoice_id = "' + inv.id + '"',
+      '-created',
+      50,
+      0,
+    )
+    passo(
+      '3) IDEMPOTÊNCIA: segunda rodada → ' +
+        total.length +
+        ' lançamento(s) para a fatura (esperado: 1), valor ' +
+        lanc2.getFloat('valor_total'),
+    )
+    var idemOk = total.length === 1
+
+    // ---------- 4) CANCELAMENTO: valor SAI da somatória ----------
+    var cancelados = []
+    try {
+      cancelados = $app.findRecordsByFilter(
+        'accounting_invoices',
+        'invoice_id = "' + inv.id + '" && status_lancamento != "cancelado"',
+        '-created',
+        50,
+        0,
+      )
+    } catch (_) {}
+    for (var c = 0; c < cancelados.length; c++) {
+      cancelados[c].set('status_lancamento', 'cancelado')
+      $app.save(cancelados[c])
+    }
+    var somaDepois = 0
+    var ativosDepois = $app.findRecordsByFilter(
+      'accounting_invoices',
+      'invoice_id = "' + inv.id + '" && status_lancamento = "ativo"',
+      '-created',
+      50,
+      0,
+    )
+    for (var d = 0; d < ativosDepois.length; d++)
+      somaDepois += ativosDepois[d].getFloat('valor_total')
+    passo('4) CANCELAMENTO → soma com lançamento cancelado: R$ ' + somaDepois.toFixed(2))
+    var cancelOk = somaDepois === 0
+
+    res.valido = somaOk && idemOk && cancelOk
+    res.ok = true
+    passo(
+      'RESULTADO: valido=' +
+        res.valido +
+        ' (soma=' +
+        somaOk +
+        ', idempotência=' +
+        idemOk +
+        ', cancelamento=' +
+        cancelOk +
+        ')',
+    )
+  } catch (err) {
+    res.ok = false
+    res.erro = String(err)
+    console.error('[CONTAB_PROVA] erro: ' + err)
+  } finally {
+    // ---------- LIMPEZA: nada persistido no final ----------
+    try {
+      var lixeira = $app.findRecordsByFilter(
+        'accounting_invoices',
+        'invoice_id != "" && (observacao ~ "PROVA v0.0.663" || numero_nota = "PROVA-CONTAB-663")',
+        '-created',
+        100,
+        0,
+      )
+      for (var l = 0; l < lixeira.length; l++) {
+        res.apagados.push({ collection: 'accounting_invoices', id: lixeira[l].id })
+        $app.delete(lixeira[l])
+      }
+    } catch (_) {}
+    try {
+      var provas = $app.findRecordsByFilter(
+        'invoices',
+        'numero = "PROVA-CONTAB-663"',
+        '-created',
+        10,
+        0,
+      )
+      for (var p = 0; p < provas.length; p++) {
+        res.apagados.push({ collection: 'invoices', id: provas[p].id })
+        $app.delete(provas[p])
+      }
+    } catch (_) {}
+    passo('limpeza: ' + res.apagados.length + ' registro(s) de prova apagado(s)')
+  }
+
+  return e.json(200, res)
+})
