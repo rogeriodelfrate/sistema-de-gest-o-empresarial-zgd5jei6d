@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
@@ -86,7 +86,7 @@ import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPrevie
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import SignatureCanvasModal from '@/components/service-orders/SignatureCanvasModal'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
-import { ProductCombobox } from '@/components/products/ProductCombobox'
+import { CatalogItemCombobox } from '@/components/service-orders/CatalogItemCombobox'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 import { SerialNumberInput } from '@/components/common/SerialNumberInput'
 import { getTechnicianLocation, getCentralStockLocation } from '@/services/stockLocationService'
@@ -724,15 +724,15 @@ export default function ServiceOrderForm() {
   }
 
   // Itens da OS (Materiais e Serviços)
-  const addItem = (prodId: string) => {
+
+  // Item cadastrado escolhido no seletor de MATERIAIS / PEÇAS
+  const addMaterialFromCatalog = (prod: ProductModel) => {
     if (isConcluidaBloqueada) return
-    const prod = products.find((p) => p.id === prodId)
-    if (!prod) return
     setItems((prev) => [
       ...prev,
       {
         produtoId: prod.id,
-        tipo: prod.tipo === 'Produto' ? 'produto' : 'servico',
+        tipo: 'produto',
         nome: prod.nome,
         quantidade: 1,
         preco: prod.preco_venda || 0,
@@ -740,6 +740,48 @@ export default function ServiceOrderForm() {
       },
     ])
   }
+
+  // Item cadastrado escolhido no seletor de SERVIÇOS
+  const addServicoFromCatalog = (prod: ProductModel) => {
+    if (isConcluidaBloqueada) return
+    setItems((prev) => [
+      ...prev,
+      {
+        produtoId: prod.id,
+        tipo: 'servico',
+        nome: prod.nome,
+        quantidade: 1,
+        preco: prod.preco_venda || 0,
+        subtotal: prod.preco_venda || 0,
+      },
+    ])
+  }
+
+  // Item livre (digitação manual, sem vínculo de cadastro)
+  const addItemManual = (tipo: 'produto' | 'servico', nome: string) => {
+    if (isConcluidaBloqueada) return
+    setItems((prev) => [
+      ...prev,
+      {
+        produtoId: '',
+        tipo,
+        nome,
+        quantidade: 1,
+        preco: 0,
+        subtotal: 0,
+      },
+    ])
+  }
+
+  // Produtos e serviços cadastrados (coleção `products`)
+  const produtosCadastrados = useMemo(
+    () => products.filter((p) => p.tipo !== 'Serviço'),
+    [products],
+  )
+  const servicosCadastrados = useMemo(
+    () => products.filter((p) => p.tipo === 'Serviço'),
+    [products],
+  )
 
   const updateItem = (index: number, fields: Partial<OSItem>) => {
     if (isConcluidaBloqueada) return
@@ -3008,28 +3050,15 @@ export default function ServiceOrderForm() {
             </div>
             {!isConcluidaBloqueada && (
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                <ProductCombobox
-                  products={products}
-                  allProducts={products}
-                  onSelectProduct={(pId) => addItem(pId)}
+                <CatalogItemCombobox
+                  options={produtosCadastrados}
+                  listLabel="Materiais / Peças cadastrados"
+                  emptyLabel="Nenhum material ou peça cadastrado encontrado."
+                  onSelectItem={addMaterialFromCatalog}
+                  manualActionLabel="Inserir material manual (digitação livre)"
+                  onManualAction={() => addItemManual('produto', 'Material / Peça Diversa')}
                   placeholder="+ Adicionar Material / Peça..."
                   className="w-full sm:w-72"
-                  extraAction={{
-                    label: '+ Inserir Material Manual...',
-                    onSelect: () => {
-                      setItems((prev) => [
-                        ...prev,
-                        {
-                          produtoId: '',
-                          tipo: 'produto',
-                          nome: 'Material / Peça Diversa',
-                          quantidade: 1,
-                          preco: 0,
-                          subtotal: 0,
-                        },
-                      ])
-                    },
-                  }}
                 />
               </div>
             )}
@@ -3172,27 +3201,18 @@ export default function ServiceOrderForm() {
               </span>
             </div>
             {!isConcluidaBloqueada && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setItems((prev) => [
-                    ...prev,
-                    {
-                      produtoId: '',
-                      tipo: 'servico',
-                      nome: 'Serviço Técnico Especializado',
-                      quantidade: 1,
-                      preco: 0,
-                      subtotal: 0,
-                    },
-                  ])
-                }}
-                className="text-xs min-h-[44px] sm:min-h-8 sm:h-8 font-semibold w-full sm:w-auto"
-              >
-                <Plus className="mr-1.5 h-4 w-4 sm:h-3.5 sm:w-3.5" /> Adicionar Serviço
-              </Button>
+              <div className="w-full sm:w-auto">
+                <CatalogItemCombobox
+                  options={servicosCadastrados}
+                  listLabel="Serviços cadastrados"
+                  emptyLabel="Nenhum serviço cadastrado encontrado."
+                  onSelectItem={addServicoFromCatalog}
+                  manualActionLabel="Inserir serviço manual (digitação livre)"
+                  onManualAction={() => addItemManual('servico', 'Serviço Diverso')}
+                  placeholder="+ Adicionar Serviço..."
+                  className="w-full sm:w-72"
+                />
+              </div>
             )}
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
