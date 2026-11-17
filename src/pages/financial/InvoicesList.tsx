@@ -855,6 +855,10 @@ export default function InvoicesList() {
     }
   }
 
+  // Recebível (contas a receber vinculado por fatura_pai, ex.: REC-059 sob a
+  // NFS-044) NÃO é desdobramento fiscal e nunca transforma a fatura em bipartida.
+  const isRecebivel = (inv: InvoiceModel) => inv.tipo_documento_financeiro === 'recebivel'
+
   const isBipartidaMae = (inv: InvoiceModel) => {
     if (inv.nota_divisao === 'mae') return true
     if (
@@ -864,26 +868,34 @@ export default function InvoicesList() {
       inv.valor_servicos > 0
     )
       return true
-    const hasChildren = invoices.some((child) => child.fatura_pai === inv.id)
-    return hasChildren
-  }
-
-  // Identifica se uma fatura é filha de uma bipartida cujo pai existe na listagem
-  const isBipartidaFilha = (inv: InvoiceModel) => {
-    return Boolean(
-      (inv.nota_divisao === 'desdobrada_produto' ||
-        inv.nota_divisao === 'desdobrada_servico' ||
-        inv.fatura_pai) &&
-      inv.fatura_pai &&
-      invoices.some((p) => p.id === inv.fatura_pai),
+    // Desdobramento real apenas com filho de nota verdadeira (NF-e de materiais
+    // ou NFS-e de serviços emitida de verdade); recebível não conta.
+    return invoices.some(
+      (child) =>
+        child.fatura_pai === inv.id &&
+        !isRecebivel(child) &&
+        (child.nota_divisao === 'desdobrada_produto' ||
+          child.nota_divisao === 'desdobrada_servico' ||
+          Boolean(child.numero_provedor) ||
+          Boolean(child.numero_nfe_oficial) ||
+          Boolean(child.numero_rps)),
     )
   }
 
+  // Identifica se uma fatura é filha de um desdobramento REAL: a mãe precisa
+  // ser bipartida de verdade e a filha não pode ser mero recebível.
+  const isBipartidaFilha = (inv: InvoiceModel) => {
+    if (isRecebivel(inv) || !inv.fatura_pai) return false
+    const pai = invoices.find((p) => p.id === inv.fatura_pai)
+    return Boolean(pai && isBipartidaMae(pai))
+  }
+
   const getSplitBlockStatus = (inv: InvoiceModel, bloco: 'produto' | 'servico') => {
-    // 1. Procurar filho com fatura_pai
+    // 1. Procurar filho com fatura_pai (recebível nunca é bloco de nota)
     const child = invoices.find(
       (c) =>
         c.fatura_pai === inv.id &&
+        !isRecebivel(c) &&
         ((bloco === 'produto' &&
           (c.nota_divisao === 'desdobrada_produto' || c.tipo === 'produto')) ||
           (bloco === 'servico' &&
@@ -926,16 +938,17 @@ export default function InvoicesList() {
     else if (isVencida) finalStatus = 'Vencido'
     else if (storedStatus === 'Cancelado' || inv.status === 'Cancelada') finalStatus = 'Cancelado'
 
-    const valor =
-      (bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos) ||
-      (bloco === 'produto' ? (inv.valor || 0) * 0.5 : (inv.valor || 0) * 0.5)
+    // SEM fallback: sem valor gravado na mãe não existe bloco — valor nunca é
+    // inventado (nem 50%, nem qualquer estimativa). Retorna null.
+    const valorGravado = bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos
+    if (!valorGravado || valorGravado <= 0) return null
 
     return {
       status: finalStatus,
       isPago,
       dataVencimento: dataVenc,
       dataPagamento: dataPag,
-      valor,
+      valor: valorGravado,
       childRecord: null,
     }
   }
@@ -963,6 +976,15 @@ export default function InvoicesList() {
       const infoProd = getSplitBlockStatus(inv, 'produto')
       const infoServ = getSplitBlockStatus(inv, 'servico')
       const currentBlockInfo = isProd ? infoProd : infoServ
+      if (!currentBlockInfo) {
+        toast({
+          title: 'Bloco sem nota vinculada',
+          description:
+            'Este bloco não possui nota emitida nem valor gravado — não há recebimento a baixar.',
+          variant: 'destructive',
+        })
+        return
+      }
       const targetChild = currentBlockInfo.childRecord
 
       const todayStr = new Date().toISOString().slice(0, 10)
@@ -1001,7 +1023,7 @@ export default function InvoicesList() {
       // Agora calcular o novo status agregado da mãe
       const otherInfo = isProd ? infoServ : infoProd
       const thisWillBePaid = action === 'baixar'
-      const otherIsPaid = otherInfo.isPago
+      const otherIsPaid = otherInfo ? otherInfo.isPago : false
 
       let newMaeStatus: InvoiceModel['status'] = 'Emitida'
       if (thisWillBePaid && otherIsPaid) {
@@ -1047,9 +1069,9 @@ export default function InvoicesList() {
 
       // Se a outra metade nunca foi explicitamente gravada na mãe, preserva status coerente
       if (isProd && !inv.status_servico) {
-        maeUpdatePayload.status_servico = otherInfo.isPago ? 'Pago' : 'Pendente'
+        maeUpdatePayload.status_servico = otherInfo?.isPago ? 'Pago' : 'Pendente'
       } else if (!isProd && !inv.status_produto) {
-        maeUpdatePayload.status_produto = otherInfo.isPago ? 'Pago' : 'Pendente'
+        maeUpdatePayload.status_produto = otherInfo?.isPago ? 'Pago' : 'Pendente'
       }
 
       await pb.collection('invoices').update(inv.id, maeUpdatePayload)
@@ -1131,8 +1153,12 @@ export default function InvoicesList() {
         payload.data_pagamento_servico = todayStr
         if (!inv.carteira_produto) payload.carteira_produto = selectedPayWalletId || null
         if (!inv.carteira_servico) payload.carteira_servico = selectedPayWalletId || null
+      }
 
-        // Atualizar eventuais filhos
+      // Recebíveis/parcelas vinculadas por fatura_pai acompanham a quitação da
+      // fatura — para qualquer fatura-mãe, não só bipartidas (ex.: REC-059 sob
+      // a NFS-044, que não é bipartida).
+      if (invoices.some((c) => c.fatura_pai === inv.id)) {
         const children = invoices.filter((c) => c.fatura_pai === inv.id)
         for (const child of children) {
           try {
@@ -1542,24 +1568,28 @@ export default function InvoicesList() {
         const prodInfo = getSplitBlockStatus(inv, 'produto')
         const servInfo = getSplitBlockStatus(inv, 'servico')
 
-        // Bloco de Materiais
-        if (prodInfo.isPago) {
-          recebido += prodInfo.valor
-        } else if (prodInfo.status === 'Vencido') {
-          inadimplentes += prodInfo.valor
-          aReceber += prodInfo.valor
-        } else {
-          aReceber += prodInfo.valor
+        // Bloco de Materiais (só com valor real gravado)
+        if (prodInfo) {
+          if (prodInfo.isPago) {
+            recebido += prodInfo.valor
+          } else if (prodInfo.status === 'Vencido') {
+            inadimplentes += prodInfo.valor
+            aReceber += prodInfo.valor
+          } else {
+            aReceber += prodInfo.valor
+          }
         }
 
-        // Bloco de Serviços
-        if (servInfo.isPago) {
-          recebido += servInfo.valor
-        } else if (servInfo.status === 'Vencido') {
-          inadimplentes += servInfo.valor
-          aReceber += servInfo.valor
-        } else {
-          aReceber += servInfo.valor
+        // Bloco de Serviços (só com valor real gravado)
+        if (servInfo) {
+          if (servInfo.isPago) {
+            recebido += servInfo.valor
+          } else if (servInfo.status === 'Vencido') {
+            inadimplentes += servInfo.valor
+            aReceber += servInfo.valor
+          } else {
+            aReceber += servInfo.valor
+          }
         }
       } else {
         // Fatura comum não bipartida
@@ -2071,24 +2101,28 @@ export default function InvoicesList() {
                               const sInf = getSplitBlockStatus(inv, 'servico')
                               return (
                                 <>
-                                  <div
-                                    className={
-                                      pInf.status === 'Vencido'
-                                        ? 'text-rose-600 font-bold'
-                                        : 'text-amber-800'
-                                    }
-                                  >
-                                    Venc. Mat: {formatDate(pInf.dataVencimento)}
-                                  </div>
-                                  <div
-                                    className={
-                                      sInf.status === 'Vencido'
-                                        ? 'text-rose-600 font-bold'
-                                        : 'text-blue-800'
-                                    }
-                                  >
-                                    Venc. Serv: {formatDate(sInf.dataVencimento)}
-                                  </div>
+                                  {pInf && (
+                                    <div
+                                      className={
+                                        pInf.status === 'Vencido'
+                                          ? 'text-rose-600 font-bold'
+                                          : 'text-amber-800'
+                                      }
+                                    >
+                                      Venc. Mat: {formatDate(pInf.dataVencimento)}
+                                    </div>
+                                  )}
+                                  {sInf && (
+                                    <div
+                                      className={
+                                        sInf.status === 'Vencido'
+                                          ? 'text-rose-600 font-bold'
+                                          : 'text-blue-800'
+                                      }
+                                    >
+                                      Venc. Serv: {formatDate(sInf.dataVencimento)}
+                                    </div>
+                                  )}
                                 </>
                               )
                             })()}
@@ -2121,24 +2155,28 @@ export default function InvoicesList() {
                       <td className="px-4 py-3.5 text-center">
                         {isBipartidaMae(inv) ? (
                           <div className="flex flex-col gap-0.5 text-[10px]">
-                            <span className="text-amber-800" title="Carteira Materiais">
-                              Mat:{' '}
-                              {inv.expand?.carteira_produto?.nome ||
-                                inv.expand?.carteira?.nome ||
-                                wallets.find(
-                                  (w) => w.id === inv.carteira_produto || w.id === inv.carteira,
-                                )?.nome ||
-                                '-'}
-                            </span>
-                            <span className="text-blue-800" title="Carteira Serviços">
-                              Serv:{' '}
-                              {inv.expand?.carteira_servico?.nome ||
-                                inv.expand?.carteira?.nome ||
-                                wallets.find(
-                                  (w) => w.id === inv.carteira_servico || w.id === inv.carteira,
-                                )?.nome ||
-                                '-'}
-                            </span>
+                            {getSplitBlockStatus(inv, 'produto') && (
+                              <span className="text-amber-800" title="Carteira Materiais">
+                                Mat:{' '}
+                                {inv.expand?.carteira_produto?.nome ||
+                                  inv.expand?.carteira?.nome ||
+                                  wallets.find(
+                                    (w) => w.id === inv.carteira_produto || w.id === inv.carteira,
+                                  )?.nome ||
+                                  '-'}
+                              </span>
+                            )}
+                            {getSplitBlockStatus(inv, 'servico') && (
+                              <span className="text-blue-800" title="Carteira Serviços">
+                                Serv:{' '}
+                                {inv.expand?.carteira_servico?.nome ||
+                                  inv.expand?.carteira?.nome ||
+                                  wallets.find(
+                                    (w) => w.id === inv.carteira_servico || w.id === inv.carteira,
+                                  )?.nome ||
+                                  '-'}
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <span className="text-[11px] text-slate-700 font-medium">
@@ -2246,30 +2284,34 @@ export default function InvoicesList() {
                                 const sInf = getSplitBlockStatus(inv, 'servico')
                                 return (
                                   <div className="flex items-center gap-1 text-[10px]">
-                                    <span
-                                      className={`px-1 rounded font-semibold ${
-                                        pInf.isPago
-                                          ? 'bg-emerald-100 text-emerald-800'
-                                          : pInf.status === 'Vencido'
-                                            ? 'bg-rose-100 text-rose-800 font-bold'
-                                            : 'bg-amber-100 text-amber-800'
-                                      }`}
-                                      title={`Materiais: ${pInf.status}${pInf.dataPagamento ? ` em ${formatDate(pInf.dataPagamento)}` : ''}`}
-                                    >
-                                      Mat: {pInf.status}
-                                    </span>
-                                    <span
-                                      className={`px-1 rounded font-semibold ${
-                                        sInf.isPago
-                                          ? 'bg-emerald-100 text-emerald-800'
-                                          : sInf.status === 'Vencido'
-                                            ? 'bg-rose-100 text-rose-800 font-bold'
-                                            : 'bg-blue-100 text-blue-800'
-                                      }`}
-                                      title={`Serviços: ${sInf.status}${sInf.dataPagamento ? ` em ${formatDate(sInf.dataPagamento)}` : ''}`}
-                                    >
-                                      Serv: {sInf.status}
-                                    </span>
+                                    {pInf && (
+                                      <span
+                                        className={`px-1 rounded font-semibold ${
+                                          pInf.isPago
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : pInf.status === 'Vencido'
+                                              ? 'bg-rose-100 text-rose-800 font-bold'
+                                              : 'bg-amber-100 text-amber-800'
+                                        }`}
+                                        title={`Materiais: ${pInf.status}${pInf.dataPagamento ? ` em ${formatDate(pInf.dataPagamento)}` : ''}`}
+                                      >
+                                        Mat: {pInf.status}
+                                      </span>
+                                    )}
+                                    {sInf && (
+                                      <span
+                                        className={`px-1 rounded font-semibold ${
+                                          sInf.isPago
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : sInf.status === 'Vencido'
+                                              ? 'bg-rose-100 text-rose-800 font-bold'
+                                              : 'bg-blue-100 text-blue-800'
+                                        }`}
+                                        title={`Serviços: ${sInf.status}${sInf.dataPagamento ? ` em ${formatDate(sInf.dataPagamento)}` : ''}`}
+                                      >
+                                        Serv: {sInf.status}
+                                      </span>
+                                    )}
                                   </div>
                                 )
                               })()}
@@ -2888,70 +2930,74 @@ export default function InvoicesList() {
                             const sInf = getSplitBlockStatus(inv, 'servico')
                             return (
                               <div className="inline-flex flex-col gap-1 items-end p-1 bg-slate-50 border border-slate-200 rounded my-1">
-                                {/* Botão Bloco Materiais */}
+                                {/* Botão Bloco Materiais (só com valor real gravado) */}
                                 <div className="flex items-center gap-1">
-                                  {pInf.isPago ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() =>
-                                        handleToggleBlockPayment(inv, 'produto', 'estornar')
-                                      }
-                                      disabled={!hasPermission('financeiro', 'alterar_status')}
-                                      title="Estornar baixa de Materiais"
-                                      className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
-                                    >
-                                      <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
-                                      Mat. Pago ({formatCurrency(pInf.valor)}) — Estornar
-                                    </Button>
-                                  ) : (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => handleOpenBlockPaymentModal(inv, 'produto')}
-                                      disabled={!hasPermission('financeiro', 'alterar_status')}
-                                      title="Confirmar recebimento do bloco de Materiais (NF-e)"
-                                      className="h-6 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
-                                    >
-                                      <CheckCircle className="h-3 w-3 mr-1 text-amber-700" />
-                                      Baixar Materiais (NF-e): {formatCurrency(pInf.valor)}
-                                    </Button>
-                                  )}
+                                  {pInf &&
+                                    (pInf.isPago ? (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                          handleToggleBlockPayment(inv, 'produto', 'estornar')
+                                        }
+                                        disabled={!hasPermission('financeiro', 'alterar_status')}
+                                        title="Estornar baixa de Materiais"
+                                        className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
+                                      >
+                                        <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
+                                        Mat. Pago ({formatCurrency(pInf.valor)}) — Estornar
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => handleOpenBlockPaymentModal(inv, 'produto')}
+                                        disabled={!hasPermission('financeiro', 'alterar_status')}
+                                        title="Confirmar recebimento do bloco de Materiais (NF-e)"
+                                        className="h-6 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
+                                      >
+                                        <CheckCircle className="h-3 w-3 mr-1 text-amber-700" />
+                                        Baixar Materiais (NF-e): {formatCurrency(pInf.valor)}
+                                      </Button>
+                                    ))}
                                 </div>
 
-                                {/* Botão Bloco Serviços */}
+                                {/* Botão Bloco Serviços (só com valor real gravado) */}
                                 <div className="flex items-center gap-1">
-                                  {sInf.isPago ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() =>
-                                        handleToggleBlockPayment(inv, 'servico', 'estornar')
-                                      }
-                                      disabled={!hasPermission('financeiro', 'alterar_status')}
-                                      title="Estornar baixa de Serviços"
-                                      className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
-                                    >
-                                      <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
-                                      Serv. Pago ({formatCurrency(sInf.valor)}) — Estornar
-                                    </Button>
-                                  ) : (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => handleOpenBlockPaymentModal(inv, 'servico')}
-                                      disabled={!hasPermission('financeiro', 'alterar_status')}
-                                      title="Confirmar recebimento do bloco de Serviços (NFS-e)"
-                                      className="h-6 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
-                                    >
-                                      <CheckCircle className="h-3 w-3 mr-1 text-blue-700" />
-                                      Baixar Serviços (NFS-e): {formatCurrency(sInf.valor)}
-                                    </Button>
-                                  )}
+                                  {sInf &&
+                                    (sInf.isPago ? (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                          handleToggleBlockPayment(inv, 'servico', 'estornar')
+                                        }
+                                        disabled={!hasPermission('financeiro', 'alterar_status')}
+                                        title="Estornar baixa de Serviços"
+                                        className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
+                                      >
+                                        <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
+                                        Serv. Pago ({formatCurrency(sInf.valor)}) — Estornar
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => handleOpenBlockPaymentModal(inv, 'servico')}
+                                        disabled={!hasPermission('financeiro', 'alterar_status')}
+                                        title="Confirmar recebimento do bloco de Serviços (NFS-e)"
+                                        className="h-6 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
+                                      >
+                                        <CheckCircle className="h-3 w-3 mr-1 text-blue-700" />
+                                        Baixar Serviços (NFS-e): {formatCurrency(sInf.valor)}
+                                      </Button>
+                                    ))}
                                 </div>
 
                                 {/* Quitar Total se ambos pendentes */}
-                                {!pInf.isPago &&
+                                {pInf &&
+                                  sInf &&
+                                  !pInf.isPago &&
                                   !sInf.isPago &&
                                   hasPermission('financeiro', 'alterar_status') && (
                                     <button
