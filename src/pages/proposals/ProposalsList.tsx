@@ -57,6 +57,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { normalizeSearchText } from '@/lib/productSearch'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
+import { GerarCoberturaModal } from '@/components/proposals/GerarCoberturaModal'
 import { parseProposalNumber } from '@/services/proposalNumberService'
 import { discardProposalVersion } from '@/services/proposalVersionService'
 import { ProposalAuditTrailModal } from '@/components/proposals/ProposalAuditTrailModal'
@@ -103,6 +104,10 @@ export default function ProposalsList() {
   const [discarding, setDiscarding] = useState(false)
   const [showDiscarded, setShowDiscarded] = useState(false)
   const [auditTrailTarget, setAuditTrailTarget] = useState<ProposalModel | null>(null)
+
+  // Modal de Proposta de Cobertura (espelho para parceira — Protege/RSFTI/Ready)
+  const [coberturaTarget, setCoberturaTarget] = useState<ProposalModel | null>(null)
+  const [coberturaOpen, setCoberturaOpen] = useState(false)
 
   // Modal de Detalhes da Proposta (aberto ao clicar no card grande)
   const [selectedProposalForDetail, setSelectedProposalForDetail] = useState<ProposalModel | null>(
@@ -1676,6 +1681,15 @@ export default function ProposalsList() {
           onSuccess={() => {
             loadData()
           }}
+        />
+      )}
+
+      {/* Modal de Proposta de Cobertura (espelho para parceira) */}
+      {coberturaTarget && (
+        <GerarCoberturaModal
+          open={coberturaOpen}
+          onOpenChange={setCoberturaOpen}
+          proposal={coberturaTarget}
         />
       )}
 

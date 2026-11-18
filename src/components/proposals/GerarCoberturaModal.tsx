@@ -54,6 +54,22 @@ interface GerarCoberturaModalProps {
 const PARCEIRO_PADRAO: CoberturaParceiro =
   (COBERTURA_PARCEIROS.find((p) => p.padrao)?.id as CoberturaParceiro) ?? 'protege'
 
+/** Extrai a mensagem específica do PocketBase (por campo) em vez do genérico. */
+function extrairMensagemErro(err: unknown): string {
+  const e = err as {
+    response?: { data?: Record<string, { message?: string; code?: string }> }
+    message?: string
+  }
+  const data = e?.response?.data
+  if (data && typeof data === 'object') {
+    const partes = Object.entries(data)
+      .filter(([, v]) => v && typeof v === 'object')
+      .map(([campo, v]) => `${campo}: ${v.message || v.code || 'valor inválido'}`)
+    if (partes.length > 0) return partes.join(' · ')
+  }
+  return String(e?.message || err)
+}
+
 export function GerarCoberturaModal({
   open,
   onOpenChange,
@@ -151,20 +167,33 @@ export function GerarCoberturaModal({
       )
       const resultado = await gerarCoberturaDocx(parceiroDef, dados.numeroProposta, dados)
 
+      // Campos number do PocketBase rejeitam ""/NaN — nunca enviar; sanitiza antes.
+      const percentualOk = Number.isFinite(percentualNum) ? percentualNum : 0
+      const totalOk =
+        Number.isFinite(dados.totalGeral) && dados.totalGeral > 0
+          ? Math.round(dados.totalGeral * 100) / 100
+          : 0
       const form = new FormData()
       form.append('proposta', proposal.id)
       form.append('parceiro', parceiro)
       form.append('parceiro_nome', parceiroDef.nome)
-      form.append('percentual', String(percentualNum))
+      form.append('percentual', String(percentualOk))
       form.append('data_emissao', dataEmissao)
       form.append('proposta_referencia_numero', proposal.numero || '')
       form.append('numero_cobertura', numeroLimpo)
-      form.append('total_geral', String(dados.totalGeral))
+      form.append('total_geral', String(totalOk))
+      // Arquivo obrigatório: gerado ANTES do create e anexado no MESMO multipart.
       form.append('arquivo', resultado.blob, resultado.nomeArquivo)
       if (pb.authStore.record?.id) form.append('gerado_por', pb.authStore.record.id)
-      const rec = (await pb
-        .collection('proposal_coberturas')
-        .create(form)) as unknown as CoberturaRecord
+      if (pb.authStore.record?.name) form.append('gerado_por_nome', pb.authStore.record.name)
+      let rec: CoberturaRecord
+      try {
+        rec = (await pb
+          .collection('proposal_coberturas')
+          .create(form)) as unknown as CoberturaRecord
+      } catch (pbErr) {
+        throw new Error(extrairMensagemErro(pbErr))
+      }
 
       // Contador avança (+27) depois de gerar — nunca regride; falha não derruba a geração.
       // Usa o valor JÁ VALIDADO em estado (setContadorInfo acima), não o closure obsoleto.
