@@ -148,7 +148,7 @@ function substituirComRuns(xml: string, de: string, para: string, umaVez: boolea
 /** Config de cada modelo Word (por parceiro) — dados de exemplo → dados da proposta.
  *  (as âncoras `de` são os dados de exemplo REAIS do modelo, validados pelo
  *  teste coberturaModeloAnchors.test.ts contra o .docx em src/assets/) */
-const SUBSTITUICOES: Record<string, Subst[]> = {
+export const SUBSTITUICOES: Record<string, Subst[]> = {
   protege: [
     { de: 'Proposta n° 377/26', para: 'Proposta n° [[NUM]]', umaVez: true },
     { de: 'Cliente: EMF Com Vicente Amato Sobrinho', para: 'Cliente: [[CLIENTE]]', umaVez: true },
