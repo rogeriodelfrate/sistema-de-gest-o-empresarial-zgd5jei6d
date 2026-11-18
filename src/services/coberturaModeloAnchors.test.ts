@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { SUBSTITUICOES } from './coberturaDocxGenerator'
+import { SUBSTITUICOES } from '@/services/coberturaDocxGenerator'
 
 /**
  * v0.0.690 — teste de âncoras do modelo REAL do Protege
