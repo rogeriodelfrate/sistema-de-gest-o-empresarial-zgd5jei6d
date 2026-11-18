@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T02:13:46.627Z",
+  "generatedAt": "2026-11-18T10:59:07.784Z",
   "collections": [
     {
       "name": "users",
@@ -11962,6 +11962,97 @@
       "indexes": [
         "CREATE UNIQUE INDEX idx_fleet_settings_singleton ON fleet_settings (singleton_key)"
       ]
+    },
+    {
+      "name": "proposal_coberturas",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "proposta",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "proposals"
+        },
+        {
+          "name": "parceiro",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["protege", "rsfti", "ready"]
+        },
+        {
+          "name": "parceiro_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_emissao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_referencia_numero",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_geral",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivo",
+          "type": "file",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "gerado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "gerado_por_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": []
     }
   ]
 }
