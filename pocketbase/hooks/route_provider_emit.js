@@ -952,6 +952,50 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       } catch (_) {}
     }
 
+    // =========================================================================
+    // "OBSERVAÇÕES DA NOTA" (v0.0.673) — texto que acompanha TODAS as notas:
+    // observação digitada no item 7 da proposta vinculada (link_proposta) ou na
+    // OS (link_os, fallback) + dados bancários resumidos (formato verbatim do
+    // usuário — NÃO alterar). Vai ao rodapé da Descrição do Serviço (NFS-e) e
+    // aos Dados Adicionais (NF-e). Se não houver proposta/OS com observação,
+    // sai apenas os dados bancários. Falha de leitura nunca bloqueia emissão.
+    // =========================================================================
+    const DADOS_BANCARIOS_NOTA_FIXO =
+      'Dados Bancários: Banco Itaú (341) | Ag: 0765 | CC: 38017-5 | - Chave PIX: 34.324.237/0001-40 Titular: RDE DE ALMEIDA ENGENHARIA E SEGURANÇA'
+    let observacoesNotaTexto = DADOS_BANCARIOS_NOTA_FIXO
+    try {
+      const propIdObs = invoice.getString('link_proposta')
+      const osIdObs = invoice.getString('link_os')
+      let obsFonteTexto = ''
+      let obsFonteNome = ''
+      if (propIdObs) {
+        const recsProp = $app.findRecordsByFilter('proposals', `id = "${propIdObs}"`, '', 1, 0)
+        if (recsProp.length > 0) {
+          obsFonteTexto = (recsProp[0].getString('observacoes_nota') || '').trim()
+          obsFonteNome = 'proposta'
+        }
+      }
+      if (!obsFonteTexto && osIdObs) {
+        const recsOs = $app.findRecordsByFilter('service_orders', `id = "${osIdObs}"`, '', 1, 0)
+        if (recsOs.length > 0) {
+          obsFonteTexto = (recsOs[0].getString('observacoes_nota') || '').trim()
+          obsFonteNome = 'os'
+        }
+      }
+      observacoesNotaTexto = obsFonteTexto
+        ? obsFonteTexto + '\n' + DADOS_BANCARIOS_NOTA_FIXO
+        : DADOS_BANCARIOS_NOTA_FIXO
+      console.log(
+        '[OBS_NOTA] fatura=' +
+          invoice.getString('numero') +
+          ' fonte=' +
+          (obsFonteNome || 'nenhuma (só dados bancários)'),
+      )
+    } catch (errObs) {
+      observacoesNotaTexto = DADOS_BANCARIOS_NOTA_FIXO
+      console.warn('[OBS_NOTA] falha não bloqueante ao montar observações da nota:', errObs)
+    }
+
     // CNPJ emitente
     const cnpjEmitente = cleanDigits(
       fs.getString('empresa_cnpj') || (cs ? cs.getString('cnpj') : '') || '34324237000140',
@@ -1861,6 +1905,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         if (bankLines.length > 0) {
           discriminacao += '\n\n--- DADOS PARA DEPÓSITO / PIX ---\n' + bankLines.join('\n')
         }
+
+        // "OBSERVAÇÕES DA NOTA" (v0.0.673): observação da proposta/OS + dados
+        // bancários resumidos colados NO RODAPÉ da Descrição do Serviço
+        // (discriminação). Idempotente: não duplica o bloco se já presente.
+        if (observacoesNotaTexto && discriminacao.indexOf(observacoesNotaTexto) === -1) {
+          discriminacao += '\n' + observacoesNotaTexto
+        }
       } catch (errBank) {
         console.warn(
           '[route_provider_emit] Falha não bloqueante ao anexar dados bancários na NFS-e:',
@@ -2672,7 +2723,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           ? ` - Vencimentos: ${vencFormatados}`
           : ` - Vencimento: ${vencFormatados}`
 
-      const infoComplementarCompleta = `${dadosBancariosStr}${vencimentoTexto}`
+      let infoComplementarCompleta = `${dadosBancariosStr}${vencimentoTexto}`
+
+      // "OBSERVAÇÕES DA NOTA" (v0.0.673): observação da proposta/OS + dados
+      // bancários resumidos vão para os DADOS ADICIONAIS da NF-e. O texto de
+      // VENCIMENTO acima é mantido EXATAMENTE como está (requisito do usuário:
+      // vencimentos intocados). Idempotente: não duplica o bloco se já presente.
+      if (observacoesNotaTexto && infoComplementarCompleta.indexOf(observacoesNotaTexto) === -1) {
+        infoComplementarCompleta += '\n' + observacoesNotaTexto
+      }
 
       // Resolução estrutural do local_destino (idDest no XML da SEFAZ):
       // 1 = Operação interna (mesma UF)
