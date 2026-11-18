@@ -30,8 +30,19 @@ import {
   type CoberturaRecord,
 } from '@/services/coberturaParceiros'
 import { gerarCoberturaDocx, type CoberturaDadosEntrada } from '@/services/coberturaDocxGenerator'
-import { buildCoberturaDadosFromProposal } from '@/services/coberturaDadosProposta'
+import {
+  buildCoberturaDadosFromProposal,
+  fetchItensCobertura,
+} from '@/services/coberturaDadosProposta'
+import { parseLocacaoIndices, type PriceTableModel } from '@/types/erp'
 import type { ProposalModel } from '@/types/erp'
+import {
+  fetchProximoNumeroCobertura,
+  comitarContadorCobertura,
+  formatarNumeroCobertura,
+  extrairNumeroProposta,
+  COBERTURA_STEP_NUMERO,
+} from '@/services/coberturaNumeracao'
 
 interface GerarCoberturaModalProps {
   open: boolean
@@ -55,6 +66,11 @@ export function GerarCoberturaModal({
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().slice(0, 10))
   const [gerando, setGerando] = useState(false)
   const [geradas, setGeradas] = useState<CoberturaRecord[]>([])
+  const [numeroProposta, setNumeroProposta] = useState('')
+  const [contadorInfo, setContadorInfo] = useState<{ contador: number; settingsId: string }>({
+    contador: 0,
+    settingsId: '',
+  })
 
   useEffect(() => {
     if (!open) return
@@ -63,6 +79,12 @@ export function GerarCoberturaModal({
     let ativo = true
     listCoberturasByProposal(proposal.id).then((recs) => {
       if (ativo) setGeradas(recs)
+    })
+    // Número da cobertura pré-preenchido automaticamente (contador +27, formato NNN/AA)
+    fetchProximoNumeroCobertura().then((info) => {
+      if (!ativo) return
+      setNumeroProposta(info.numero)
+      setContadorInfo({ contador: info.contador, settingsId: info.settingsId })
     })
     return () => {
       ativo = false
@@ -88,13 +110,44 @@ export function GerarCoberturaModal({
       toast({ title: 'Data de emissão obrigatória', variant: 'destructive' })
       return
     }
+    const numeroLimpo = numeroProposta.trim()
+    if (!numeroLimpo) {
+      toast({
+        title: 'Número da cobertura obrigatório',
+        description: 'Informe o número da proposta no formato NNN/AA (ex.: 377/26).',
+        variant: 'destructive',
+      })
+      return
+    }
     setGerando(true)
     try {
       const parceiroDef = getCoberturaParceiro(parceiro)
+
+      // Itens reais da proposta: quote_items via orcamento_origem (nunca proposal.items)
+      const orcamentoId =
+        (proposal.expand?.orcamento_origem?.id as string | undefined) ||
+        (typeof proposal.orcamento_origem === 'string' ? proposal.orcamento_origem : '') ||
+        ''
+      const itens = await fetchItensCobertura(orcamentoId, percentualNum)
+
+      // Índices de locação das Configurações→Precificação (fallback: padrão)
+      let indices: Record<number, number> | undefined
+      try {
+        const cfg = await pb
+          .collection('pricing_settings')
+          .getList<PriceTableModel>(1, 1, { filter: 'singleton_key = "default"' })
+        const raw = (cfg.items[0] as unknown as { locacao_indices?: string })?.locacao_indices
+        const parsed = parseLocacaoIndices(raw ?? null)
+        if (parsed && Object.keys(parsed).length > 0) indices = parsed
+      } catch {
+        indices = undefined
+      }
+
       const dados: CoberturaDadosEntrada = buildCoberturaDadosFromProposal(
         proposal,
         percentualNum,
         dataEmissao,
+        { itens, indicesLocacao: indices },
       )
       const resultado = await gerarCoberturaDocx(parceiroDef, dados.numeroProposta, dados)
 
@@ -105,12 +158,24 @@ export function GerarCoberturaModal({
       form.append('percentual', String(percentualNum))
       form.append('data_emissao', dataEmissao)
       form.append('proposta_referencia_numero', proposal.numero || '')
+      form.append('numero_cobertura', numeroLimpo)
       form.append('total_geral', String(dados.totalGeral))
       form.append('arquivo', resultado.blob, resultado.nomeArquivo)
       if (pb.authStore.record?.id) form.append('gerado_por', pb.authStore.record.id)
       const rec = (await pb
         .collection('proposal_coberturas')
         .create(form)) as unknown as CoberturaRecord
+
+      // Contador avança (+27) depois de gerar — nunca regride; falha não derruba a geração.
+      // Usa o valor JÁ VALIDADO em estado (setContadorInfo acima), não o closure obsoleto.
+      void comitarContadorCobertura(contadorInfo.settingsId, numeroLimpo, contadorInfo.contador)
+      const numeroUsadoNum = extrairNumeroProposta(numeroLimpo) || contadorInfo.contador
+      const proximo = Math.max(contadorInfo.contador, numeroUsadoNum + COBERTURA_STEP_NUMERO)
+      setContadorInfo((prev) => ({
+        contador: Math.max(prev.contador, proximo),
+        settingsId: prev.settingsId,
+      }))
+      setNumeroProposta(formatarNumeroCobertura(proximo))
 
       // Download imediato do .docx gerado
       const url = URL.createObjectURL(resultado.blob)
@@ -169,6 +234,20 @@ export function GerarCoberturaModal({
           </div>
 
           <div className="space-y-2">
+            <Label htmlFor="cobertura-numero">Número da proposta (cobertura)</Label>
+            <Input
+              id="cobertura-numero"
+              value={numeroProposta}
+              onChange={(e) => setNumeroProposta(e.target.value)}
+              placeholder="Ex.: 377/26"
+              title="Preenchido automaticamente pelo contador (+27 por geração); editável antes de gerar"
+            />
+            <p className="text-xs text-muted-foreground">
+              Sugestão automática (contador +27). Pode ser editado antes de gerar.
+            </p>
+          </div>
+
+          <div className="space-y-2">
             <Label>Parceiro</Label>
             <Select value={parceiro} onValueChange={(v) => setParceiro(v as CoberturaParceiro)}>
               <SelectTrigger>
@@ -218,6 +297,7 @@ export function GerarCoberturaModal({
                 {geradas.map((rec) => (
                   <div key={rec.id} className="flex items-center justify-between gap-2 text-sm">
                     <span className="truncate">
+                      {rec.numero_cobertura ? `${rec.numero_cobertura} · ` : ''}
                       {rec.parceiro_nome || rec.parceiro} · {rec.percentual ?? 0}% ·{' '}
                       {rec.data_emissao || '—'}
                     </span>

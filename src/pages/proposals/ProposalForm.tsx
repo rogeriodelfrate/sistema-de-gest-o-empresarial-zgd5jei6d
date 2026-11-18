@@ -97,6 +97,7 @@ import {
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
+import { GerarCoberturaModal } from '@/components/proposals/GerarCoberturaModal'
 import { ProposalAuditTrailModal } from '@/components/proposals/ProposalAuditTrailModal'
 import { ProposalConditionsOverrideDialog } from '@/components/proposals/ProposalConditionsOverrideDialog'
 import { listPriceTables, resolveTableForCustomerClassification } from '@/services/pricingService'
@@ -307,6 +308,7 @@ export default function ProposalForm() {
   const [emailDialogOpen, setEmailDialogOpen] = useState(false)
   const [discountsDialogOpen, setDiscountsDialogOpen] = useState(false)
   const [auditTrailOpen, setAuditTrailOpen] = useState(false)
+  const [coberturaOpen, setCoberturaOpen] = useState(false)
 
   // Ambientes / Sistemas estruturados (funcionalidade completa de Orçamento)
   const [environments, setEnvironments] = useState<FormEnvironment[]>([
@@ -439,7 +441,9 @@ export default function ProposalForm() {
         if (id) {
           // Pode ser ID de proposal ou de quote (se migrado)
           try {
-            const rec = await pb.collection('proposals').getOne<ProposalModel>(id)
+            const rec = await pb.collection('proposals').getOne<ProposalModel>(id, {
+              expand: 'cliente,orcamento_origem,vendedor',
+            })
             setLoadedProposal(rec)
 
             // Carregar versões irmãs vivas e contagem
@@ -1936,6 +1940,19 @@ export default function ProposalForm() {
               title="Duplicar proposta com novo número e opção de alterar cliente"
             >
               <Copy className="mr-1.5 h-3.5 w-3.5 text-slate-700" /> Duplicar Documento
+            </Button>
+          )}
+
+          {isEditing && loadedProposal && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCoberturaOpen(true)}
+              className="text-xs border-teal-300 bg-teal-50/80 hover:bg-teal-100 text-teal-900 font-semibold shadow-2xs"
+              title="Gerar espelho da proposta para empresa parceira (Protege, RSFTI, Ready)"
+            >
+              <FileText className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Gerar Cobertura
             </Button>
           )}
 
@@ -4130,6 +4147,21 @@ export default function ProposalForm() {
           customers={customers}
           onSuccess={(duplicated) => {
             navigate(`/propostas-contratos/${duplicated.id}/editar`)
+          }}
+        />
+      )}
+
+      {/* Modal de Proposta de Cobertura (espelho para parceira) */}
+      {loadedProposal && (
+        <GerarCoberturaModal
+          open={coberturaOpen}
+          onOpenChange={setCoberturaOpen}
+          proposal={{
+            ...loadedProposal,
+            ...formData,
+            status_aprovacao_condicoes:
+              formData.status_aprovacao_condicoes as StatusAprovacaoCondicoes,
+            valor: summary.totalGeral,
           }}
         />
       )}

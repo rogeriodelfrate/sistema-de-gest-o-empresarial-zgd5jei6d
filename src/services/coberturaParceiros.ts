@@ -44,6 +44,7 @@ export interface CoberturaRecord {
   parceiro_nome?: string
   percentual?: number
   data_emissao?: string
+  numero_cobertura?: string
   proposta_referencia_numero?: string
   total_geral?: number
   arquivo: string

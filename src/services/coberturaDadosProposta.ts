@@ -12,8 +12,9 @@ import pb from '@/lib/pocketbase/client'
  *  - Copia da proposta original: cliente, endereço, contato (A/C), ref (descricao),
  *    nº da proposta e data de emissão (editável no modal).
  *  - Fator = 1 + percentual/100 aplicado a valores unitários, subtotais, total e cenários.
- *  - Cenários de locação 24m/36m: PL_base = (PV × índice) / (Prazo/2), índices 1,35/1,65
- *    (LOCACAO_INDICES_PADRAO), com a base PV = total da proposta; PL_cobertura = PL_base × fator.
+ *  - Cenários de locação 24m/36m: PL = (PV × índice) / (Prazo/2) com índices das
+ *    Configurações→Precificação (fallback LOCACAO_INDICES_PADRAO 24m=1,35 / 36m=1,65),
+ *    base PV = total da proposta; PL_cobertura = PL_base × fator.
  *  - Condições (pagamento/forma/validade) espelhadas da proposta original.
  *  - A proposta original NUNCA é alterada aqui.
  */
@@ -65,11 +66,16 @@ function round2(v: number): number {
 }
 
 /** Valores base (sem fator) dos cenários de locação a partir do PV da proposta. */
-export function cenariosLocacaoBase(valorProposta: number): { valor24: number; valor36: number } {
+export function cenariosLocacaoBase(
+  valorProposta: number,
+  indices?: Record<number, number>,
+): { valor24: number; valor36: number } {
   const pv = Math.max(0, Number(valorProposta) || 0)
-  const c24 = calcularPrecoLocacao(pv, 24, LOCACAO_INDICES_PADRAO[24])
-  const c36 = calcularPrecoLocacao(pv, 36, LOCACAO_INDICES_PADRAO[36])
-  return { valor24: c24.precoLocacao, valor36: c36.precoLocacao }
+  const idx = indices || LOCACAO_INDICES_PADRAO
+  // calcularPrecoLocacao retorna number (PL), não objeto — v0.0.679
+  const valor24 = round2(calcularPrecoLocacao(pv, 24, idx[24] ?? LOCACAO_INDICES_PADRAO[24]))
+  const valor36 = round2(calcularPrecoLocacao(pv, 36, idx[36] ?? LOCACAO_INDICES_PADRAO[36]))
+  return { valor24, valor36 }
 }
 
 /**
@@ -77,12 +83,16 @@ export function cenariosLocacaoBase(valorProposta: number): { valor24: number; v
  * PL_base = (PV × índice) / (Prazo/2); PL_cobertura = PL_base × fator
  * (equivale a reajustar o PV, pois o índice é constante).
  */
-export function cenariosCobertura(c: { valorProposta: number; percentual: number }): {
+export function cenariosCobertura(c: {
+  valorProposta: number
+  percentual: number
+  indices?: Record<number, number>
+}): {
   cenario24?: string
   cenario36?: string
 } {
   const fator = fatorDoPercentual(c.percentual)
-  const base = cenariosLocacaoBase(c.valorProposta)
+  const base = cenariosLocacaoBase(c.valorProposta, c.indices)
   const fmt = (v: number) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(round2(v))
   return {
@@ -135,6 +145,7 @@ export function buildCoberturaDadosFromProposal(
     condicoesPagamento?: string
     condicoesForma?: string
     condicoesValidade?: string
+    indicesLocacao?: Record<number, number>
   },
 ): CoberturaDadosEntrada {
   const fator = fatorDoPercentual(percentual)
@@ -149,7 +160,7 @@ export function buildCoberturaDadosFromProposal(
   const cenarios =
     extras?.cenario24 || extras?.cenario36
       ? { cenario24: extras?.cenario24, cenario36: extras?.cenario36 }
-      : cenariosCobertura({ valorProposta: valorBase, percentual })
+      : cenariosCobertura({ valorProposta: valorBase, percentual, indices: extras?.indicesLocacao })
 
   const condicoesPagamento =
     extras?.condicoesPagamento ||

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T11:32:17.770Z",
+  "generatedAt": "2026-11-18T12:21:43.525Z",
   "collections": [
     {
       "name": "users",
@@ -3420,6 +3420,12 @@
         },
         {
           "name": "ultimo_numero_nfse_oficial",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proximo_numero_cobertura",
           "type": "number",
           "required": false,
           "system": false
@@ -12050,6 +12056,12 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "numero_cobertura",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": []
