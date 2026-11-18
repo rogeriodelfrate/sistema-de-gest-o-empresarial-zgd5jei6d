@@ -3,16 +3,16 @@
  *
  * O modelo Word (src/assets/carta-de-isencao-escolas-4ac6f.docx) é preservado
  * INTEIRO: nenhuma parte é reconstruída, transcrita ou reformatada. Somente
- * QUATRO pontos mudam, por SUBSTITUIÇÃO LITERAL dos dados de exemplo do
- * próprio modelo:
- *   1. cliente/tomador (nome, CNPJ/CPF, endereço — do cadastro);
- *   2. número da fatura NFS-e (referência);
- *   3. data de emissão ("São Paulo, dia de mês de ano");
- *   4. texto variável dos parágrafos (nome do tomador dentro do texto).
- * TODO O RESTO — inclusive o BLOCO FINAL DE ASSINATURAS (linha "São Paulo,
- *  dia ___ de ____ de 20___", linhas de assinatura sobre a linha, dados da
- *  empresa e do contabilista com CNPJ/CRC) — é byte a byte o do modelo, pois
- *  nenhuma substituição toca nessas âncoras.
+ * TRÊS pontos mudam, por SUBSTITUIÇÃO LITERAL dos dados de exemplo do próprio
+ * modelo (aspas curvas “ ” exatamente como no modelo):
+ *   1. “Razão Social da Escola” (1ª ocorrência, sob o "Ilmo,") → razão social;
+ *   2. “Razão Social da Escola” (2ª ocorrência, após "DECLARA à ") → razão social;
+ *   3. “data de emissão” → data de emissão no formato dd/mm/aaaa.
+ * TODO O RESTO — inclusive o BLOCO FINAL DE ASSINATURAS (linhas de assinatura,
+ *  dados da empresa R.D.E. DE ALMEIDA CNPJ 34.324.237/0001-40 e do contabilista
+ *  NOBRIL/ALCEMIR LUIZ CONTESINI CRC 1SP019327-0-05) e o texto do modelo
+ *  (inclusive "Lei nº 11.933 de 1008" preservado como está) — é byte a byte o
+ *  do modelo, pois nenhuma substituição toca nessas âncoras.
  *
  * Sem hardcode de nome/CNPJ/CRC de assinante: o que não casa com o modelo
  * fica como está. Teste de âncoras: cartaIsencaoDocxAnchors.test.ts.
@@ -21,6 +21,7 @@
 import JSZip from 'jszip'
 import templateCarta from '@/assets/carta-de-isencao-escolas-4ac6f.docx?url'
 import type { CustomerModel, CompanySettingsModel, InvoiceModel } from '@/types/erp'
+// (CompanySettingsModel mantido na entrada pública por compatibilidade de call sites)
 
 export interface CartaIsencaoDocxEntrada {
   invoice?: Pick<InvoiceModel, 'numero' | 'numero_provedor' | 'cliente_nome'> | null
@@ -36,7 +37,7 @@ export interface CartaIsencaoDocxResultado {
 }
 
 /** Escapa metacaracteres regex (usado ao casar texto literal). */
-function escapeRegex(s: string): string {
+export function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
@@ -57,7 +58,7 @@ function escapeXml(s: string): string {
  *     texto sem tags, e remove as tags intermediárias só dentro desse trecho,
  *     preservando TODO o restante do documento (incl. bloco de assinaturas).
  */
-function substituirComRuns(xml: string, de: string, para: string, umaVez: boolean): string {
+export function substituirComRuns(xml: string, de: string, para: string, umaVez: boolean): string {
   if (!de) return xml
   if (xml.includes(de)) {
     return umaVez ? xml.replace(de, () => para) : xml.split(de).join(para)
@@ -97,26 +98,6 @@ function substituirComRuns(xml: string, de: string, para: string, umaVez: boolea
   return xml
 }
 
-/** Endereço completo do tomador a partir do cadastro (mesma regra do PDF). */
-export function enderecoTomadorDocx(client?: Partial<CustomerModel> | null): string {
-  if (!client) return ''
-  const partes: string[] = []
-  const logradouro = [client.logradouro?.trim(), client.numero?.trim()].filter(Boolean).join(', ')
-  if (logradouro) partes.push(logradouro)
-  if (client.complemento?.trim()) partes.push(client.complemento.trim())
-  if (client.bairro?.trim()) partes.push(client.bairro.trim())
-  const cidadeUf = [client.cidade?.trim(), client.uf?.trim()].filter(Boolean).join('/')
-  if (cidadeUf) partes.push(cidadeUf)
-  if (client.cep?.trim()) partes.push(`CEP: ${client.cep.trim()}`)
-  return partes.join(' - ')
-}
-
-/** Data → "São Paulo, DD de Mês de AAAA" (mesma regra do PDF, fonte no serviço). */
-export async function dataExtensoCartaDocx(dataEmissao?: string | Date | null): Promise<string> {
-  const { formatDataExtensoSaoPaulo } = await import('./cartaIsencaoService')
-  return formatDataExtensoSaoPaulo(dataEmissao)
-}
-
 interface Subst {
   de: string
   para: string
@@ -124,27 +105,59 @@ interface Subst {
   umaVez?: boolean
 }
 
-/** Dados de EXEMPLO do modelo → placeholders. Valores EXATOS do gabarito "Escolas". */
-const SUBSTITUICOES: Subst[] = [{ de: 'À\nEMPRESA [[CLIENTE]]', para: 'À\nEMPRESA [[CLIENTE]]' }]
+/**
+ * Mapa de substituições fill-in-place do modelo da Carta de Isenção.
+ * Âncoras = textos de EXEMPLO do modelo Word (fonte da verdade: texto literal do
+ * modelo colado pelo usuário, com as aspas CURVAS “ ”), validados pelo teste
+ * cartaIsencaoDocxAnchors.test.ts contra o .docx real em src/assets/.
+ * Nada mais muda — todo o resto (inclusive "Lei nº 11.933 de 1008" preservado
+ * como está, e o BLOCO FINAL DE ASSINATURAS) sai byte a byte do modelo.
+ */
+export const SUBSTITUICOES: Subst[] = [
+  // 1ª ocorrência: "Ilmo,\n“Razão Social da Escola”"
+  {
+    de: '“Razão Social da Escola”\nR.D.E DE ALMEIDA',
+    para: '“[[CLIENTE]]”\nR.D.E DE ALMEIDA',
+  },
+  // 2ª ocorrência: "...DECLARA à “Razão Social da Escola” , para fins..."
+  {
+    de: 'DECLARA à “Razão Social da Escola” , para fins',
+    para: 'DECLARA à “[[CLIENTE]]” , para fins',
+    umaVez: true,
+  },
+  // data: "São Paulo, “data de emissão”" → dd/mm/aaaa
+  {
+    de: 'São Paulo, “data de emissão”',
+    para: 'São Paulo, [[DATA_DDMMAAAA]]',
+    umaVez: true,
+  },
+]
+
+/** Data → "dd/mm/aaaa" (formato do modelo: "São Paulo, 19/06/2026"). */
+export function formatDataDdMmAaaa(dateVal?: string | Date | null): string {
+  let d = new Date()
+  if (dateVal instanceof Date && !isNaN(dateVal.getTime())) d = dateVal
+  else if (typeof dateVal === 'string' && dateVal.trim()) {
+    const parsed = new Date(dateVal.trim())
+    if (!isNaN(parsed.getTime())) d = parsed
+  }
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(d)
+}
 
 /**
  * Monta o mapa de substituições com os valores reais da fatura/cliente.
  * As âncoras (`de`) são os textos de EXEMPLO do modelo Word — validados pelo
  * teste cartaIsencaoDocxAnchors.test.ts contra o .docx em src/assets/.
  */
-function montarSubstituicoes(
-  nomeTomador: string,
-  documentoTomador: string,
-  enderecoTomador: string,
-  numeroFatura: string,
-  dataExtenso: string,
-): Subst[] {
+function montarSubstituicoes(nomeTomador: string, dataDdMmAaaa: string): Subst[] {
   const vals: Record<string, string> = {
     CLIENTE: escapeXml(nomeTomador),
-    DOC: escapeXml(documentoTomador),
-    ENDERECO: escapeXml(enderecoTomador),
-    NUM: escapeXml(numeroFatura),
-    DATA: escapeXml(dataExtenso),
+    DATA_DDMMAAAA: escapeXml(dataDdMmAaaa),
   }
   return SUBSTITUICOES.map((s) => ({
     de: resolverPlaceholders(s.de, vals),
@@ -175,27 +188,12 @@ export async function gerarCartaIsencaoDocx(
     options.client?.nome_razao?.trim() ||
     options.invoice?.cliente_nome?.trim() ||
     ''
-  const docLimpo = (options.client?.documento || '').trim()
-  const documentoTomador = docLimpo
-    ? docLimpo.replace(/\D/g, '').length === 11
-      ? `CPF: ${docLimpo}`
-      : `CNPJ: ${docLimpo}`
-    : ''
-  const endereco = enderecoTomadorDocx(options.client)
-  const numeroFatura = String(options.invoice?.numero_provedor || options.invoice?.numero || '')
-  const dataExtenso = await dataExtensoCartaDocx(options.dataEmissao)
-
   let xml = await docFile.async('string')
 
-  // Só os 4 pontos permitidos mudam; TODO o resto (incl. bloco final de
-  // assinaturas com empresa/contabilista/CRC) permanece byte a byte do modelo.
-  for (const s of montarSubstituicoes(
-    nomeTomador,
-    documentoTomador,
-    endereco,
-    numeroFatura,
-    dataExtenso,
-  )) {
+  // Só os pontos permitidos mudam (razão social ×2 + data dd/mm/aaaa); TODO o
+  // resto — inclusive o bloco final de assinaturas com empresa/contabilista/CRC
+  // e o texto do modelo ("Lei nº 11.933 de 1008") — permanece byte a byte.
+  for (const s of montarSubstituicoes(nomeTomador, formatDataDdMmAaaa(options.dataEmissao))) {
     xml = substituirComRuns(xml, s.de, s.para, !!s.umaVez)
   }
 
