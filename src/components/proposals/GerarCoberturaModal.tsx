@@ -34,7 +34,6 @@ import {
   buildCoberturaDadosFromProposal,
   fetchItensCobertura,
 } from '@/services/coberturaDadosProposta'
-import { parseLocacaoIndices, type PriceTableModel } from '@/types/erp'
 import type { ProposalModel } from '@/types/erp'
 import {
   fetchProximoNumeroCobertura,
@@ -146,24 +145,13 @@ export function GerarCoberturaModal({
         ''
       const itens = await fetchItensCobertura(orcamentoId, percentualNum)
 
-      // Índices de locação das Configurações→Precificação (fallback: padrão)
-      let indices: Record<number, number> | undefined
-      try {
-        const cfg = await pb
-          .collection('pricing_settings')
-          .getList<PriceTableModel>(1, 1, { filter: 'singleton_key = "default"' })
-        const raw = (cfg.items[0] as unknown as { locacao_indices?: string })?.locacao_indices
-        const parsed = parseLocacaoIndices(raw ?? null)
-        if (parsed && Object.keys(parsed).length > 0) indices = parsed
-      } catch {
-        indices = undefined
-      }
-
+      // Sem cenários/condições injetadas: o modelo Word do parceiro é preservado
+      // e o gerador fill-in-place só troca cliente, nº, data e valores dos itens.
       const dados: CoberturaDadosEntrada = buildCoberturaDadosFromProposal(
         proposal,
         percentualNum,
         dataEmissao,
-        { itens, indicesLocacao: indices },
+        { itens },
       )
       const resultado = await gerarCoberturaDocx(parceiroDef, dados.numeroProposta, dados)
 
