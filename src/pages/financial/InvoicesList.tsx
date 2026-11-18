@@ -52,7 +52,8 @@ import { generateInstallmentsAfterEmission } from '@/services/financialReceivabl
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
 import { ServiceOrderModel, CompanySettingsModel, CustomerModel } from '@/types/erp'
-import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
+import { isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
+import { downloadCartaIsencaoDocx } from '@/services/cartaIsencaoDocxGenerator'
 import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import { extractCancelamentoInfo } from '@/services/invoiceCancelInfoService'
@@ -80,7 +81,7 @@ export default function InvoicesList() {
     setGeneratingCartaId(inv.id)
     try {
       const client = inv.expand?.cliente || null
-      await downloadCartaIsencaoPdf({
+      await downloadCartaIsencaoDocx({
         invoice: inv,
         client,
         company: companySettings,
@@ -89,13 +90,14 @@ export default function InvoicesList() {
       })
       toast({
         title: 'Carta de Isenção gerada com sucesso!',
-        description: 'O download do PDF oficial com a declaração de não-retenção foi iniciado.',
+        description:
+          'O download do documento Word oficial (.docx) com a declaração de não-retenção foi iniciado.',
       })
     } catch (err: any) {
       console.error('Erro ao gerar Carta de Isenção:', err)
       toast({
         title: 'Erro ao gerar Carta de Isenção',
-        description: err?.message || 'Falha ao processar o documento PDF.',
+        description: err?.message || 'Falha ao processar o documento .docx.',
         variant: 'destructive',
       })
     } finally {

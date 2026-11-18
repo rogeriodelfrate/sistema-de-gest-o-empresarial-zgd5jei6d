@@ -55,10 +55,8 @@ import {
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { isItemFrete } from '@/lib/classifyFiscal'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
-import {
-  downloadCartaIsencaoPdf,
-  isClienteOrgaoPublicoSemRetencao,
-} from '@/services/cartaIsencaoService'
+import { isClienteOrgaoPublicoSemRetencao } from '@/services/cartaIsencaoService'
+import { downloadCartaIsencaoDocx } from '@/services/cartaIsencaoDocxGenerator'
 import {
   Dialog,
   DialogContent,
@@ -788,7 +786,7 @@ export default function InvoiceForm() {
     try {
       const selectedCust =
         customers.find((c) => c.id === cliente) || currentInvoiceData?.expand?.cliente || null
-      await downloadCartaIsencaoPdf({
+      await downloadCartaIsencaoDocx({
         invoice:
           currentInvoiceData ||
           ({
@@ -809,13 +807,14 @@ export default function InvoiceForm() {
       })
       toast({
         title: 'Carta de Isenção gerada com sucesso!',
-        description: 'O download do PDF oficial com a declaração de não-retenção foi iniciado.',
+        description:
+          'O download do documento Word oficial (.docx) com a declaração de não-retenção foi iniciado.',
       })
     } catch (err: any) {
       console.error('Erro ao gerar Carta de Isenção:', err)
       toast({
         title: 'Erro ao gerar Carta de Isenção',
-        description: err?.message || 'Falha ao processar o documento PDF.',
+        description: err?.message || 'Falha ao processar o documento .docx.',
         variant: 'destructive',
       })
     } finally {

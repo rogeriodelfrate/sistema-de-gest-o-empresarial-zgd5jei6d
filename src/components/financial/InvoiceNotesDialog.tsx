@@ -13,7 +13,8 @@ import { Input } from '@/components/ui/input'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
 import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
-import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
+import { isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
+import { downloadCartaIsencaoDocx } from '@/services/cartaIsencaoDocxGenerator'
 import {
   analisarRetencaoIss,
   calcularAliquotaEfetivaSimplesAnexoIII,
@@ -101,7 +102,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
     setGeneratingCarta(true)
     try {
       const client = invoice.expand?.cliente || null
-      await downloadCartaIsencaoPdf({
+      await downloadCartaIsencaoDocx({
         invoice,
         client,
         company: companySettings,
@@ -110,13 +111,14 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       })
       toast({
         title: 'Carta de Isenção gerada com sucesso!',
-        description: 'O download do PDF oficial com a declaração de não-retenção foi iniciado.',
+        description:
+          'O download do documento Word oficial (.docx) com a declaração de não-retenção foi iniciado.',
       })
     } catch (err: any) {
       console.error('Erro ao gerar Carta de Isenção:', err)
       toast({
         title: 'Erro ao gerar Carta de Isenção',
-        description: err?.message || 'Falha ao processar o documento PDF.',
+        description: err?.message || 'Falha ao processar o documento .docx.',
         variant: 'destructive',
       })
     } finally {

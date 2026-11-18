@@ -24,7 +24,7 @@ import type { CustomerModel, CompanySettingsModel, InvoiceModel } from '@/types/
 // (CompanySettingsModel mantido na entrada pública por compatibilidade de call sites)
 
 export interface CartaIsencaoDocxEntrada {
-  invoice?: Pick<InvoiceModel, 'numero' | 'numero_provedor' | 'cliente_nome'> | null
+  invoice?: (Pick<InvoiceModel, 'numero' | 'numero_provedor'> & { cliente_nome?: string }) | null
   client?: Partial<CustomerModel> | null
   company?: Partial<CompanySettingsModel> | null
   nomeCliente?: string
@@ -208,4 +208,21 @@ export async function gerarCartaIsencaoDocx(
     '_',
   )
   return { blob, nomeArquivo }
+}
+
+/**
+ * Gera o .docx fill-in-place e dispara o download no navegador.
+ * Substitui o antigo downloadCartaIsencaoPdf (PDF) nos call sites da UI,
+ * com a mesma UX (mesmo botão, mesmo diálogo) — só o formato muda.
+ */
+export async function downloadCartaIsencaoDocx(options: CartaIsencaoDocxEntrada): Promise<void> {
+  const { blob, nomeArquivo } = await gerarCartaIsencaoDocx(options)
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nomeArquivo
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
