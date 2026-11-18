@@ -1,16 +1,19 @@
 import type { CoberturaDadosEntrada, CoberturaItemEntrada } from '@/services/coberturaDocxGenerator'
+import { calcularPrecoLocacao, LOCACAO_INDICES_PADRAO } from '@/types/erp'
 import type { ProposalModel, QuoteItemModel } from '@/types/erp'
 import pb from '@/lib/pocketbase/client'
 
 /**
- * Proposta de Cobertura — monta os dados a partir da proposta REAL (v0.0.676).
+ * Proposta de Cobertura — monta os dados a partir da proposta REAL (v0.0.678).
  *
  * Regras (usuário):
- *  - Copia da proposta original: cliente/nome, endereço, contato (A/C), ref/objetivo,
+ *  - Itens NÃO vêm de proposal.items: vêm de quote_items via proposal.orcamento_origem
+ *    (campos reais: nome_item, quantidade, preco_unitario, subtotal).
+ *  - Copia da proposta original: cliente, endereço, contato (A/C), ref (descricao),
  *    nº da proposta e data de emissão (editável no modal).
- *  - Itens: nome, quantidade, valor unitário × fator, subtotal × fator. Fator = 1 + %/100.
- *  - Cenários de locação 24m/36m × fator (PL=(PV×índice)/(Prazo/2) — reajustar o PL
- *    pelo fator equivale a reajustar o PV, pois o índice é constante).
+ *  - Fator = 1 + percentual/100 aplicado a valores unitários, subtotais, total e cenários.
+ *  - Cenários de locação 24m/36m: PL_base = (PV × índice) / (Prazo/2), índices 1,35/1,65
+ *    (LOCACAO_INDICES_PADRAO), com a base PV = total da proposta; PL_cobertura = PL_base × fator.
  *  - Condições (pagamento/forma/validade) espelhadas da proposta original.
  *  - A proposta original NUNCA é alterada aqui.
  */
@@ -18,58 +21,42 @@ import pb from '@/lib/pocketbase/client'
 /** Soma total da proposta: prefere campo `valor`, senão soma os itens. */
 export function totalProposta(proposal: ProposalModel): number {
   if (typeof proposal.valor === 'number' && proposal.valor > 0) return proposal.valor
-  return (proposal.items || []).reduce((acc, i) => acc + (Number(i.subtotal) || 0), 0)
+  return 0
 }
 
 export function fatorDoPercentual(percentual: number): number {
   return 1 + percentual / 100
 }
 
-/** Itens prontos para a cobertura, com valores × fator, a partir da proposal em memória. */
-export function itensCoberturaFromProposal(
-  proposal: ProposalModel,
-  percentual: number,
-): CoberturaItemEntrada[] {
-  const fator = fatorDoPercentual(percentual)
-  return (proposal.items || []).map((i) => {
-    const qtd = Number(i.quantidade) || 0
-    const preco = Number(i.preco_unitario) || 0
-    return {
-      descricao: String(i.descricao || i.nome || 'Item'),
-      unidade: i.unidade || undefined,
-      quantidade: qtd,
-      preco_unitario: preco * fator,
-      subtotal: (Number(i.subtotal) || qtd * preco) * fator,
-    }
-  })
+/** Converte um quote_item em item de cobertura com valores × fator. */
+export function itemCoberturaFromQuoteItem(i: QuoteItemModel, fator: number): CoberturaItemEntrada {
+  const qtd = Number(i.quantidade) || 0
+  const preco = Number(i.preco_unitario) || 0
+  return {
+    descricao: String(i.nome_item || 'Item'),
+    unidade: (i as { unidade_item?: string }).unidade_item || 'un',
+    quantidade: qtd,
+    preco_unitario: round2(preco * fator),
+    subtotal: round2((Number(i.subtotal) || qtd * preco) * fator),
+  }
 }
 
 /**
- * Itens da proposta quando ela está em modo "lista" (sem items em memória):
- * busca quote_items via orcamento_origem, aplica o fator e devolve.
+ * Itens da proposta: busca quote_items via proposal.orcamento_origem,
+ * aplica o fator e devolve.
  */
 export async function fetchItensCobertura(
-  propostaId: string,
+  orcamentoOrigemId: string,
   percentual: number,
 ): Promise<CoberturaItemEntrada[]> {
-  if (!propostaId) return []
+  if (!orcamentoOrigemId) return []
   const records = await pb.collection('quote_items').getFullList({
-    filter: `orcamento = "${propostaId}"`,
+    filter: `orcamento = "${orcamentoOrigemId}"`,
     sort: 'created',
   })
   const items = records as unknown as QuoteItemModel[]
   const fator = fatorDoPercentual(percentual)
-  return items.map((i) => {
-    const qtd = Number(i.quantidade) || 0
-    const preco = Number(i.preco_unitario) || 0
-    return {
-      descricao: String(i.descricao || 'Item'),
-      unidade: i.unidade || undefined,
-      quantidade: qtd,
-      preco_unitario: preco * fator,
-      subtotal: (Number(i.subtotal) || qtd * preco) * fator,
-    }
-  })
+  return items.map((i) => itemCoberturaFromQuoteItem(i, fator))
 }
 
 /** Arredonda para centavos (evita 1295,009999...). */
@@ -77,76 +64,62 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100
 }
 
-export interface CenariosCoberturaEntrada {
-  valor24: number
-  valor36: number
-  percentual: number
+/** Valores base (sem fator) dos cenários de locação a partir do PV da proposta. */
+export function cenariosLocacaoBase(valorProposta: number): { valor24: number; valor36: number } {
+  const pv = Math.max(0, Number(valorProposta) || 0)
+  const c24 = calcularPrecoLocacao(pv, 24, LOCACAO_INDICES_PADRAO[24])
+  const c36 = calcularPrecoLocacao(pv, 36, LOCACAO_INDICES_PADRAO[36])
+  return { valor24: c24.precoLocacao, valor36: c36.precoLocacao }
 }
 
 /**
  * Cenários de locação reajustados pelo percentual.
- * Base PL = (PV × índice) / (Prazo/2); reajustar PL × fator ≡ reajustar PV × fator.
- * Para reajustar sem recalcular a partir do PV, basta aplicar o fator ao PL já calculado.
+ * PL_base = (PV × índice) / (Prazo/2); PL_cobertura = PL_base × fator
+ * (equivale a reajustar o PV, pois o índice é constante).
  */
-export function cenariosCobertura(c: CenariosCoberturaEntrada): {
+export function cenariosCobertura(c: { valorProposta: number; percentual: number }): {
   cenario24?: string
   cenario36?: string
 } {
   const fator = fatorDoPercentual(c.percentual)
+  const base = cenariosLocacaoBase(c.valorProposta)
   const fmt = (v: number) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(round2(v))
   return {
-    cenario24: c.valor24 > 0 ? `Locação 24 meses: ${fmt(c.valor24 * fator)} / mês` : undefined,
-    cenario36: c.valor36 > 0 ? `Locação 36 meses: ${fmt(c.valor36 * fator)} / mês` : undefined,
+    cenario24:
+      base.valor24 > 0 ? `Locação 24 meses: ${fmt(base.valor24 * fator)} / mês` : undefined,
+    cenario36:
+      base.valor36 > 0 ? `Locação 36 meses: ${fmt(base.valor36 * fator)} / mês` : undefined,
   }
 }
 
-export interface CenariosCoberturaInversaEntrada {
-  /** PL já exibido na proposta (24m, com índice 1,35 aplicado) */
-  pl24: number
-  /** PL já exibido na proposta (36m, com índice 1,65 aplicado) */
-  pl36: number
-  percentual: number
-}
-
-/**
- * Quando a proposta já traz o PL calculado, volta ao PV base e recalcula
- * PL_novo = ((PL_atual / índice) × fator × índice) / 1 = PL_atual × fator,
- * pois o índice é constante. Função existe para deixar explícito o passo.
- */
-export function cenariosCoberturaInversa(c: CenariosCoberturaInversaEntrada): {
-  cenario24?: string
-  cenario36?: string
-} {
-  return cenariosCobertura({ valor24: c.pl24, valor36: c.pl36, percentual: c.percentual })
-}
-
-/** Dados de contato/endereço do cliente (expand ou campos de texto da proposta). */
-function dadosCliente(
-  proposal: ProposalModel,
-  cliente?: { name?: string; razao_social?: string } | null,
-): {
+/** Monta os dados de cliente/endereço/contato a partir do expand.cliente (CustomerModel). */
+function dadosCliente(proposal: ProposalModel): {
   nome: string
   endereco: string
   contato: string
 } {
-  const exp =
-    cliente ||
-    (proposal.expand as { cliente?: { name?: string; razao_social?: string } } | undefined)?.cliente
-  const nome =
-    exp?.razao_social ||
-    exp?.name ||
-    (proposal.expand as { cliente?: { name?: string } } | undefined)?.cliente?.name ||
-    '—'
+  type ClienteExp = {
+    nome_razao?: string
+    nome_fantasia?: string
+    logradouro?: string
+    numero?: string
+    bairro?: string
+    cidade?: string
+    uf?: string
+    contato_nome?: string
+  }
+  const exp = (proposal.expand as { cliente?: ClienteExp } | undefined)?.cliente
+  const nome = exp?.nome_razao || exp?.nome_fantasia || '—'
   const endereco =
     [
-      (exp as { endereco?: string } | undefined)?.endereco,
-      (exp as { cidade?: string } | undefined)?.cidade,
-      (exp as { uf?: string } | undefined)?.uf,
+      exp?.logradouro && `${exp.logradouro}, ${exp.numero || 's/n'}`,
+      exp?.bairro,
+      exp?.cidade && `${exp.cidade} - ${exp.uf || ''}`,
     ]
       .filter(Boolean)
       .join(', ') || '—'
-  const contato = (exp as { contato?: string } | undefined)?.contato || '—'
+  const contato = exp?.contato_nome || '—'
   return { nome, endereco, contato }
 }
 
@@ -167,27 +140,35 @@ export function buildCoberturaDadosFromProposal(
   const fator = fatorDoPercentual(percentual)
   const cliente = dadosCliente(proposal)
 
-  const itens =
-    extras?.itens && extras.itens.length > 0
-      ? extras.itens
-      : itensCoberturaFromProposal(proposal, percentual)
+  const itens = extras?.itens && extras.itens.length > 0 ? extras.itens : []
 
+  const valorBase = totalProposta(proposal)
   const totalItens = itens.reduce((acc, i) => acc + i.subtotal, 0)
-  const totalGeral = round2(totalItens > 0 ? totalItens : totalProposta(proposal) * fator)
+  const totalGeral = round2(totalItens > 0 ? totalItens : valorBase * fator)
+
+  const cenarios =
+    extras?.cenario24 || extras?.cenario36
+      ? { cenario24: extras?.cenario24, cenario36: extras?.cenario36 }
+      : cenariosCobertura({ valorProposta: valorBase, percentual })
+
+  const condicoesPagamento =
+    extras?.condicoesPagamento ||
+    [proposal.forma_pagamento_tipo, proposal.forma_pagamento_detalhe].filter(Boolean).join(' — ') ||
+    '—'
 
   return {
     clienteNome: cliente.nome,
     clienteEndereco: cliente.endereco,
     clienteContato: cliente.contato,
-    propostaRef: proposal.ref || proposal.objetivo || '',
+    propostaRef: proposal.descricao || '',
     numeroProposta: proposal.numero || '',
     dataEmissao,
     itens,
-    cenario24: extras?.cenario24,
-    cenario36: extras?.cenario36,
+    cenario24: cenarios.cenario24,
+    cenario36: cenarios.cenario36,
     totalGeral,
-    condicoesPagamento: extras?.condicoesPagamento || proposal.forma_pagamento || '—',
-    condicoesForma: extras?.condicoesForma || '',
+    condicoesPagamento,
+    condicoesForma: extras?.condicoesForma || proposal.forma_pagamento_detalhe || '',
     condicoesValidade: extras?.condicoesValidade || proposal.validade || '—',
   }
 }
