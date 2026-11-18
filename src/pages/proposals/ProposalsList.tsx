@@ -1541,6 +1541,21 @@ export default function ProposalsList() {
                         </Button>
                       )}
 
+                      {!isDiscarded && hasPermission('propostas_contratos', 'editar') && (
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setCoberturaTarget(p)
+                            setCoberturaOpen(true)
+                          }}
+                          className="h-10 text-xs font-semibold gap-1.5 border-teal-300 text-teal-900 bg-teal-50/80 hover:bg-teal-100"
+                          title="Gerar espelho da proposta para empresa parceira (Protege, RSFTI, Ready)"
+                        >
+                          <FileText className="h-3.5 w-3.5 text-teal-700" />
+                          <span>Gerar Cobertura</span>
+                        </Button>
+                      )}
+
                       {!isDiscarded && canCreateInvoice && (
                         <Button
                           variant="outline"

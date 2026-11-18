@@ -2797,12 +2797,15 @@ export default function InvoicesList() {
                           - Botão de emitir NF (juntas/separadas) SOMENTE na linha principal da fatura (mãe / fatura_mae ou não-filha e não-recebível).
                           - Em recebimentos/parcelas (desdobradas -PRD/-SRV, recebíveis, filhas de qualquer origem proposta/OS/manual): NUNCA botão de Emitir NF, SEMPRE 'Emitir Recibo' (com estado pós-quitação).
                           - APÓS EMITIR NOTA: O botão de emissão vira "Ver notas" (abre modal de notas da fatura).
+                          - v0.0.689: fatura_mae unipartida gerada por aceite (nota_divisao 'desdobrada_produto'/'desdobrada_servico' sem filhas reais) NÃO é parcela: mantém botões de emissão.
                       */}
                         {(inv as any).tipo_documento_financeiro === 'recebivel' ||
                         Boolean((inv as any).parcela_numero && (inv as any).parcela_numero > 0) ||
-                        inv.nota_divisao === 'desdobrada_produto' ||
-                        inv.nota_divisao === 'desdobrada_servico' ||
-                        Boolean(inv.fatura_pai) ? (
+                        ((inv.nota_divisao === 'desdobrada_produto' ||
+                          inv.nota_divisao === 'desdobrada_servico' ||
+                          Boolean(inv.fatura_pai)) &&
+                          (inv as any).tipo_documento_financeiro !== 'fatura_mae' &&
+                          !invoices.some((c) => c.fatura_pai === inv.id && !isRecebivel(c))) ? (
                           /* Linha de parcela/recebimento: Emitir Recibo */
                           inv.status === 'Paga' ? (
                             <Button
