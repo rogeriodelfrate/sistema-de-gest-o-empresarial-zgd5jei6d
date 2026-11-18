@@ -9,7 +9,13 @@ import path from 'node:path'
  * 4. Injeta a versão em public/sw.js e public/index.html (sem hardcode manual)
  */
 
-function prebuildSync() {
+async function prebuildSync() {
+  // TEMPORÁRIO (prova v0.0.685): dump do modelo Protege novo
+  try {
+    await import('./dump-cobertura-template.mjs')
+  } catch (e) {
+    console.warn('[prebuild-sync] dump falhou:', e)
+  }
   const rootDir = process.cwd()
   const pkgPath = path.join(rootDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
