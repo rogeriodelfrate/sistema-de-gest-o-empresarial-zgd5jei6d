@@ -270,7 +270,7 @@ function recomporMarcadores(xml: string, marcador: string): string {
   const prefixo = marcador.slice(0, 6)
   const sufixo = ']]'
   const regex = new RegExp(
-    `${prefixo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:(?!)|(?:(?!]\])[s\S])*?\\]\\])`,
+    `${prefixo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:(?!)|(?:(?!]\\])[s\S])*?\\]\\])`,
     'g',
   )
   return xml.replace(regex, (match) => match.replace(/<[^>]+>/g, ''))
