@@ -2,18 +2,21 @@ import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { SUBSTITUICOES } from './coberturaDocxGenerator'
 
 /**
- * v0.0.689 — teste de âncoras do modelo REAL (fonte única de verdade) +
- * simulação do preenchimento do novo gerador fill-in-place.
+ * v0.0.690 — teste de âncoras do modelo REAL do Protege
+ * (src/assets/cobertura-protege-aa440.docx — ÚNICO modelo Protege do projeto;
+ *  o modelo ANTIGO c-377-26-cobertura-protege-d9340.docx foi EXCLUÍDO do projeto
+ *  a pedido do usuário e não pode mais voltar).
  *
- * O teste abre o modelo Protege (word/document.xml via JSZip), verifica que
- * as âncoras e os dados de EXEMPLO existem no XML e valida que as regras do
- * gerador (mesma lógica de coberturaDocxGenerator.ts) produzem o documento
- * correto: só 4 pontos mudam, nada de data ISO, nada de cenário injetado.
+ * O teste abre o modelo (word/document.xml via JSZip), verifica que as âncoras
+ * e os dados de EXEMPLO existem no XML e valida que as regras do gerador
+ * (SUBSTITUICOES importado do serviço — zero drift) produzem o documento
+ * correto: só os 4 pontos mudam, nada de data ISO, nada de cenário injetado.
  */
 
-const CAMINHO = resolve(__dirname, '../assets/c-377-26-cobertura-protege-d9340.docx')
+const CAMINHO = resolve(__dirname, '../assets/cobertura-protege-aa440.docx')
 
 /** Texto visível (runs <w:t>) de um trecho de XML Word. */
 export function textoDe(xml: string): string {
@@ -93,41 +96,6 @@ function fmtMoeda(v: number): string {
   }).format(round2(v))
 }
 
-// ── mesmo mapa de SUBSTITUICOES do gerador (cópia literal, drift quebra o teste) ──
-
-interface Subst {
-  de: string
-  para: string
-  umaVez?: boolean
-}
-
-const SUBSTITUICOES_PROTEGE: Subst[] = [
-  { de: 'Proposta n° 377/26', para: 'Proposta n° [[NUM]]', umaVez: true },
-  { de: 'Cliente: EMF Com Vicente Amato Sobrinho', para: 'Cliente: [[CLIENTE]]', umaVez: true },
-  { de: 'Contato: Sra Virginia', para: 'Contato: [[CONTATO]]', umaVez: true },
-  {
-    de: 'Endereço: Rua Valdomiro Gonzaga Silva, 1,233',
-    para: 'Endereço: [[ENDERECO]]',
-    umaVez: true,
-  },
-  { de: 'Jd das Oliveiras', para: '[[BAIRRO]]', umaVez: true },
-  { de: 'São Paulo – SP', para: '[[CIDADE_UF]]', umaVez: true },
-  { de: 'Ref: Manutenção de câmeras', para: 'Ref: [[REF]]', umaVez: true },
-  {
-    de: 'serviço de manutenção de câmeras no local',
-    para: 'serviço de [[REF]] no local',
-    umaVez: true,
-  },
-  { de: 'Data: 15/06/2026', para: 'Data: [[DATA]]', umaVez: true },
-  { de: 'Pagamento: à vista', para: 'Pagamento: [[PAGAMENTO]]', umaVez: true },
-  {
-    de: 'Forma de Pagamento: Cartão de Crédito, Boleto, Pix',
-    para: 'Forma de Pagamento: [[FORMA]]',
-    umaVez: true,
-  },
-  { de: 'Validade da Proposta: 30 dias', para: 'Validade da Proposta: [[VALIDADE]]', umaVez: true },
-]
-
 describe('âncoras do modelo Protege (especificação executável)', () => {
   it('word/document.xml contém as âncoras esperadas', async () => {
     const zip = await JSZip.loadAsync(readFileSync(CAMINHO))
@@ -148,7 +116,8 @@ describe('âncoras do modelo Protege (especificação executável)', () => {
       expect(xml.includes(fixa), `âncora ausente: ${fixa}`).toBe(true)
     }
 
-    // Dados de EXEMPLO que o gerador substitui (fill-in-place)
+    // Dados de EXEMPLO que o gerador substitui (fill-in-place) — extraídos do
+    // modelo real via scripts/dump-cobertura-template.mjs
     const exemplos = [
       'Proposta Comercial  N° ',
       'APM DA EMEF PROFESSOR CARLOS PASQUALE',
@@ -185,7 +154,7 @@ describe('âncoras do modelo Protege (especificação executável)', () => {
 
     let sai = xml
     const aplicadas: string[] = []
-    for (const s of SUBSTITUICOES_PROTEGE) {
+    for (const s of SUBSTITUICOES['protege']) {
       let para = s.para
       for (const [k, v] of Object.entries(valores)) para = para.split(`[[${k}]]`).join(v)
       const antes = sai
