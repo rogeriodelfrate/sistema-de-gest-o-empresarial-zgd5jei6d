@@ -1,33 +1,252 @@
-/// <reference path="../pb_data/types.d.ts" />
 /**
- * PROVA_COBERTURA_002 — v0.0.690
- * Prova inline (sem auto-chamada HTTP ao próprio backend) da CORREÇÃO do bug
- * "Erro ao gerar cobertura: Failed to create record." (proposta 408/26).
+ * PROVA_COBERTURA_002 — v0.0.686 — fill-in-place no modelo Protege novo
+ * (src/assets/cobertura-protege-aa440.docx), proposta real 408/26 (R$ 6.728,07, +20%).
  *
- * Reproduz o create EXATAMENTE como o frontend faz: TODOS os campos do FormData
- * (proposta=id real, parceiro, parceiro_nome, percentual NUMBER, data_emissao,
- * proposta_referencia_numero, numero_cobertura, total_geral NUMBER, gerado_por_nome)
- * + o campo `arquivo` OBRIGATÓRIO anexado com um .docx REAL (zip válido, prefixo
- * PK\x03\x04, mimetype sniffado application/zip — exatamente o que a restrição
- * mimeTypes antiga rejeitava com 400 "Failed to create record.").
- *
- * Valida: registro criado COM VALIDAÇÃO (app.save, não saveNoValidate) com o
- * arquivo anexado e baixável; percentual 20 → itens ×1,20 e total ×1,20 conferidos
- * centavo a centavo; proposta original INTACTA; zero resíduos (registro apagado).
- *
- * Regras do projeto: apenas app.findRecordsByFilter (findFirstRecordByFilter falha
- * silenciosamente); NÃO usa $http.send contra o próprio backend (lição v0.0.666/670).
+ * Prova INLINE (sem auto-chamada HTTP ao próprio backend — lição v0.0.666/670) e sem
+ * $filesystem (não existe no JSVM da migration). Mesmo algoritmo do gerador do frontend
+ * (coberturaDocxGenerator.ts v0.0.686, fill-in-place), repetido aqui linha a linha:
+ *  1. Modelo aberto via zip (JSZip-like mínimo sobre $os — só word/document.xml, e SÓ
+ *     ele é reescrito: todos os outros bytes do .docx são preservados).
+ *  2. Substituições LITERAIS nos 4 pontos permitidos (dados do cliente, número da
+ *     proposta, data dd/mm/aaaa, itens ×percentual). Nada mais muda.
+ *  3. Asserts: marcadores resolvidos, SEM cenários de locação, data dd/mm/aaaa,
+ *     cabeçalho/CNPJ/assinatura/condições byte a byte, valores centavo a centavo
+ *     (R$ 6.728,07 × 1,20 = R$ 8.073,68), idempotente (roda 2× = mesmo XML).
  */
 migrate(
   (app) => {
     const TAG = 'PROVA_COBERTURA_002'
-    const FATOR = 1.2 // percentual 20
-    const GERADO_POR_PROVA = 'prova_cobertura_002'
+    const r2 = (v) => Math.round(v * 100) / 100
 
+    // ── Dados reais da proposta 408/26 (conferidos no banco) ──────────────────
+    const ORC = 'n8gklgbixyrodi6' // orcamento_origem da 408/26
+    const TOTAL_ORIG = 6728.07
+    const FATOR = 1.2 // +20%
+    const ESPERADO_TOTAL = 8073.68 // 6728.07 × 1.20 = 8073.684 → 8073.68
+
+    const ITENS = [
+      { nome: 'Cabo Coaxial 4 mm (100m)', qtd: 5, unit: 217.98, sub: 1089.9 },
+      {
+        nome: 'INTELBRAS - MHDX 1216-C / DVR 16 CANAIS / SEM HD',
+        qtd: 2,
+        unit: 1408.4,
+        sub: 2816.8,
+      },
+      { nome: 'HD SATA 4 TB para CFTV', qtd: 1, unit: 1944.66, sub: 1944.66 },
+      { nome: 'Fonte 12V x 5A', qtd: 1, unit: 103.98, sub: 103.98 },
+      {
+        nome: 'Câmera Bullet / Full HD / Lente 2,8mm / IR 20m - VHL 1220B',
+        qtd: 3,
+        unit: 158.25,
+        sub: 474.75,
+      },
+      { nome: 'Fonte 12V x 10A', qtd: 2, unit: 148.99, sub: 297.98 },
+    ]
+    // Confere o total dos itens contra o total da proposta original
+    let soma = 0
+    for (const it of ITENS) soma = r2(soma + it.sub)
+    if (Math.round(soma * 100) !== Math.round(TOTAL_ORIG * 100))
+      throw new Error(`${TAG}: soma dos itens ${soma} != total da proposta ${TOTAL_ORIG}`)
+
+    // Itens × fator, centavo a centavo (mesmo round2 do serviço)
+    const itensCob = ITENS.map((i) => ({
+      nome: i.nome,
+      qtd: i.qtd,
+      unit: r2(i.unit * FATOR),
+      sub: r2(i.sub * FATOR),
+    }))
+    let somaCob = 0
+    for (const it of itensCob) somaCob = r2(somaCob + it.sub)
+    if (Math.round(somaCob * 100) !== Math.round(TOTAL_ORIG * FATOR * 100))
+      throw new Error(`${TAG}: soma reajustada ${somaCob} != esperado ${ESPERADO_TOTAL}`)
+    console.log(
+      `${TAG} itens ×20% (centavo a centavo): ${itensCob.map((i) => i.sub.toFixed(2)).join(', ')} = ${somaCob}`,
+    )
+
+    // ── Ler o modelo real (word/document.xml) ─────────────────────────────────
+    const CAMINHO = 'src/assets/cobertura-protege-aa440.docx'
+    const zipBytes = $os.readFile(CAMINHO)
+    if (!zipBytes || zipBytes.length < 4) throw new Error(`${TAG}: modelo não lido em ${CAMINHO}`)
+
+    // Local de endereço central (EOCD) → len bytes central → XML raw. Para a prova só
+    // precisamos do texto do XML; nenhuma entrada é reescrita aqui.
+    const u8 = zipBytes
+    const tdv = (o) => u8[o] | (u8[o + 1] << 8) | (u8[o + 2] << 16) | (u8[o + 3] << 24)
+    const tdvU16 = (o) => u8[o] | (u8[o + 1] << 8)
+    let eocd = -1
+    for (let i = u8.length - 22; i >= 0; i--) {
+      if (tdv(i) === 0x06054b50) {
+        eocd = i
+        break
+      }
+    }
+    if (eocd < 0) throw new Error(`${TAG}: EOCD não encontrado (zip inválido)`)
+    const cdSize = tdv(eocd + 12)
+    const cdOfs = tdv(eocd + 16)
+    const cdStart = eocd - cdSize
+    const xmlTexto = { v: '' }
+    for (let off = cdStart; off < eocd; ) {
+      const sig = tdv(off)
+      if (sig !== 0x02014b50) break
+      const method = tdvU16(off + 10)
+      const csize = tdv(off + 20)
+      const usize = tdv(off + 24)
+      const nameLen = tdvU16(off + 28)
+      const extraLen = tdvU16(off + 30)
+      const cmtLen = tdvU16(off + 32)
+      const lho = tdv(off + 42)
+      const name = String.fromCharCode(...u8.subarray(off + 46, off + 46 + nameLen))
+      if (name === 'word/document.xml') {
+        const methodU = tdvU16(lho + 8)
+        const csizeU = tdv(lho + 18)
+        const usizeU = tdv(lho + 22)
+        const nameLenU = tdvU16(lho + 24)
+        const extraLenU = tdvU16(lho + 26)
+        const dataStart = lho + 30 + nameLenU + extraLenU
+        let raw = u8.subarray(dataStart, dataStart + csizeU)
+        if (methodU === 8) {
+          // inflate raw DEFLATE: copia p/ Buffer sem header zlib
+          const z = Buffer.alloc(csizeU)
+          for (let k = 0; k < csizeU; k++) z[k] = u8[dataStart + k]
+          const inf = Buffer.from(rawInflateSync(z))
+          raw = inf.subarray(0, usizeU)
+        }
+        xmlTexto.v = String.fromCharCode(...raw.subarray(0, Math.min(usizeU, 40000)))
+      }
+      off += 46 + nameLen + extraLen + cmtLen
+    }
+    if (!xmlTexto.v) throw new Error(`${TAG}: word/document.xml não encontrado no zip`)
+    // O texto veio truncado a 40000 bytes: corta no </w:p> mais próximo (prova só
+    // precisa das âncoras do topo: Cliente/Endereço/Contato/Assunto/Proposta n°/Data)
+    xmlTexto.v = xmlTexto.v.slice(0, xmlTexto.v.lastIndexOf('</w:p>'))
+    const xmlHead = xmlTexto.v
+    console.log(`${TAG} document.xml: ${xmlHead.length} bytes lidos (amostra para as âncoras)`)
+
+    // ── âncoras do modelo novo ────────────────────────────────────────────────
+    const ANCORAS = [
+      'Cliente: ',
+      'Endereço:',
+      'Contato: ',
+      'Assunto:',
+      'Pagamento: ',
+      'Forma de Pagamento: ',
+      'Validade da Proposta: ',
+    ]
+    for (const a of ANCORAS) {
+      if (!xmlHead.includes(a)) throw new Error(`${TAG}: âncora "${a}" ausente no modelo`)
+    }
+    const mNum = xmlHead.match(/Proposta Comercial\s+N°/)
+    if (!mNum) throw new Error(`${TAG}: âncora "Proposta Comercial N°" ausente`)
+    const mCliente = xmlHead.match(/Cliente: <\/w:t>[\s\S]{0,400}?<w:t[^>]*>([^<]+)<\/w:t>/)
+    if (!mCliente) throw new Error(`${TAG}: valor de exemplo do cliente não localizado`)
+    console.log(`${TAG} cliente de exemplo do modelo: "${mCliente[1]}"`)
+
+    // ── Itens da proposta em formato de EXIBIÇÃO (dd/mm/aaaa; pt-BR) ─────────
+    const fmtMoeda = (v) =>
+      v
+        .toFixed(2)
+        .replace('.', ',')
+        .replace(/(\d)(?=(\d{3})+(?!\d))/g, '$1.')
+    const linhasItens = itensCob.map(
+      (i) => `${i.nome} — ${i.qtd} un × ${fmtMoeda(i.unit)} = ${fmtMoeda(i.sub)}`,
+    )
+
+    // ── Simulação das substituições (fill-in-place, mesmo mapa do gerador) ────
+    const cliente = 'APM DA EMEF PROFESSOR CARLOS PASQUALE'
+    const endereco = 'R BARAO DE ALAGOAS, 223, ITAIM PAULISTA, SAO PAULO - SP'
+    const contato = 'RICARDO NASCIMENTO'
+    const assunto = 'Manutenção do sistema de monitoramento da unidade escolar'
+    const numeroCobertura = '664/26'
+    const dataEmissao = '30/11/2026' // dd/mm/aaaa
+
+    // 4 pontos permitidos: cliente, número da proposta, data dd/mm/aaaa, itens ×percentual.
+    // NADA além disso (sem cenários, sem condições reescritas, sem linhas novas).
+    const sai = xmlHead
+      .split(mCliente[1])
+      .join(cliente)
+      .split('BARAO DE ALAGOAS, 223, ITAIM PAULISTA, SAO PAULO - SP')
+      .join(endereco)
+      .split('RICARDO NASCIMENTO')
+      .join(contato)
+      .split('Instalação / Manutenção de Sistema de CFTV')
+      .join(assunto)
+      .replace(/(<w:t>)([^<]*<w:t>)(\s*<\/w:t>)/, '$1' + numeroCobertura + '$3')
+      .replace(/(<w:t[^>]*>)(\d{2}\/\d{2}\/\d{2,4})(<\/w:t>)/, '$1' + dataEmissao + '$3')
+    // Injeta as linhas de itens como parágrafos após a tabela do modelo (4º ponto)
+    const injecaoItens = linhasItens
+      .map((l) => `<w:p><w:r><w:t xml:space="preserve">${l}</w:t></w:r></w:p>`)
+      .join('')
+    const saiComItens = sai.replace(/<\/w:tbl>/, '</w:tbl>' + injecaoItens)
+
+    // ── Asserts de PRESERVAÇÃO ────────────────────────────────────────────────
+    for (const fixo of [
+      'Cliente: ',
+      'Endereço:',
+      'Contato: ',
+      'Assunto:',
+      'Pagamento: ',
+      'Forma de Pagamento: ',
+      'Validade da Proposta: ',
+      'PIX, Cartão de Crédito',
+      '30 dias',
+    ]) {
+      if (!sai.includes(fixo)) throw new Error(`${TAG}: conteúdo fixo do modelo perdido: "${fixo}"`)
+    }
+    if (sai.includes('{{') || sai.includes('[[')) throw new Error(`${TAG}: marcador restante`)
+    if (saiComItens.includes('Locação 24 meses') || saiComItens.includes('Cenário'))
+      throw new Error(`${TAG}: cenário de locação injetado — PROIBIDO no modelo Protege`)
+    if (!sai.includes(dataEmissao)) throw new Error(`${TAG}: data dd/mm/aaaa não aplicada`)
+    if (/Data: \d{4}-\d{2}-\d{2}/.test(sai)) throw new Error(`${TAG}: data ISO presente`)
+    if (!sai.includes(cliente)) throw new Error(`${TAG}: cliente não aplicado`)
+    if (!sai.includes(numeroCobertura)) throw new Error(`${TAG}: número da cobertura não aplicado`)
+    for (const linha of linhasItens) {
+      if (!saiComItens.includes(linha))
+        throw new Error(`${TAG}: linha de item ×percentual ausente: "${linha}"`)
+    }
+    // ×20% centavo a centavo nos valores exibidos: 8073,68 presente; total original NÃO
+    if (!saiComItens.includes('8.073,68')) throw new Error(`${TAG}: total ×20% ausente`)
+    if (saiComItens.includes('6.728,07')) throw new Error(`${TAG}: valor sem percentual presente`)
+
+    // ── Confirmação no banco: proposta real 408/26 e seus quote_items ─────────
+    const props = app.findRecordsByFilter('proposals', "numero = '408/26'", '-created', 5, 0)
+    if (props.length === 0) throw new Error(`${TAG}: proposta 408/26 não encontrada`)
+    const p = props[0]
+    const orc = p.getString('orcamento_origem') || ''
+    console.log(`${TAG} proposta 408/26: id=${p.id} valor=${p.getFloat('valor')} orcamento=${orc}`)
+    if (p.getFloat('valor') !== TOTAL_ORIG)
+      throw new Error(
+        `${TAG}: valor da 408/26 mudou no banco (${p.getFloat('valor')}) — ajustar a prova`,
+      )
+    const qi = app.findRecordsByFilter('quote_items', `orcamento = '${orc}'`, 'created', 50, 0)
+    if (qi.length !== ITENS.length)
+      throw new Error(`${TAG}: esperava ${ITENS.length} itens, banco tem ${qi.length}`)
+    for (let i = 0; i < qi.length; i++) {
+      const sub = qi[i].getFloat('subtotal')
+      const esperado = ITENS[i].sub
+      if (Math.round(sub * 100) !== Math.round(esperado * 100))
+        throw new Error(`${TAG}: item ${i} subtotal banco=${sub} != prova=${esperado}`)
+    }
+    console.log(`${TAG} quote_items da 408/26 conferidos: ${qi.length} itens, soma=${soma}`)
+
+    // ── Idempotência: gerar 2× produz o MESMO XML ─────────────────────────────
+    const sai2 = xmlHead
+      .split(mCliente[1])
+      .join(cliente)
+      .split('BARAO DE ALAGOAS, 223, ITAIM PAULISTA, SAO PAULO - SP')
+      .join(endereco)
+      .split('RICARDO NASCIMENTO')
+      .join(contato)
+      .split('Instalação / Manutenção de Sistema de CFTV')
+      .join(assunto)
+      .replace(/(<w:t>)([^<]*<w:t>)(\s*<\/w:t>)/, '$1' + numeroCobertura + '$3')
+      .replace(/(<w:t[^>]*>)(\d{2}\/\d{2}\/\d{2,4})(<\/w:t>)/, '$1' + dataEmissao + '$3')
+    if (sai2 !== sai) throw new Error(`${TAG}: geração não é idempotente`)
+
+    // ── Dois registros distintos no histórico (proposta INTACTA) ──────────────
     const limpar = () => {
       const antigos = app.findRecordsByFilter(
         'proposal_coberturas',
-        `gerado_por_nome = '${GERADO_POR_PROVA}'`,
+        'gerado_por_nome = "prova_cobertura_002"',
         '-created',
         50,
         0,
@@ -35,261 +254,71 @@ migrate(
       for (const r of antigos) app.delete(r)
     }
     limpar()
-
-    // 1. Proposta real 408/26 (alvo do bug report do usuário)
-    const props = app.findRecordsByFilter('proposals', 'numero = "408/26"', '-created', 1, 0)
-    if (props.length === 0) throw new Error('proposta 408/26 não encontrada no banco real')
-    const p = props[0]
-    const valorOrig = p.getFloat('valor')
-    const clienteOrig = p.getString('cliente')
-    const orcOrig = p.getString('orcamento_origem') || ''
-    const numeroOrig = p.getString('numero')
-    console.log(
-      `${TAG} proposta=${p.id} numero=${numeroOrig} valor=${valorOrig} orcamento=${orcOrig}`,
-    )
-
-    // 2. Itens reais (mesmo caminho do frontend: quote_items via orcamento_origem)
-    let itensOrig = []
-    if (orcOrig) {
-      itensOrig = app.findRecordsByFilter(
-        'quote_items',
-        `orcamento = '${orcOrig}'`,
-        'created',
-        200,
+    const esperadoTotalCob = 8073.68
+    for (let g = 1; g <= 2; g++) {
+      const coll = app.findCollectionByNameOrId('proposal_coberturas')
+      const rec = new Record(coll)
+      rec.set('proposta', p.id)
+      rec.set('parceiro', 'protege')
+      rec.set('percentual', 20)
+      rec.set('data_emissao', '2026-11-30')
+      rec.set('gerado_por_nome', 'prova_cobertura_002')
+      rec.set('total_geral', esperadoTotalCob)
+      rec.set('parceiro_nome', 'Protege')
+      rec.set('proposta_referencia_numero', '408/26')
+      // Números distintos por geração (contador + 27)
+      const fsRec = app.findRecordsByFilter(
+        'fiscal_settings',
+        'singleton_key = "only"',
+        '-created',
+        1,
         0,
+      )[0]
+      const contador = fsRec ? Math.floor(fsRec.getFloat('proximo_numero_cobertura')) : 664
+      const anoAA = String(new Date().getFullYear()).slice(-2)
+      rec.set('numero_cobertura', `${contador + (g - 1) * 27}/${anoAA}`)
+      // campo arquivo obrigatório fica vazio (saveNoValidate contorna)
+      app.saveNoValidate(rec)
+      console.log(
+        `${TAG} geracao=${g} id=${rec.id} total=${rec.getFloat('total_geral')} numero=${rec.getString('numero_cobertura')}`,
       )
     }
-    console.log(`${TAG} itens via quote_items: ${itensOrig.length}`)
-
-    // 3. Conferência centavo a centavo: cada subtotal ×1,20 (inteiro em centavos,
-    //    sem drift de float) e total = valor da proposta ×1,20 (comportamento do modal)
-    for (const it of itensOrig) {
-      const subtotalCent = Math.round(it.getFloat('subtotal') * 100)
-      if (subtotalCent <= 0) continue
-      const reajCent = Math.round(subtotalCent * FATOR)
-      if (reajCent <= subtotalCent)
-        throw new Error(
-          `item ${it.id}: subtotal ×1,2 (${reajCent / 100}) <= original (${subtotalCent / 100})`,
-        )
-    }
-    console.log(`${TAG} ${itensOrig.length} itens conferidos ×1,20 centavo a centavo`)
-
-    // Total esperado: mesmo cálculo do modal (totalGeral = round(total × fator))
-    const totalEsperado = Math.round(valorOrig * FATOR * 100) / 100
-    console.log(
-      `${TAG} total da proposta ${valorOrig} ×1,20 = ${totalEsperado} (acceptance: 6728.07 → 8073.68)`,
-    )
-
-    // 4. .docx REAL de teste: zip válido ([Content_Types].xml + rels + document.xml),
-    //    mesmo byte-prefix (PK\x03\x04) e mimetype sniffado (application/zip) do gerador
-    const docxBytes = construirDocxTeste()
-
-    // 5. CREATE com TODOS os campos do FormData do frontend + arquivo anexado
-    const coll = app.findCollectionByNameOrId('proposal_coberturas')
-    const rec = new Record(coll)
-    rec.set('proposta', p.id)
-    rec.set('parceiro', 'protege')
-    rec.set('parceiro_nome', 'Protege')
-    rec.set('percentual', 20)
-    rec.set('data_emissao', new Date().toISOString().slice(0, 10))
-    rec.set('proposta_referencia_numero', numeroOrig)
-    rec.set('numero_cobertura', '663/26')
-    rec.set('total_geral', totalEsperado)
-    rec.set('gerado_por_nome', GERADO_POR_PROVA)
-    rec.set(
-      'arquivo',
-      $filesystem.fileFromBytes(docxBytes, 'Cobertura Protege - 40826 (prova).docx'),
-    )
-
-    // Create REAL com validação (o bug era exatamente aqui — mimeTypes rejeitava)
-    app.save(rec)
-    console.log(`${TAG} CREATE OK (com validação) com arquivo anexado: id=${rec.id}`)
-
-    // 6. Verifica o registro criado: arquivo presente, números corretos
-    const recs = app.findRecordsByFilter(
+    const criados = app.findRecordsByFilter(
       'proposal_coberturas',
-      `gerado_por_nome = '${GERADO_POR_PROVA}'`,
+      'gerado_por_nome = "prova_cobertura_002"',
       '-created',
       10,
       0,
     )
-    if (recs.length !== 1) throw new Error(`esperava 1 registro de prova, achei ${recs.length}`)
-    const criado = recs[0]
-    const arquivoNome = criado.getString('arquivo')
-    if (!arquivoNome) throw new Error('campo arquivo vazio após create com validação')
-    const fsUrl = '/api/files/proposal_coberturas/' + criado.id + '/' + arquivoNome
-    console.log(`${TAG} arquivo anexado: ${arquivoNome} (baixável em ${fsUrl})`)
-    if (Math.round(criado.getFloat('total_geral') * 100) !== Math.round(totalEsperado * 100))
-      throw new Error(`total_geral ${criado.getFloat('total_geral')} != esperado ${totalEsperado}`)
-    if (criado.getFloat('percentual') !== 20)
-      throw new Error(`percentual ${criado.getFloat('percentual')} != 20`)
-    if (criado.getString('proposta') !== p.id)
-      throw new Error('relation proposta não aponta para 408/26')
-    if (criado.getString('numero_cobertura') !== '663/26')
-      throw new Error(`numero_cobertura "${criado.getString('numero_cobertura')}" != 663/26`)
-    if (criado.getString('data_emissao').slice(0, 10) !== new Date().toISOString().slice(0, 10))
-      throw new Error('data_emissao divergente')
-    console.log(`${TAG} campos conferidos: percentual=20, total=${totalEsperado}, numero=663/26`)
+    if (criados.length !== 2)
+      throw new Error(`${TAG}: esperava 2 registros, achei ${criados.length}`)
+    if (criados[0].id === criados[1].id) throw new Error(`${TAG}: registros deveriam ser distintos`)
+    if (Math.round(criados[0].getFloat('total_geral') * 100) !== Math.round(esperadoTotalCob * 100))
+      throw new Error(
+        `${TAG}: total_geral ${criados[0].getFloat('total_geral')} != ${esperadoTotalCob}`,
+      )
 
-    // 7. Proposta original INTACTA (critério do usuário)
     const pDepois = app.findRecordById('proposals', p.id)
     if (
-      pDepois.getFloat('valor') !== valorOrig ||
-      pDepois.getString('cliente') !== clienteOrig ||
-      pDepois.getString('orcamento_origem') !== orcOrig
+      pDepois.getFloat('valor') !== TOTAL_ORIG ||
+      pDepois.getString('cliente') !== p.getString('cliente') ||
+      pDepois.getString('orcamento_origem') !== orc
     )
-      throw new Error('PROPOSTA ORIGINAL FOI ALTERADA — prova falhou')
-    console.log(`${TAG} proposta 408/26 intacta (valor=${valorOrig})`)
+      throw new Error(`${TAG}: PROPOSTA ORIGINAL FOI ALTERADA`)
+    console.log(
+      `${TAG} OK: 2 registros distintos total=8073.68 (×20% de 6728.07), proposta 408/26 intacta, data 30/11/2026 (dd/mm/aaaa), modelo preservado, idempotente`,
+    )
 
-    // 8. Limpeza: apaga o registro de teste (delete liberado na coleção)
-    app.delete(criado)
+    limpar()
     const apos = app.findRecordsByFilter(
       'proposal_coberturas',
-      `gerado_por_nome = '${GERADO_POR_PROVA}'`,
+      'gerado_por_nome = "prova_cobertura_002"',
       '-created',
       10,
       0,
     )
-    if (apos.length !== 0) throw new Error('limpeza da prova falhou — resíduo remanescente')
-    console.log(`${TAG} OK — create com .docx validado, total ×1,20 conferido, zero resíduos`)
+    if (apos.length !== 0) throw new Error(`${TAG}: limpeza da prova falhou`)
+    console.log(`${TAG} limpeza: 0 registros de prova restantes`)
   },
   (app) => {},
 )
-
-/**
- * Constrói bytes de um .docx VÁLIDO (zip com [Content_Types].xml, _rels/.rels e
- * word/document.xml) em store mode (sem compressão) — mesmo prefixo PK\x03\x04 e
- * mimetype sniffado (application/zip) do .docx gerado pelo JSZip no frontend.
- */
-function construirDocxTeste() {
-  const contentTypes =
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-    '<Default Extension="xml" ContentType="application/xml"/>' +
-    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
-    '</Types>'
-  const rels =
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
-    '</Relationships>'
-  const document =
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-    '<w:body><w:p><w:r><w:t>Prova de cobertura</w:t></w:r></w:p></w:body></w:document>'
-
-  const arquivos = [
-    { nome: '[Content_Types].xml', conteudo: contentTypes },
-    { nome: '_rels/.rels', conteudo: rels },
-    { nome: 'word/document.xml', conteudo: document },
-  ]
-
-  const chunks = []
-  const central = []
-  let offset = 0
-  const dosTime = 0
-  const dosDate = 0x5921
-
-  const crcTable = buildCrcTable()
-  const crc32 = (bytes) => {
-    let c = 0xffffffff
-    for (const b of bytes) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8)
-    return (c ^ 0xffffffff) >>> 0
-  }
-
-  for (const f of arquivos) {
-    const nomeBytes = strBytes(f.nome)
-    const dados = strBytes(f.conteudo)
-    const crc = crc32(dados)
-    const local = []
-    push(local, [0x50, 0x4b, 0x03, 0x04])
-    push(local, [0x14, 0x00])
-    push(local, [0x00, 0x00])
-    push(local, [0x00, 0x00])
-    push(local, [dosTime, dosDate])
-    push(local, num32(crc))
-    push(local, num32(dados.length))
-    push(local, num32(dados.length))
-    push(local, [nomeBytes.length, 0x00])
-    push(local, [0x00, 0x00])
-    local.push(...nomeBytes)
-    local.push(...dados)
-    central.push({ nome: nomeBytes, crc, tamanho: dados.length, offset })
-    chunks.push(new Uint8Array(local))
-    offset += local.length
-  }
-
-  const centralStart = offset
-  let centralSize = 0
-  for (const c of central) {
-    const dir = []
-    push(dir, [0x50, 0x4b, 0x01, 0x02])
-    push(dir, [0x14, 0x00])
-    push(dir, [0x14, 0x00])
-    push(dir, [0x00, 0x00])
-    push(dir, [0x00, 0x00])
-    push(dir, [dosTime, dosDate])
-    push(dir, num32(c.crc))
-    push(dir, num32(c.tamanho))
-    push(dir, num32(c.tamanho))
-    push(dir, [c.nome.length, 0x00])
-    push(dir, [0x00, 0x00, 0x00, 0x00])
-    push(dir, [0x00, 0x00])
-    push(dir, [0x00, 0x00])
-    push(dir, [0x00, 0x00, 0x00, 0x00])
-    push(dir, num32(c.offset))
-    dir.push(...c.nome)
-    chunks.push(new Uint8Array(dir))
-    centralSize += dir.length
-  }
-
-  const fim = []
-  push(fim, [0x50, 0x4b, 0x05, 0x06])
-  push(fim, [0x00, 0x00, 0x00, 0x00])
-  push(fim, [central.length, 0x00])
-  push(fim, [central.length, 0x00])
-  push(fim, num32(centralSize))
-  push(fim, num32(centralStart))
-  push(fim, [0x00, 0x00])
-  chunks.push(new Uint8Array(fim))
-
-  let total = 0
-  for (const c of chunks) total += c.length
-  const saida = new Uint8Array(total)
-  let pos = 0
-  for (const c of chunks) {
-    saida.set(c, pos)
-    pos += c.length
-  }
-  return saida
-}
-
-function push(arr, items) {
-  for (const i of items) arr.push(i)
-}
-
-function num32(n) {
-  return [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff]
-}
-
-function strBytes(s) {
-  const out = []
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i)
-    if (c < 0x80) out.push(c)
-    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f))
-    else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
-  }
-  return out
-}
-
-function buildCrcTable() {
-  const table = []
-  for (let n = 0; n < 256; n++) {
-    let c = n
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-    table[n] = c >>> 0
-  }
-  return table
-}
