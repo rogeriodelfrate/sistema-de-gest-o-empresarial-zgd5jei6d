@@ -103,6 +103,7 @@ import {
   MOBILE_TOUCH_TARGET,
   MobileQuantityStepper,
 } from '@/components/mobile/MobileErgonomics'
+import { DADOS_BANCARIOS_NOTA_RESUMIDO } from '@/lib/observacoesNota'
 
 interface OSItem {
   id?: string
@@ -227,6 +228,8 @@ export default function ServiceOrderForm() {
   const [observacoes, setObservacoes] = useState('')
   // - Relatório da atividade
   const [relatorioAtividade, setRelatorioAtividade] = useState('')
+  // - Observações da Nota (vai para o rodapé da Descr. Serviço na NFS-e ou Dados Adicionais na NF-e)
+  const [observacoesNota, setObservacoesNota] = useState('')
 
   // 4. Retirada e instalação de itens com número de série (entradas/saídas)
   const [itensSerie, setItensSerie] = useState<OSItemNumeroSerie[]>([])
@@ -373,6 +376,7 @@ export default function ServiceOrderForm() {
           setObservacoesMotivo(rec.observacoes_motivo || '')
           setObservacoes(rec.observacoes || '')
           setRelatorioAtividade(rec.relatorio_atividade || '')
+          setObservacoesNota((rec as any).observacoes_nota || '')
 
           // 4. Pausas
           if (Array.isArray(rec.pausas_json)) {
@@ -1445,6 +1449,7 @@ export default function ServiceOrderForm() {
         observacoes_motivo: sanitizeText(observacoesMotivo),
         observacoes: sanitizeText(observacoes),
         relatorio_atividade: safeRelatorioAtividade,
+        observacoes_nota: sanitizeText(observacoesNota),
 
         // 4. Retirada e instalação de itens com número de série
         itens_serie_json: itensSerie,
@@ -3468,6 +3473,31 @@ export default function ServiceOrderForm() {
                   </div>
                 )}
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Observações da Nota (Abaixo do Apontamentos & Histórico Técnico) */}
+        {isEditing && (
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <Receipt className="h-4 w-4 text-teal-700" />
+                Observações da Nota
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-2">
+              <Textarea
+                value={observacoesNota}
+                onChange={(e) => setObservacoesNota(e.target.value)}
+                disabled={isConcluidaBloqueada}
+                placeholder="Ex: Informações exigidas pelo cliente no processo interno de recebimento..."
+                className="text-xs min-h-[70px] leading-relaxed"
+              />
+              <p className="text-[10px] text-slate-500 leading-snug">
+                Enviado junto do texto fixo:{' '}
+                <span className="font-mono">{DADOS_BANCARIOS_NOTA_RESUMIDO}</span>
+              </p>
             </CardContent>
           </Card>
         )}

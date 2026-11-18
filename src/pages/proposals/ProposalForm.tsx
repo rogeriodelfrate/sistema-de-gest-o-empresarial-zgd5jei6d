@@ -132,6 +132,7 @@ import {
   MobileQuantityStepper,
   MOBILE_PAGE_CONTAINER_CLASS,
 } from '@/components/mobile/MobileErgonomics'
+import { DADOS_BANCARIOS_NOTA_RESUMIDO } from '@/lib/observacoesNota'
 
 interface FormItem {
   id?: string
@@ -254,6 +255,7 @@ export default function ProposalForm() {
     valor_antecipado_liquido: 0,
     condicoes_garantia_texto: '',
     observacoes_padrao_texto: '',
+    observacoes_nota: '',
     prazo_execucao: '',
     prazos_agrupamento: 'ambiente' as 'ambiente' | 'sistema',
     prazos_por_grupo: [] as Array<{ nome: string; prazo: string; dias?: number }>,
@@ -485,6 +487,7 @@ export default function ProposalForm() {
               valor_antecipado_liquido: Number((rec as any).valor_antecipado_liquido) || 0,
               condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
               observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
+              observacoes_nota: (rec as any).observacoes_nota || '',
               prazo_execucao: rec.prazo_execucao || '',
               prazos_agrupamento: (rec.prazos_agrupamento || 'ambiente') as 'ambiente' | 'sistema',
               prazos_por_grupo: Array.isArray(rec.prazos_por_grupo) ? rec.prazos_por_grupo : [],
@@ -574,6 +577,7 @@ export default function ProposalForm() {
               contato_aos_cuidados: q.contato_aos_cuidados || '',
               vendedor: (q as any).vendedor || '',
               condicoes_garantia_texto: '',
+              observacoes_nota: '',
               ocultar_valores_servicos: (q as any).ocultar_valores_servicos ?? false,
               desconto_servicos_valor: Number((q as any).desconto_servicos_valor) || 0,
               desconto_servicos_tipo: ((q as any).desconto_servicos_tipo || 'percentual') as
@@ -1751,6 +1755,7 @@ export default function ProposalForm() {
           forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
           condicoes_garantia_texto: formData.condicoes_garantia_texto,
           observacoes_padrao_texto: formData.observacoes_padrao_texto,
+          observacoes_nota: formData.observacoes_nota || '',
           prazo_execucao: formData.prazo_execucao,
           prazos_agrupamento: formData.prazos_agrupamento,
           prazos_por_grupo: formData.prazos_por_grupo,
@@ -3700,6 +3705,31 @@ export default function ProposalForm() {
                 placeholder="Deixe em branco para usar o padrão oficial (12 meses para equipamentos e 90 dias serviços)"
                 className="h-12 sm:h-9 text-sm sm:text-xs"
               />
+            </CardContent>
+          </Card>
+          {/* BLOCO 7: OBSERVAÇÕES DA NOTA */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <Receipt className="h-4 w-4 text-slate-700" />
+                7. Observações da Nota
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Texto livre que vai para o rodapé da Descrição do Serviço (NFS-e) ou para os Dados
+                Adicionais (NF-e de produto), sempre acompanhado dos dados bancários abaixo.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-2">
+              <Textarea
+                value={formData.observacoes_nota}
+                onChange={(e) => setFormData({ ...formData, observacoes_nota: e.target.value })}
+                placeholder="Ex: Informações exigidas pelo cliente no processo interno de recebimento..."
+                className="text-xs min-h-[70px] leading-relaxed"
+              />
+              <p className="text-[10px] text-slate-500 leading-snug">
+                Enviado junto do texto fixo:{' '}
+                <span className="font-mono">{DADOS_BANCARIOS_NOTA_RESUMIDO}</span>
+              </p>
             </CardContent>
           </Card>{' '}
         </div>

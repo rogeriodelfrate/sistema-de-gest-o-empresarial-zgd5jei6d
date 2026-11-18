@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
@@ -49,7 +49,9 @@ import {
   Users,
   Layers,
   FileCode2,
+  Receipt,
 } from 'lucide-react'
+import { DADOS_BANCARIOS_NOTA_RESUMIDO } from '@/lib/observacoesNota'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 import { CONTRACT_FISCAL_MAP } from '@/data/contractFiscalMapping'
@@ -176,6 +178,7 @@ export default function ContractForm() {
     prazo_chamado_ordinario: 'até 24 horas úteis',
     prazo_chamado_urgente: 'até 4 horas',
     dias_semana: ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'] as string[],
+    observacoes_nota: '',
   })
 
   useEffect(() => {
@@ -328,6 +331,7 @@ export default function ContractForm() {
             dias_semana: Array.isArray(rec.dias_semana)
               ? rec.dias_semana
               : ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'],
+            observacoes_nota: (rec as any).observacoes_nota || '',
           })
         } else {
           const num = await getNextSequence('contracts', 'CON')
@@ -2100,6 +2104,32 @@ export default function ContractForm() {
             (formData.tipo_contrato || '').toLowerCase().includes('locac')
           }
         />
+
+        {/* OBSERVAÇÕES DA NOTA (anterior à Automação de Recorrência e Faturamento) */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+              <Receipt className="h-4 w-4 text-slate-700" />
+              Observações da Nota
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Texto livre que vai para o rodapé da Descrição do Serviço (NFS-e) ou para os Dados
+              Adicionais (NF-e de produto), sempre acompanhado dos dados bancários abaixo.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-2">
+            <Textarea
+              value={formData.observacoes_nota}
+              onChange={(e) => setFormData({ ...formData, observacoes_nota: e.target.value })}
+              placeholder="Ex: Informações exigidas pelo cliente no processo interno de recebimento..."
+              className="text-xs min-h-[70px] leading-relaxed"
+            />
+            <p className="text-[10px] text-slate-500 leading-snug">
+              Enviado junto do texto fixo:{' '}
+              <span className="font-mono">{DADOS_BANCARIOS_NOTA_RESUMIDO}</span>
+            </p>
+          </CardContent>
+        </Card>
 
         {/* AUTOMAÇÃO DE NOTAS FISCAIS & RECORRÊNCIA */}
         <Card className="border-teal-200 shadow-sm bg-teal-50/20">
