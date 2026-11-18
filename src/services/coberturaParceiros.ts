@@ -1,5 +1,5 @@
 import pb from '@/lib/pocketbase/client'
-import templateProtege from '@/assets/c-377-26-cobertura-protege-d9340.docx?url'
+import templateProtege from '@/assets/cobertura-protege-aa440.docx?url'
 import templateRsfti from '@/assets/rsfti-cobertura-d7c59.docx?url'
 import templateReady from '@/assets/p-233-26-cobertura-ready-94a1b.docx?url'
 
