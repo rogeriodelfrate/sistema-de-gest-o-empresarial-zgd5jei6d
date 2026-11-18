@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T20:38:17.355Z",
+  "generatedAt": "2026-11-18T22:12:43.990Z",
   "collections": [
     {
       "name": "users",
@@ -12077,6 +12077,32 @@
         "delete": null
       },
       "fields": [
+        {
+          "name": "chunk",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "diag_modelo_carta",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "parte",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
         {
           "name": "chunk",
           "type": "text",
