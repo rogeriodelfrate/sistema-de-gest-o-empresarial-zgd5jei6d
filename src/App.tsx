@@ -55,6 +55,7 @@ import NotFound from '@/pages/NotFound'
 
 import { AssistantPage } from './pages/assistant/AssistantPage'
 import { MobileMenuPageErrorBoundary, SafeMobileMenuPage } from '@/pages/MobileMenuPage'
+import PublicPageErrorBoundary from '@/components/common/PublicPageErrorBoundary'
 import DiarioBordoMobileHub from '@/pages/fleet/DiarioBordoMobileHub'
 import EmBrevePage from '@/pages/common/EmBrevePage'
 import DocumentosCorporativosPage from '@/pages/documents/DocumentosCorporativosPage'
@@ -103,16 +104,53 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <Routes>
-          {/* Public Approval & Shared Document Routes (sem autenticação) */}
-          <Route path="/proposta/:token" element={<PublicProposalApprovalPage />} />
-          <Route path="/p/:token" element={<PublicProposalApprovalPage />} />
+          {/* Public Approval & Shared Document Routes (sem autenticação).
+              Todas envoltas em PublicPageErrorBoundary: qualquer erro de render
+              mostra fallback amigável em vez de tela branca. */}
+          <Route
+            path="/proposta/:token"
+            element={
+              <PublicPageErrorBoundary>
+                <PublicProposalApprovalPage />
+              </PublicPageErrorBoundary>
+            }
+          />
+          <Route
+            path="/p/:token"
+            element={
+              <PublicPageErrorBoundary>
+                <PublicProposalApprovalPage />
+              </PublicPageErrorBoundary>
+            }
+          />
 
           {/* LGPD - Canal do Titular Público (acessível sem login) */}
-          <Route path="/lgpd" element={<PublicLgpdChannelPage />} />
-          <Route path="/canal-do-titular" element={<PublicLgpdChannelPage />} />
+          <Route
+            path="/lgpd"
+            element={
+              <PublicPageErrorBoundary>
+                <PublicLgpdChannelPage />
+              </PublicPageErrorBoundary>
+            }
+          />
+          <Route
+            path="/canal-do-titular"
+            element={
+              <PublicPageErrorBoundary>
+                <PublicLgpdChannelPage />
+              </PublicPageErrorBoundary>
+            }
+          />
 
           {/* LGPD - Termo de Responsabilidade e Confidencialidade para Terceiros (sem login) */}
-          <Route path="/termo-lgpd/:token" element={<PublicTermoResponsabilidadePage />} />
+          <Route
+            path="/termo-lgpd/:token"
+            element={
+              <PublicPageErrorBoundary>
+                <PublicTermoResponsabilidadePage />
+              </PublicPageErrorBoundary>
+            }
+          />
 
           {/* Public Auth Routes */}
           <Route element={<PublicRoute />}>
