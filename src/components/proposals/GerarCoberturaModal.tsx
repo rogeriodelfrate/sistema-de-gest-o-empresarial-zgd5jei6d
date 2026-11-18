@@ -30,6 +30,7 @@ import {
   type CoberturaRecord,
 } from '@/services/coberturaParceiros'
 import { gerarCoberturaDocx, type CoberturaDadosEntrada } from '@/services/coberturaDocxGenerator'
+import { buildCoberturaDadosFromProposal } from '@/services/coberturaDadosProposta'
 import type { ProposalModel } from '@/types/erp'
 
 interface GerarCoberturaModalProps {
@@ -50,7 +51,7 @@ export function GerarCoberturaModal({
 }: GerarCoberturaModalProps) {
   const { toast } = useToast()
   const [parceiro, setParceiro] = useState<CoberturaParceiro>(PARCEIRO_PADRAO)
-  const [percentual, setPercentual] = useState('10')
+  const [percentual, setPercentual] = useState('15')
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().slice(0, 10))
   const [gerando, setGerando] = useState(false)
   const [geradas, setGeradas] = useState<CoberturaRecord[]>([])
@@ -78,7 +79,7 @@ export function GerarCoberturaModal({
     if (!Number.isFinite(percentualNum)) {
       toast({
         title: 'Percentual inválido',
-        description: 'Digite o percentual a acrescentar.',
+        description: 'Digite o percentual a acrescentar (ex.: 15).',
         variant: 'destructive',
       })
       return
@@ -90,28 +91,12 @@ export function GerarCoberturaModal({
     setGerando(true)
     try {
       const parceiroDef = getCoberturaParceiro(parceiro)
-      const fator = 1 + percentualNum / 100
-      const dados: CoberturaDadosEntrada = {
-        clienteNome: proposal.cliente_nome || '',
-        clienteEndereco: proposal.endereco_execucao || '',
-        clienteContato: proposal.contato_aos_cuidados || '',
-        propostaRef: proposal.numero || '',
-        numeroProposta: proposal.numero || '',
+      const dados: CoberturaDadosEntrada = buildCoberturaDadosFromProposal(
+        proposal,
+        percentualNum,
         dataEmissao,
-        itens: (proposal.items || []).map((it) => ({
-          descricao: it.descricao || 'Item',
-          unidade: it.unidade || 'un',
-          quantidade: it.quantidade || 0,
-          preco_unitario: (it.preco_unitario || 0) * fator,
-          subtotal: (it.subtotal || 0) * fator,
-        })),
-        cenario24: '',
-        cenario36: '',
-        totalGeral: (proposal.total_geral || 0) * fator,
-        condicoesPagamento: proposal.condicoes_pagamento_texto || '',
-        condicoesValidade: 'Validade da proposta: 30 dias',
-      }
-      const resultado = await gerarCoberturaDocx(parceiroDef, proposal.numero, dados)
+      )
+      const resultado = await gerarCoberturaDocx(parceiroDef, dados.numeroProposta, dados)
 
       const form = new FormData()
       form.append('proposta', proposal.id)
@@ -126,6 +111,16 @@ export function GerarCoberturaModal({
       const rec = (await pb
         .collection('proposal_coberturas')
         .create(form)) as unknown as CoberturaRecord
+
+      // Download imediato do .docx gerado
+      const url = URL.createObjectURL(resultado.blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = resultado.nomeArquivo
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
 
       setGeradas((prev) => [rec, ...prev])
       onGerada?.(rec)
@@ -169,6 +164,11 @@ export function GerarCoberturaModal({
 
         <div className="space-y-4">
           <div className="space-y-2">
+            <Label htmlFor="cobertura-ref">Proposta de referência</Label>
+            <Input id="cobertura-ref" value={proposal.numero || proposal.id} readOnly />
+          </div>
+
+          <div className="space-y-2">
             <Label>Parceiro</Label>
             <Select value={parceiro} onValueChange={(v) => setParceiro(v as CoberturaParceiro)}>
               <SelectTrigger>
@@ -185,11 +185,6 @@ export function GerarCoberturaModal({
             </Select>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="cobertura-ref">Proposta de referência</Label>
-            <Input id="cobertura-ref" value={proposal.numero || proposal.id} readOnly />
-          </div>
-
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="cobertura-percentual">Percentual a acrescentar</Label>
@@ -201,7 +196,7 @@ export function GerarCoberturaModal({
                   inputMode="decimal"
                   value={percentual}
                   onChange={(e) => setPercentual(e.target.value)}
-                  placeholder="Ex.: 10"
+                  placeholder="Ex.: 15"
                 />
               </div>
             </div>
