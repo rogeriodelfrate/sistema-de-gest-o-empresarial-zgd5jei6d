@@ -56,8 +56,8 @@ import { lgpdTermoService, LgpdTermoEnvio, LgpdTermoTemplate } from '@/services/
 interface ClienteOption {
   id: string
   nome_fantasia?: string
-  razao_social?: string
-  cnpj?: string
+  nome_razao?: string
+  documento?: string
 }
 
 export function TermoResponsabilidadeSection() {
@@ -105,8 +105,8 @@ export function TermoResponsabilidadeSection() {
         lgpdTermoService.listEnvios(),
         lgpdTermoService.getTemplateVigente(),
         pb.collection('customers').getList<ClienteOption>(1, 200, {
-          fields: 'id,nome_fantasia,razao_social,cnpj',
-          sort: 'nome_fantasia,razao_social',
+          fields: 'id,nome_fantasia,nome_razao,documento',
+          sort: 'nome_fantasia,nome_razao',
         }),
       ])
 
@@ -216,7 +216,7 @@ export function TermoResponsabilidadeSection() {
 
     const clienteSelecionado = clientes.find((c) => c.id === clienteId)
     const clienteNome = clienteSelecionado
-      ? clienteSelecionado.nome_fantasia || clienteSelecionado.razao_social || 'Cliente'
+      ? clienteSelecionado.nome_fantasia || clienteSelecionado.nome_razao || 'Cliente'
       : undefined
 
     setSubmitting(true)
@@ -539,7 +539,7 @@ export function TermoResponsabilidadeSection() {
                   <SelectItem value="todos">Todos Clientes</SelectItem>
                   {clientes.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
-                      {c.nome_fantasia || c.razao_social}
+                      {c.nome_fantasia || c.nome_razao}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -749,7 +749,7 @@ export function TermoResponsabilidadeSection() {
                   <SelectContent className="max-h-60">
                     {clientes.map((c) => (
                       <SelectItem key={c.id} value={c.id} className="text-xs">
-                        {c.nome_fantasia || c.razao_social} {c.cnpj ? `(${c.cnpj})` : ''}
+                        {c.nome_fantasia || c.nome_razao} {c.documento ? `(${c.documento})` : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>
