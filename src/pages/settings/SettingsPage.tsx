@@ -67,6 +67,7 @@ import {
   UserCheck,
   Calculator,
   Scale,
+  Building2,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -170,6 +171,12 @@ export default function SettingsPage() {
     assinatura_url: rdAssinaturaUrl,
     assinatura_contador_url: '',
     carimbo_contabilidade_url: '',
+    parceiro_endereco: '',
+    parceiro_cnpj: '',
+    parceiro_contato_nome: '',
+    parceiro_contato_info: '',
+    parceiro_assinatura_url: '',
+    parceiro_logomarca_url: '',
     texto_padrao_proposta: '',
     texto_padrao_garantia: '',
     texto_padrao_pagamento: '',
@@ -437,6 +444,12 @@ export default function SettingsPage() {
           assinatura_url: res[0].assinatura_url || rdAssinaturaUrl,
           assinatura_contador_url: res[0].assinatura_contador_url || '',
           carimbo_contabilidade_url: res[0].carimbo_contabilidade_url || '',
+          parceiro_endereco: res[0].parceiro_endereco || '',
+          parceiro_cnpj: res[0].parceiro_cnpj || '',
+          parceiro_contato_nome: res[0].parceiro_contato_nome || '',
+          parceiro_contato_info: res[0].parceiro_contato_info || '',
+          parceiro_assinatura_url: res[0].parceiro_assinatura_url || '',
+          parceiro_logomarca_url: res[0].parceiro_logomarca_url || '',
           texto_padrao_proposta: res[0].texto_padrao_proposta || '',
           texto_padrao_garantia: res[0].texto_padrao_garantia || '',
           texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
@@ -1940,6 +1953,136 @@ export default function SettingsPage() {
                       )}
                     </div>
                   </div>
+                </div>
+
+                {/* Dados da EMPRESA PARCEIRA (Coberturas — v0.0.711) */}
+                <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Building2 className="h-4 w-4 text-blue-800" /> Empresa Parceira — layouts de
+                      Cobertura
+                    </Label>
+                    <span className="text-[10px] text-slate-500">
+                      Dados que entram nos .docx gerados no modal de Coberturas
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Endereço do parceiro
+                      </Label>
+                      <Input
+                        value={companyForm.parceiro_endereco}
+                        onChange={(e) =>
+                          setCompanyForm({ ...companyForm, parceiro_endereco: e.target.value })
+                        }
+                        placeholder="Ex.: Rua Exemplo, 123 - Bairro, Cidade - UF"
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        CNPJ do parceiro
+                      </Label>
+                      <Input
+                        value={companyForm.parceiro_cnpj}
+                        onChange={(e) =>
+                          setCompanyForm({ ...companyForm, parceiro_cnpj: e.target.value })
+                        }
+                        placeholder="Ex.: 12.345.678/0001-90"
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Nome do contato
+                      </Label>
+                      <Input
+                        value={companyForm.parceiro_contato_nome}
+                        onChange={(e) =>
+                          setCompanyForm({ ...companyForm, parceiro_contato_nome: e.target.value })
+                        }
+                        placeholder="Ex.: João da Silva"
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Contato (telefone/e-mail)
+                      </Label>
+                      <Input
+                        value={companyForm.parceiro_contato_info}
+                        onChange={(e) =>
+                          setCompanyForm({ ...companyForm, parceiro_contato_info: e.target.value })
+                        }
+                        placeholder="Ex.: (11) 91234-5678 · joao@parceiro.com.br"
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Assinatura do parceiro
+                      </Label>
+                      <SignatureUploadField
+                        value={companyForm.parceiro_assinatura_url}
+                        onChange={(dataUrl) =>
+                          setCompanyForm({ ...companyForm, parceiro_assinatura_url: dataUrl })
+                        }
+                        buttonLabel="Subir assinatura…"
+                        replaceLabel="Trocar assinatura"
+                        allowClear
+                        clearLabel="Remover assinatura"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        Print/foto é aceito — convertido para PNG com fundo transparente. Vazio = o
+                        layout sai sem assinatura embutida.
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Logomarca do parceiro
+                      </Label>
+                      <SignatureUploadField
+                        value={companyForm.parceiro_logomarca_url}
+                        onChange={(dataUrl) =>
+                          setCompanyForm({ ...companyForm, parceiro_logomarca_url: dataUrl })
+                        }
+                        buttonLabel="Subir logomarca…"
+                        replaceLabel="Trocar logomarca"
+                        allowClear
+                        clearLabel="Remover logomarca"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        Aparece no cabeçalho do layout. Vazio = o layout sai sem logomarca embutida.
+                      </p>
+                    </div>
+                  </div>
+                  {(companyForm.parceiro_assinatura_url || companyForm.parceiro_logomarca_url) &&
+                    companyForm.parceiro_assinatura_url !== 'none' &&
+                    companyForm.parceiro_logomarca_url !== 'none' && (
+                      <div className="flex gap-3 pt-1">
+                        {companyForm.parceiro_assinatura_url &&
+                          companyForm.parceiro_assinatura_url !== 'none' && (
+                            <div className="h-16 w-40 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex items-center justify-center overflow-hidden">
+                              <img
+                                src={companyForm.parceiro_assinatura_url}
+                                alt="Assinatura do parceiro"
+                                className="max-h-11 max-w-full object-contain"
+                              />
+                            </div>
+                          )}
+                        {companyForm.parceiro_logomarca_url &&
+                          companyForm.parceiro_logomarca_url !== 'none' && (
+                            <div className="h-16 w-40 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex items-center justify-center overflow-hidden">
+                              <img
+                                src={companyForm.parceiro_logomarca_url}
+                                alt="Logomarca do parceiro"
+                                className="max-h-11 max-w-full object-contain"
+                              />
+                            </div>
+                          )}
+                      </div>
+                    )}
                 </div>
 
                 {/* Textos Padrão Configuráveis (Item 1) */}

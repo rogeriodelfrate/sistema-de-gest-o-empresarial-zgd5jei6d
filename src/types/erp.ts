@@ -2462,6 +2462,14 @@ export interface CompanySettingsModel extends RecordModel {
   assinatura_contador_url?: string
   /** Carimbo da CONTABILIDADE (Carta de Isenção — embutido sobre a linha do contador, v0.0.707). */
   carimbo_contabilidade_url?: string
+  /** Dados da EMPRESA PARCEIRA — Coberturas (v0.0.711): endereço/CNPJ/contato e
+   * imagens (assinatura e logomarca, data URL PNG) embutidas nos layouts docx. */
+  parceiro_endereco?: string
+  parceiro_cnpj?: string
+  parceiro_contato_nome?: string
+  parceiro_contato_info?: string
+  parceiro_assinatura_url?: string
+  parceiro_logomarca_url?: string
   cnpj?: string
   ie?: string
   endereco?: string

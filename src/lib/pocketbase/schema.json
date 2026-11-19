@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T13:11:40.659Z",
+  "generatedAt": "2026-11-19T14:00:16.846Z",
   "collections": [
     {
       "name": "users",
@@ -3665,6 +3665,42 @@
         },
         {
           "name": "carimbo_contabilidade_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parceiro_endereco",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parceiro_cnpj",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parceiro_contato_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parceiro_contato_info",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parceiro_assinatura_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parceiro_logomarca_url",
           "type": "text",
           "required": false,
           "system": false
