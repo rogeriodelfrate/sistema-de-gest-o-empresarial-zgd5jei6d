@@ -47,6 +47,8 @@ export function substituirComRuns(xml: string, de: string, para: string, umaVez:
   const textoPuro = xml.replace(/<[^>]+>/g, '')
   if (!re.test(textoPuro)) return xml // âncora não existe no modelo — nada a fazer
 
+  // MESMA janela do gerador (copiada literal de coberturaDocxGenerator.ts):
+  // MENOR trecho XML entre tags cujo texto sem tags contém "de".
   const tagRe = /<[^>]+>/g
   const posicoes: { start: number; end: number }[] = []
   let m: RegExpExecArray | null
@@ -59,6 +61,7 @@ export function substituirComRuns(xml: string, de: string, para: string, umaVez:
       texto += xml.slice(posicoes[j - 1 === i ? i - 1 : j - 1].end, posicoes[j].start)
       const semTags = texto.replace(/<[^>]+>/g, '')
       if (semTags.includes(de)) {
+        // janela XML encontrada — remover tags intermediárias e substituir
         const inicio = posicoes[Math.max(0, i - 1)].end
         const fim = posicoes[j].start
         const janela = xml.slice(inicio, fim)
@@ -173,12 +176,21 @@ describe('âncoras do modelo Protege (especificação executável)', () => {
       `nenhuma substituição aplicada: ${aplicadas.join(' | ')}`,
     ).toBeGreaterThan(0)
 
-    // 4 pontos aplicados
-    expect(sai.includes('Proposta n° 663/26'), 'nº da proposta não aplicado').toBe(true)
-    expect(sai.includes('Data: 30/11/2026'), 'data dd/mm/aaaa não aplicada').toBe(true)
+    // 4 pontos aplicados (dump v0.0.714: título sem nº, endereço em 3 runs,
+    // Assunto = ref — a Data não aparece no dump: sem âncora, sem substituição)
+    expect(sai.includes('Proposta Comercial N° 663/26'), 'nº no título não aplicado').toBe(true)
     expect(sai.includes(valores.CLIENTE), 'cliente não aplicado').toBe(true)
-    expect(sai.includes(valores.ENDERECO), 'endereço não aplicado').toBe(true)
-    expect(sai.includes(valores.REF), 'ref não aplicada').toBe(true)
+    expect(sai.includes(`Endereço: ${valores.ENDERECO}`), 'endereço não aplicado').toBe(true)
+    expect(sai.includes(`Contato: ${valores.CONTATO}`), 'contato não aplicado').toBe(true)
+    expect(sai.includes(`Assunto: ${valores.REF}`), 'assunto/ref não aplicado').toBe(true)
+    expect(sai.includes('Pagamento: À Vista'), 'pagamento não aplicado').toBe(true)
+    expect(sai.includes('Forma de Pagamento: PIX, Cartão de Crédito'), 'forma não aplicada').toBe(
+      true,
+    )
+    expect(sai.includes('Validade da Proposta: 30 dias'), 'validade não aplicada').toBe(true)
+    // 'Data: 15/06/2026' NÃO existe no dump novo (sem data no modelo Protege);
+    // sem âncora, o gerador NÃO inventa Data — nada do dump antigo fica.
+    expect(sai.includes('Data: [[DATA]]'), 'placeholder [[DATA]] restante').toBe(false)
 
     // nada de data ISO nem cenário de locação injetado
     expect(/Data: \d{4}-\d{2}-\d{2}/.test(sai), 'data ISO presente no doc preenchido').toBe(false)

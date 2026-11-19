@@ -15,6 +15,7 @@
  *    (image2.jpeg, junto ao bloco "Paulo Roberto / Depto Comercial").
  *  - Sem mídia válida → zip fica intocado (fallback: nada quebra).
  */
+import type JSZip from 'jszip'
 import { caixaImagemEmu, dataUrlParaBytes } from '@/services/coberturaImagens'
 import type { CoberturaDadosParceiro } from '@/services/coberturaParceiroDados'
 
@@ -69,19 +70,24 @@ async function garantirExtensaoContentTypes(
 }
 
 /**
- * Embute logomarca + assinatura do parceiro no zip do layout. Só toca no zip
- * quando há data URL PNG válida; caso contrário devolve o zip como está
- * (modelo byte a byte).
+ * Embute logomarca + assinatura do parceiro no layout. Pode ser chamada com o
+ * document.xml JÁ PREENCHIDO (xmlDoc) — nesse caso grava-o UMA vez no final
+ * (nunca duas gravações do mesmo caminho: zip.file duplicado corrompe o zip).
+ * Sem data URL PNG válida, o zip fica como está (modelo byte a byte).
+ *
+ * Layouts READY e RSFTI (sem rIds mapeados): nada é gravado — o xml pré-
+ * preenchido continua sendo gravado (cota de mídia não se aplica).
  */
 export async function embutirMidiasParceiro(
   zip: JSZip,
-  parc: CoberturaDadosParceiro,
+  xmlDoc: string,
+  parc?: CoberturaDadosParceiro,
   rids?: { logomarcaRid?: string; assinaturaRid?: string },
 ): Promise<void> {
   const entradas: MidiaEntrada[] = []
 
-  const logomarca = dataUrlParaBytes(parc.logomarcaUrl || '')
-  const assinatura = dataUrlParaBytes(parc.assinaturaUrl || '')
+  const logomarca = dataUrlParaBytes(parc?.logomarcaUrl || '')
+  const assinatura = dataUrlParaBytes(parc?.assinaturaUrl || '')
 
   const relsFile = zip.file('word/_rels/document.xml.rels')
   const relsXml = relsFile ? ((await relsFile.async('string')) as string) : ''
@@ -103,7 +109,11 @@ export async function embutirMidiasParceiro(
     })
   }
 
-  if (entradas.length === 0) return
+  // Sem mídia embutível: grava o document.xml preenchido e encerra.
+  if (entradas.length === 0) {
+    zip.file('word/document.xml', xmlDoc)
+    return
+  }
 
   // Substitui os bytes das mídias-alvo (mantém nome/rel — zero mudança de XML).
   for (const e of entradas) {
@@ -112,10 +122,9 @@ export async function embutirMidiasParceiro(
   }
 
   // Reescreve as cotas de tamanho (extent/a:ext) das imagens referenciadas,
-  // preservando proporção real do PNG novo (nitidez) — caps por papel.
-  const docFile = zip.file('word/document.xml')
-  if (!docFile) return
-  let xml = (await docFile.async('string')) as string
+  // preservando proporção real do PNG novo (nitidez) — caps por papel — e
+  // grava o document.xml preenchido UMA ÚNICA vez.
+  let xml = xmlDoc
   for (const e of entradas) {
     const caixa = caixaImagemEmu(e.bytes, LOGOMARCA_W, ASSINATURA_H)
     xml = reescreverCotasDoBlip(xml, e.rid, caixa.cx, caixa.cy)

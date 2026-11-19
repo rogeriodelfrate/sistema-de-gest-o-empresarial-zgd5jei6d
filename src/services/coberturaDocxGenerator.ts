@@ -4,9 +4,11 @@
  * O modelo Word do parceiro é preservado INTEIRO (fill-in-place):
  *  - NADA é reconstruído: sem recriar tabelas, sem injeção de linhas/cenários/
  *    condições, sem reformatação de datas (data sai SEMPRE dd/mm/aaaa).
- *  - Apenas 4 pontos mudam, por SUBSTITUIÇÃO LITERAL dos dados de exemplo do
- *    modelo: (1) dados do cliente, (2) nº da proposta, (3) data de emissão,
- *    (4) valores dos itens (× fator, arredondados POR ITEM com round2).
+ *  - Apenas os dados variáveis mudam, por SUBSTITUIÇÃO LITERAL dos dados de
+ *    exemplo do modelo: (1) dados do cliente, (2) nº da proposta, (3) data de
+ *    emissão, (4) valores dos itens (× fator, arredondados POR ITEM com round2).
+ *    Âncoras extraídas do DUMP REAL do modelo (scripts/cobertura-dumps/), não
+ *    de exemplos antigos — v0.0.714.
  *  - Substituição funciona mesmo com o texto fatiado em vários runs do Word
  *    (janela de XML entre tags, tags intermediárias removidas só no trecho).
  *  - O que não casa com o modelo fica como está — texto do usuário intacto.
@@ -100,9 +102,10 @@ function escapeXml(s: string): string {
  * Faz a substituição MESMO quando o Word fatia o texto em vários runs
  * (<w:r><w:t>par</w:t></w:r><w:r><w:t>te</w:t></w:r>). Estratégia:
  *  1. tenta casar o texto literal direto no XML;
- *  2. se não achar, procura um trecho XML delimitado por tags que contenha o
- *     texto sem tags, e remove as tags intermediárias só dentro desse trecho,
- *     preservando o restante do documento.
+ *  2. se não achar, procura a MENOR janela XML (entre tags, nunca antes do
+ *     primeiro texto) que contenha o texto sem tags, remove as tags
+ *     intermediárias só dentro dela e substitui — a janela nunca engole
+ *     o conteúdo entre parágrafos.
  */
 function substituirComRuns(xml: string, de: string, para: string, umaVez: boolean): string {
   if (!de) return xml
@@ -150,29 +153,37 @@ function substituirComRuns(xml: string, de: string, para: string, umaVez: boolea
 /** Config de cada modelo Word (por parceiro) — dados de exemplo → dados da proposta.
  *  (as âncoras `de` são os dados de exemplo REAIS do modelo, validados pelo
  *  teste coberturaModeloAnchors.test.ts contra o dump
- *  scripts/cobertura-dumps/cobertura-protege-aa440-document.xml) */
+ *  scripts/cobertura-dumps/cobertura-protege-aa440-document.xml — v0.0.714:
+ *  dump novo, sem nº/data no título e com endereço em 3 runs). */
 export const SUBSTITUICOES: Record<string, Subst[]> = {
   protege: [
-    { de: 'Proposta n° 377/26', para: 'Proposta n° [[NUM]]', umaVez: true },
-    { de: 'Cliente: EMF Com Vicente Amato Sobrinho', para: 'Cliente: [[CLIENTE]]', umaVez: true },
-    { de: 'Contato: Sra Virginia', para: 'Contato: [[CONTATO]]', umaVez: true },
+    // Título: "Proposta Comercial  N° " sem número — o nº entra anexado.
     {
-      de: 'Endereço: Rua Valdomiro Gonzaga Silva, 1,233',
-      para: 'Endereço: [[ENDERECO]]',
+      de: 'Proposta Comercial  N° ',
+      para: 'Proposta Comercial N° [[NUM]]',
       umaVez: true,
     },
-    { de: 'Jd das Oliveiras', para: '[[BAIRRO]]', umaVez: true },
-    { de: 'São Paulo – SP', para: '[[CIDADE_UF]]', umaVez: true },
-    { de: 'Ref: Manutenção de câmeras', para: 'Ref: [[REF]]', umaVez: true },
     {
-      de: 'serviço de manutenção de câmeras no local',
-      para: 'serviço de [[REF]] no local',
+      de: 'Cliente: APM DA EMEF PROFESSOR CARLOS PASQUALE',
+      para: 'Cliente: [[CLIENTE]]',
       umaVez: true,
     },
-    { de: 'Data: 15/06/2026', para: 'Data: [[DATA]]', umaVez: true },
-    { de: 'Pagamento: à vista', para: 'Pagamento: [[PAGAMENTO]]', umaVez: true },
+    // Endereço do dump em 3 runs: "Endereço:" + " R " + logradouro.
+    { de: 'Endereço: R ', para: 'Endereço: ', umaVez: true },
     {
-      de: 'Forma de Pagamento: Cartão de Crédito, Boleto, Pix',
+      de: 'BARAO DE ALAGOAS, 223, ITAIM PAULISTA, SAO PAULO - SP',
+      para: '[[ENDERECO]]',
+      umaVez: true,
+    },
+    { de: 'Contato: RICARDO NASCIMENTO', para: 'Contato: [[CONTATO]]', umaVez: true },
+    {
+      de: 'Assunto: Instalação / Manutenção de Sistema de CFTV',
+      para: 'Assunto: [[REF]]',
+      umaVez: true,
+    },
+    { de: 'Pagamento: À Vista', para: 'Pagamento: [[PAGAMENTO]]', umaVez: true },
+    {
+      de: 'Forma de Pagamento: PIX, Cartão de Crédito',
       para: 'Forma de Pagamento: [[FORMA]]',
       umaVez: true,
     },
@@ -308,16 +319,13 @@ export async function gerarCoberturaDocx(
     // (subNovo já usado acima via subOrigStr !== subNovo — nenhum leftover)
   }
 
-  zip.file(docPath, xml)
-
-  // 3) Dados do PARCEIRO (Configurações → Empresa): cabeçalho fill-in-place +
+  // 3) Dados do PARCEIRO (Configurações → Empresa): rodapé fill-in-place +
   //    logomarca/assinatura embutidas via atob (método da Carta de Isenção).
   if (extras?.parceiro) {
     xml = aplicarDadosParceiro(xml, parceiro.id, extras.parceiro)
-    await embutirMidiasParceiro(zip, extras.parceiro)
   }
-
-  zip.file(docPath, xml)
+  // UMA ÚNICA gravação do document.xml (zip.file duplicado corrompe o zip).
+  await embutirMidiasParceiro(zip, xml, extras?.parceiro)
   const blob = await zip.generateAsync({
     type: 'blob',
     mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -339,9 +347,12 @@ export function aplicarDadosParceiro(
 ): string {
   const subsParceiro: Record<string, Subst[]> = {
     protege: [
-      // layout Protege: cliente/contato/endereço do MODELO vêm do formulário
-      { de: 'APM DA EMEF PROFESSOR CARLOS PASQUALE', para: '[[P_NOME]]', umaVez: true },
-      { de: 'RICARDO NASCIMENTO', para: '[[P_CONTATO]]', umaVez: true },
+      // layout Protege (dump v0.0.714): rodapé do PARCEIRO — nome do
+      // responsável ("Paulo Roberto") + "Depto Comercial" vêm do formulário
+      // parceiro_* em Configurações → Empresa. O bloco de assinatura
+      // (rId11 → image2.jpeg) é o lugar correto da assinatura do parceiro.
+      { de: 'Paulo Roberto', para: '[[P_CONTATO]]', umaVez: true },
+      { de: 'Depto Comercial', para: '[[P_CARGO]]', umaVez: true },
     ],
     ready: [],
     rsfti: [],
@@ -351,6 +362,7 @@ export function aplicarDadosParceiro(
     P_ENDERECO: escapeXml(parc.endereco || '—'),
     P_CNPJ: escapeXml(parc.cnpj || '—'),
     P_CONTATO: escapeXml(parc.contato || '—'),
+    P_CARGO: escapeXml(parc.cargo || 'Depto Comercial'),
   }
   let sai = xml
   for (const s of subsParceiro[layoutId] || []) {

@@ -11,6 +11,8 @@ export interface CoberturaDadosParceiro {
   endereco: string
   cnpj: string
   contato: string
+  /** Cargo do responsável no rodapé do documento (default: "Depto Comercial"). */
+  cargo?: string
   assinaturaUrl: string
   logomarcaUrl: string
 }

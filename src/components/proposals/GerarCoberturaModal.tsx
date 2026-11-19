@@ -31,7 +31,6 @@ import {
 } from '@/services/coberturaParceiros'
 import { gerarCoberturaDocx, type CoberturaDadosEntrada } from '@/services/coberturaDocxGenerator'
 import { carregarDadosParceiro } from '@/services/coberturaParceiroDados'
-import { montarZipLayoutCobertura, type CoberturaLayoutId } from '@/services/coberturaLayoutsDocx'
 import {
   buildCoberturaDadosFromProposal,
   fetchItensCobertura,
