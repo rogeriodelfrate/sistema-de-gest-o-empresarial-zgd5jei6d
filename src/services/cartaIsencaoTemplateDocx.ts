@@ -28,6 +28,7 @@ import JSZip from 'jszip'
 import {
   ASSINATURA_DOCX_H_PX,
   ASSINATURA_DOCX_W_PX,
+  resolverAssinaturaContador,
   resolverAssinaturaEmissor,
 } from '@/services/assinaturaEmissor'
 
@@ -59,6 +60,10 @@ export const PARAGRAFOS_MODELO: string[] = [
   'São Paulo, ' + PLACEHOLDER_DATA,
 ]
 
+function escapeXml(s: string): string {
+  return xmlText(s)
+}
+
 function xmlText(s: string): string {
   return s
     .replace(/&/g, '&amp;')
@@ -80,24 +85,70 @@ function p(texto: string): string {
 }
 
 /**
+ * Dimensões reais (largura × altura) de um PNG, lidas do cabeçalho IHDR
+ * (bytes 16..24). JS puro — sem decodificar a imagem. null se não for PNG.
+ */
+export function dimensaoPng(bytes: Uint8Array): { w: number; h: number } | null {
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  if (bytes.length < 24 || !sig.every((b, i) => bytes[i] === b)) return null
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const w = dv.getUint32(16)
+  const h = dv.getUint32(20)
+  return w > 0 && h > 0 ? { w, h } : null
+}
+
+/**
+ * Caixa EMU da assinatura NO .docx — NITIDEZ (v0.0.700).
+ *
+ * A caixa ANTES era fixa em 200×75 px @96dpi (EMU = px × 9525): o Word
+ * re-amostrava qualquer PNG para ~200px de largura e o print saía pixelizado.
+ * Agora a caixa É PROPORCIONAL à resolução da imagem embutida: até 2× (cap de
+ * largura = 400 px @96dpi = 3810000 EMU, MESMO espaço de linha do gabarito —
+ * nunca estoura a margem nem cobre o bloco do contador). O aspect ratio é
+ * SEMPRE preservado (h = w × ratio da imagem; nunca distorce).
+ */
+export const ASSINATURA_DOCX_EMU_MAX_W = ASSINATURA_DOCX_W_PX * 2 * 9525 // 3810000
+const ASSINATURA_DOCX_EMU_H_FIXA = ASSINATURA_DOCX_H_PX * 9525 // 714375
+
+export function caixaAssinaturaEmu(bytes: Uint8Array): { cx: number; cy: number } {
+  const dim = dimensaoPng(bytes)
+  if (!dim) return { cx: ASSINATURA_DOCX_W_PX * 9525, cy: ASSINATURA_DOCX_EMU_H_FIXA }
+  // largura alvo: a maior que couber no cap (imagem grande → mais pixels de impressão)
+  const cx = Math.min(ASSINATURA_DOCX_EMU_MAX_W, dim.w * 9525)
+  // altura preserva o aspect ratio real da imagem
+  const cy = Math.max(1, Math.round((cx * dim.h) / dim.w))
+  return { cx: Math.round(cx), cy }
+}
+
+/**
  * Parágrafo com a ASSINATURA LIMPA do emissor (mesma fonte das propostas),
  * alinhada à esquerda SOBRE a própria linha de assinatura — o mesmo
- * posicionamento do RDDocumentLayout (imagem acima da linha, caixa 200×75 px).
+ * posicionamento do RDDocumentLayout (imagem acima da linha, até 400 px de
+ * largura na impressão, aspect ratio da imagem original preservado).
  */
-function pAssinaturaEmissor(relationshipId: string): string {
-  // 200×75 px @96dpi → EMU (1 px = 9525 EMU) — mesmo recorte de tela do
-  // RDDocumentLayout (max-w-[200px] max-h-[75px]) nas propostas.
-  const cx = String(ASSINATURA_DOCX_W_PX * 9525)
-  const cy = String(ASSINATURA_DOCX_H_PX * 9525)
+interface ImagemAssinatura {
+  relId: string
+  nome: string
+  docPrId: number
+  caixa: { cx: number; cy: number }
+}
+
+function pAssinatura(
+  relationshipId: string,
+  nomeImagem: string,
+  docPrId: number,
+  caixa: { cx: number; cy: number },
+): string {
+  const { cx, cy } = caixa
   return (
     '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:drawing>' +
     '<wp:inline distT="0" distB="0" distL="0" distR="0">' +
     `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    '<wp:docPr id="1" name="Assinatura Emissor"/>' +
+    `<wp:docPr id="${docPrId}" name="Assinatura ${escapeXml(nomeImagem)}"/>` +
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
     '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
     '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
-    '<pic:nvPicPr><pic:cNvPr id="1" name="Assinatura Emissor"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    `<pic:nvPicPr><pic:cNvPr id="${docPrId}" name="Assinatura ${escapeXml(nomeImagem)}"/><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${relationshipId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
     `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
     '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
@@ -112,15 +163,24 @@ const NOMES_NO_NS = [
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',
 ].join(' ')
 
-function documentXml(assinaturaRel: string | null): string {
+function documentXml(emissor: ImagemAssinatura | null, contador: ImagemAssinatura | null): string {
   const corpo: string[] = PARAGRAFOS_MODELO.map(p)
   // data do modelo por último em PARAGRAFOS_MODELO; assinatura do emissor vem
   // entre a data e a PRIMEIRA linha do bloco (sobre a linha da empresa — como
-  // no gabarito assinado; a linha do contador fica livre, separada).
-  if (assinaturaRel) {
-    corpo.push(pAssinaturaEmissor(assinaturaRel))
+  // no gabarito assinado).
+  if (emissor) {
+    corpo.push(pAssinatura(emissor.relId, emissor.nome, emissor.docPrId, emissor.caixa))
   }
-  for (const linha of BLOCO_ASSINATURAS) corpo.push(p(linha))
+  // ORDEM (v0.0.700): data → assinatura EMISSOR → linha+empresa+CNPJ →
+  // assinatura CONTADOR (sobre a 2ª linha, NOBRIL/CONTESINI) → 2ª linha →
+  // NOBRIL/ALCEMIR/CRC. Cada assinatura fica sobre a PRÓPRIA linha, separadas.
+  const IDX_LINHA_CONTADOR = 4 // BLOCO_ASSINATURAS[4] = 2ª linha "____"
+  BLOCO_ASSINATURAS.forEach((linha, i) => {
+    if (i === IDX_LINHA_CONTADOR && contador) {
+      corpo.push(pAssinatura(contador.relId, contador.nome, contador.docPrId, contador.caixa))
+    }
+    corpo.push(p(linha))
+  })
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<w:document ${NOMES_NO_NS}><w:body>` +
@@ -148,11 +208,16 @@ const RELS_RAIZ =
   '<Relationship Id="rIdDoc1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
   '</Relationships>'
 
-function relsDocumento(comAssinatura: boolean): string {
+function relsDocumento(comAssinatura: boolean, comContador: boolean): string {
   const rels: string[] = []
   if (comAssinatura) {
     rels.push(
       '<Relationship Id="rIdAssinatura1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/assinatura.png"/>',
+    )
+  }
+  if (comContador) {
+    rels.push(
+      '<Relationship Id="rIdAssinatura2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/assinatura-contador.png"/>',
     )
   }
   return (
@@ -188,20 +253,52 @@ async function baixarAssinaturaBytes(url: string): Promise<Uint8Array | null> {
  * 3 âncoras. Se a imagem não puder ser lida (ex.: ambiente de teste), o modelo
  * sai sem a imagem — o texto do bloco permanece.
  */
-export async function montarZipModeloCarta(assinaturaUrl?: string | null): Promise<JSZip> {
+export async function montarZipModeloCarta(
+  assinaturaUrl?: string | null,
+  assinaturaContadorUrl?: string | null,
+): Promise<JSZip> {
   const zip = new JSZip()
 
-  const alvo = resolverAssinaturaEmissor({ assinaturaUrl })
-  let assinaturaBytes: Uint8Array | null = null
-  if (alvo) assinaturaBytes = await baixarAssinaturaBytes(alvo)
+  const alvoEmissor = resolverAssinaturaEmissor({ assinaturaUrl })
+  const alvoContador = resolverAssinaturaContador({ assinaturaContadorUrl })
+  const [assinaturaBytes, contadorBytes] = await Promise.all([
+    alvoEmissor ? baixarAssinaturaBytes(alvoEmissor) : Promise.resolve(null),
+    alvoContador ? baixarAssinaturaBytes(alvoContador) : Promise.resolve(null),
+  ])
 
   const comAssinatura = !!assinaturaBytes
+  const comContador = !!contadorBytes
+  // Caixa EMU POR IMAGEM (nitidez): proporcional à resolução real do PNG
+  // (dimensões do IHDR), aspect ratio preservado, cap de 2× o tamanho de
+  // exibição — cada assinatura usa a própria resolução como fonte da caixa.
+  const imagemEmissor: ImagemAssinatura | null =
+    comAssinatura && assinaturaBytes
+      ? {
+          relId: 'rIdAssinatura1',
+          nome: 'assinatura.png',
+          docPrId: 1,
+          caixa: caixaAssinaturaEmu(assinaturaBytes),
+        }
+      : null
+  const imagemContador: ImagemAssinatura | null =
+    comContador && contadorBytes
+      ? {
+          relId: 'rIdAssinatura2',
+          nome: 'assinatura-contador.png',
+          docPrId: 2,
+          caixa: caixaAssinaturaEmu(contadorBytes),
+        }
+      : null
+
   zip.file('[Content_Types].xml', CONTENT_TYPES)
   zip.folder('_rels')!.file('.rels', RELS_RAIZ)
-  zip.folder('word')!.file('document.xml', documentXml(comAssinatura ? 'rIdAssinatura1' : null))
-  zip.folder('word/_rels')!.file('document.xml.rels', relsDocumento(comAssinatura))
+  zip.folder('word')!.file('document.xml', documentXml(imagemEmissor, imagemContador))
+  zip.folder('word/_rels')!.file('document.xml.rels', relsDocumento(comAssinatura, comContador))
   if (comAssinatura && assinaturaBytes) {
     zip.folder('word/media')!.file('assinatura.png', assinaturaBytes)
+  }
+  if (comContador && contadorBytes) {
+    zip.folder('word/media')!.file('assinatura-contador.png', contadorBytes)
   }
   return zip
 }

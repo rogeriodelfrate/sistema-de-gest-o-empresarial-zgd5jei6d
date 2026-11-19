@@ -5,14 +5,21 @@ import {
   substituirComRuns,
   formatDataDdMmAaaa,
 } from '@/services/cartaIsencaoDocxGenerator'
-import { ASSINATURA_PADRAO_URL, resolverAssinaturaEmissor } from '@/services/assinaturaEmissor'
+import {
+  ASSINATURA_PADRAO_URL,
+  resolverAssinaturaEmissor,
+  resolverAssinaturaContador,
+} from '@/services/assinaturaEmissor'
 import {
   montarZipModeloCarta,
   PARAGRAFOS_MODELO,
   BLOCO_ASSINATURAS,
   PLACEHOLDER_RAZAO,
   PLACEHOLDER_DATA,
+  caixaAssinaturaEmu,
 } from '@/services/cartaIsencaoTemplateDocx'
+import { PNG_1PX } from './cartaIsencaoTemplateDocx.testutil'
+import { ASSINATURA_DOCX_W_PX, ASSINATURA_DOCX_H_PX } from '@/services/assinaturaEmissor'
 import { textoDe } from '@/services/coberturaModeloAnchors.test'
 
 /**
@@ -210,6 +217,74 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
     expect(ASSINATURA_PADRAO_URL).not.toContain('carimbo')
   })
 
+  it('resolverAssinaturaContador: sem imagem cadastrada = linha vazia; nunca carimbo', () => {
+    // vazio/undefined/'none' → null (linha do contador permanece SEM assinatura)
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: undefined })).toBeNull()
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: null })).toBeNull()
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: '  ' })).toBeNull()
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: 'none' })).toBeNull()
+    // preenchida → ela mesma (sem fallback automático para o carimbo)
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: '/contador.png' })).toBe(
+      '/contador.png',
+    )
+    // o asset padrão do EMISSOR nunca é usado como fallback do contador
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: '' })).not.toBe(
+      ASSINATURA_PADRAO_URL,
+    )
+  })
+
+  it('modelo COM assinatura do contador: 2 imagens, ordem data → emissor → empresa → contador', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('contador')) return Promise.resolve(new Response(PNG_1PX, { status: 200 }))
+        return Promise.resolve(new Response(PNG_1PX, { status: 200 }))
+      })
+    try {
+      const { zip, xml } = await (async () => {
+        const z = await montarZipModeloCarta(ASSINATURA_PADRAO_URL, '/assinatura-contador.png')
+        const doc = z.file('word/document.xml')!
+        return { zip: z, xml: await doc.async('string') }
+      })()
+
+      // DUAS mídias embutidas (emissor + contador)
+      const media = zip.file(/^word\/media\//)
+      expect(media.length, 'mídias no pacote').toBe(2)
+      expect(media.map((f) => f.name).sort()).toEqual([
+        'word/media/assinatura-contador.png',
+        'word/media/assinatura.png',
+      ])
+      // dois rels de imagem
+      const rels = await zip.file('word/_rels/document.xml.rels')!.async('string')
+      expect(rels.includes('Target="media/assinatura.png"')).toBe(true)
+      expect(rels.includes('Target="media/assinatura-contador.png"')).toBe(true)
+
+      // exatamente 2 imagens no doc
+      expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(2)
+
+      // ORDEM: data < assinatura EMISSOR < 1ª linha (empresa) < assinatura
+      // CONTADOR < 2ª linha < NOBRIL (cada assinatura sobre a PRÓPRIA linha)
+      const idxData = xml.lastIndexOf('São Paulo,')
+      const idx1aImagem = xml.indexOf('<w:drawing>')
+      const idx2aImagem = xml.indexOf('<w:drawing>', idx1aImagem + 1)
+      const idx1aLinha = xml.indexOf('________________________________________')
+      const idxContadorAssin = xml.indexOf('NOBRIL ASSESSORIA CONTÁBIL')
+      const idx2aLinha = xml.indexOf('________________________________________', idx1aLinha + 1)
+      expect(
+        idxData > 0 &&
+          idx1aImagem > idxData &&
+          idx1aLinha > idx1aImagem &&
+          idx2aImagem > idx1aLinha &&
+          idx2aImagem < idx2aLinha &&
+          idxContadorAssin > idx2aLinha,
+        `ordem errada: data=${idxData} emissor=${idx1aImagem} 1ªlinha=${idx1aLinha} contador=${idx2aImagem} 2ªlinha=${idx2aLinha} nobril=${idxContadorAssin}`,
+      ).toBe(true)
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
   it('modelo SEM assinatura resolvida sai sem <w:drawing> (texto do bloco permanece)', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
     try {
@@ -256,9 +331,15 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
       // EXATAMENTE UMA imagem (a do emissor) — nada de segunda imagem/2 mídias
       expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(1)
 
-      // tamanho = caixa 200×75 px do RDDocumentLayout (EMU = px × 9525)
-      expect(xml.includes('cx="1905000"')).toBe(true)
-      expect(xml.includes('cy="714375"')).toBe(true)
+      // NITIDEZ (v0.0.700): caixa EMU = resolução real do PNG embutido (IHDR),
+      // com cap de 2× o tamanho de exibição — 1×1 px cai no mínimo do fallback
+      // (200 px de largura) porque a imagem não tem mais pixels que a caixa.
+      const caixa = caixaAssinaturaEmu(PNG_1PX)
+      expect(xml.includes(`cx="${caixa.cx}"`)).toBe(true)
+      expect(xml.includes(`cy="${caixa.cy}"`)).toBe(true)
+      // cap: nunca maior que 2× (400 px @96dpi) nem menor que a caixa antiga
+      expect(caixa.cx).toBeLessThanOrEqual(ASSINATURA_DOCX_W_PX * 2 * 9525)
+      expect(caixa.cx).toBeGreaterThanOrEqual(ASSINATURA_DOCX_W_PX * 9525)
 
       // SEPARAÇÃO: a imagem fica ENTRE a data ("São Paulo,") e a PRIMEIRA
       // linha do bloco; a linha do contador (2ª "___") fica SEM imagem.

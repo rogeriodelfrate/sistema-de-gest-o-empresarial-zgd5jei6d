@@ -187,7 +187,10 @@ export async function gerarCartaIsencaoDocx(
   // arquivo antigo de exemplo foi EXCLUÍDO do projeto e não pode voltar.
   // Assinatura do emissor = mesma fonte/método das propostas (assinatura_url
   // da empresa, fallback no PNG transparente oficial) — nunca o carimbo foto.
-  const zip = await montarZipModeloCarta(options.company?.assinatura_url)
+  const zip = await montarZipModeloCarta(
+    options.company?.assinatura_url,
+    options.company?.assinatura_contador_url,
+  )
   const docPath = 'word/document.xml'
   const docFile = zip.file(docPath)
   if (!docFile) throw new Error('Modelo .docx inválido (sem word/document.xml).')

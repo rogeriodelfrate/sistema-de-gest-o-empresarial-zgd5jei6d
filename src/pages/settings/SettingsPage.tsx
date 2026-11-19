@@ -166,6 +166,7 @@ export default function SettingsPage() {
     dados_bancarios: 'Banco Itaú Ag 1234 C/C 56789-0',
     logo_url: '',
     assinatura_url: '',
+    assinatura_contador_url: '',
     texto_padrao_proposta: '',
     texto_padrao_garantia: '',
     texto_padrao_pagamento: '',
@@ -431,6 +432,7 @@ export default function SettingsPage() {
           dados_bancarios: res[0].dados_bancarios || 'Banco Santander (033) Ag 3412 CC 13004521-9',
           logo_url: res[0].logo_url || rdLogoUrl,
           assinatura_url: res[0].assinatura_url || rdAssinaturaUrl,
+          assinatura_contador_url: res[0].assinatura_contador_url || '',
           texto_padrao_proposta: res[0].texto_padrao_proposta || '',
           texto_padrao_garantia: res[0].texto_padrao_garantia || '',
           texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
@@ -1799,6 +1801,54 @@ export default function SettingsPage() {
                     do responsável no bloco de assinaturas das propostas comerciais e das ordens de
                     serviço.
                   </p>
+                </div>
+
+                {/* Assinatura Manuscrita do CONTADOR (Carta de Isenção — bloco NOBRIL) */}
+                <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <PenTool className="h-4 w-4 text-blue-800" /> Assinatura do Contador (Carta de
+                      Isenção — NOBRIL)
+                    </Label>
+                    <span className="text-[10px] text-slate-500">
+                      PNG com fundo transparente, alta resolução
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                    <div className="flex-1 w-full space-y-1">
+                      <Input
+                        value={companyForm.assinatura_contador_url}
+                        onChange={(e) =>
+                          setCompanyForm({
+                            ...companyForm,
+                            assinatura_contador_url: e.target.value,
+                          })
+                        }
+                        placeholder="Caminho do asset (/assinatura-contabilista.png) ou URL externa"
+                        className="h-9 text-xs flex-1 bg-white"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        Aparece sobre a linha do bloco NOBRIL ASSESSORIA CONTÁBIL / ALCEMIR LUIZ
+                        CONTESINI na Carta de Isenção (.docx). Vazio = linha permanece sem
+                        assinatura (nunca usa o carimbo da empresa).
+                      </p>
+                    </div>
+                    <div className="h-16 w-40 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex flex-col items-center justify-center shrink-0 overflow-hidden relative">
+                      {companyForm.assinatura_contador_url &&
+                      companyForm.assinatura_contador_url !== 'none' ? (
+                        <>
+                          <img
+                            src={companyForm.assinatura_contador_url}
+                            alt="Assinatura do Contador"
+                            className="max-h-11 max-w-full object-contain z-10 relative"
+                          />
+                          <div className="w-4/5 border-b border-slate-300 absolute bottom-2" />
+                        </>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 italic">Sem assinatura</span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 {/* Textos Padrão Configuráveis (Item 1) */}

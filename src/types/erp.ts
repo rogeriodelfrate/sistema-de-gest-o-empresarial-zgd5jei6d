@@ -2458,6 +2458,8 @@ export interface CompanySettingsModel extends RecordModel {
   logo?: string
   logo_url?: string
   assinatura_url?: string
+  /** Assinatura manuscrita do CONTADOR (Carta de Isenção — bloco NOBRIL/CONTESINI). */
+  assinatura_contador_url?: string
   cnpj?: string
   ie?: string
   endereco?: string

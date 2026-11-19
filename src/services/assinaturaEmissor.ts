@@ -36,3 +36,19 @@ export function resolverAssinaturaEmissor({
   if (trimmed === 'none') return null
   return trimmed || ASSINATURA_PADRAO_URL
 }
+
+/**
+ * Assinatura do CONTADOR (bloco NOBRIL/CONTESINI da Carta de Isenção, v0.0.700).
+ * Diferente do emissor: SEM fallback automático — sem imagem cadastrada
+ * (vazio/'none') a linha do contador permanece vazia, como no gabarito
+ * original. NUNCA usa o carimbo (carimbo.pdf-68567.jpg, fundo cinza).
+ */
+export function resolverAssinaturaContador({
+  assinaturaContadorUrl,
+}: {
+  assinaturaContadorUrl?: string | null
+}): string | null {
+  const trimmed = assinaturaContadorUrl?.trim() || ''
+  if (!trimmed || trimmed === 'none') return null
+  return trimmed
+}

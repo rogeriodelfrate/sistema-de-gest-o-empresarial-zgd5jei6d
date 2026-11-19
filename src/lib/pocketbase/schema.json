@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T00:22:53.324Z",
+  "generatedAt": "2026-11-19T01:20:47.710Z",
   "collections": [
     {
       "name": "users",
@@ -3653,6 +3653,12 @@
         },
         {
           "name": "codigo_classificacao_tributaria_federal",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "assinatura_contador_url",
           "type": "text",
           "required": false,
           "system": false
