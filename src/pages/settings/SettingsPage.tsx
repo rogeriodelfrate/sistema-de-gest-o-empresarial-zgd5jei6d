@@ -72,7 +72,8 @@ import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
-import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { getErrorMessage, extractFieldErrors } from '@/lib/pocketbase/errors'
+import { saveCompanySettings, formatCompanyFieldErrors } from '@/lib/companySettingsPayload'
 import { SignatureUploadField } from '@/components/settings/SignatureUploadField'
 
 import {
@@ -166,7 +167,7 @@ export default function SettingsPage() {
     chave_pix: '34.324.237/0001-40',
     dados_bancarios: 'Banco Itaú Ag 1234 C/C 56789-0',
     logo_url: '',
-    assinatura_url: '',
+    assinatura_url: rdAssinaturaUrl,
     assinatura_contador_url: '',
     texto_padrao_proposta: '',
     texto_padrao_garantia: '',
@@ -590,18 +591,22 @@ export default function SettingsPage() {
     e.preventDefault()
     setSavingCompany(true)
     try {
-      if (companySettings?.id) {
-        await pb.collection('company_settings').update(companySettings.id, companyForm)
-      } else {
-        await pb.collection('company_settings').create({
-          singleton_key: 'only',
-          ...companyForm,
-        })
-      }
+      await saveCompanySettings(
+        companySettings?.id ?? null,
+        companyForm,
+        pb.collection('company_settings'),
+      )
       toast({ title: 'Dados da empresa salvos com sucesso!' })
       loadCompanyData()
-    } catch (err: any) {
-      toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
+    } catch (err: unknown) {
+      const fieldErrors = extractFieldErrors(err)
+      const fieldMsg = formatCompanyFieldErrors(fieldErrors)
+      toast({
+        title: fieldMsg ? 'Erro ao salvar — verifique os campos' : 'Erro ao salvar',
+        description:
+          fieldMsg || (err instanceof Error ? err.message : 'Falha ao salvar os dados da empresa.'),
+        variant: 'destructive',
+      })
     } finally {
       setSavingCompany(false)
     }
