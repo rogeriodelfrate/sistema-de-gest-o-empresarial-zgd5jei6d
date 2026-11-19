@@ -17,6 +17,8 @@
 
 import JSZip from 'jszip'
 import { nomeArquivoCobertura, type CoberturaParceiroDef } from '@/services/coberturaParceiros'
+import type { CoberturaDadosParceiro } from '@/services/coberturaParceiroDados'
+import { embutirMidiasParceiro } from '@/services/coberturaMidiasParceiro'
 
 export interface CoberturaItemEntrada {
   descricao: string
@@ -219,10 +221,16 @@ function resolverPlaceholders(para: string, valores: Record<string, string>): st
   return saida
 }
 
+export interface CoberturaGeracaoExtras {
+  /** Dados da EMPRESA PARCEIRA (Configurações → Empresa, relembrados no clique). */
+  parceiro?: CoberturaDadosParceiro
+}
+
 export async function gerarCoberturaDocx(
   parceiro: CoberturaParceiroDef,
   numeroProposta: string,
   dados: CoberturaDadosEntrada,
+  extras?: CoberturaGeracaoExtras,
 ): Promise<CoberturaDocxResultado> {
   const resposta = await fetch(parceiro.templateUrl)
   if (!resposta.ok) throw new Error(`Falha ao carregar o modelo do parceiro (${resposta.status}).`)
@@ -301,10 +309,52 @@ export async function gerarCoberturaDocx(
   }
 
   zip.file(docPath, xml)
+
+  // 3) Dados do PARCEIRO (Configurações → Empresa): cabeçalho fill-in-place +
+  //    logomarca/assinatura embutidas via atob (método da Carta de Isenção).
+  if (extras?.parceiro) {
+    xml = aplicarDadosParceiro(xml, parceiro.id, extras.parceiro)
+    await embutirMidiasParceiro(zip, extras.parceiro)
+  }
+
+  zip.file(docPath, xml)
   const blob = await zip.generateAsync({
     type: 'blob',
     mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   })
 
   return { blob, nomeArquivo: nomeArquivoCobertura(parceiro, numeroProposta) }
+}
+
+/**
+ * Substituições dos dados do PARCEIRO no cabeçalho de cada layout (v0.0.713):
+ * endereço/CNPJ/contato vêm do formulário parceiro_* em Configurações →
+ * Empresa. As âncoras são os dados de exemplo dos modelos reais (dumps) — os
+ * pontos que não casam ficam byte a byte (fill-in-place).
+ */
+export function aplicarDadosParceiro(
+  xml: string,
+  layoutId: string,
+  parc: CoberturaDadosParceiro,
+): string {
+  const subsParceiro: Record<string, Subst[]> = {
+    protege: [
+      // layout Protege: cliente/contato/endereço do MODELO vêm do formulário
+      { de: 'APM DA EMEF PROFESSOR CARLOS PASQUALE', para: '[[P_NOME]]', umaVez: true },
+      { de: 'RICARDO NASCIMENTO', para: '[[P_CONTATO]]', umaVez: true },
+    ],
+    ready: [],
+    rsfti: [],
+  }
+  const valores: Record<string, string> = {
+    P_NOME: escapeXml(parc.nome || '—'),
+    P_ENDERECO: escapeXml(parc.endereco || '—'),
+    P_CNPJ: escapeXml(parc.cnpj || '—'),
+    P_CONTATO: escapeXml(parc.contato || '—'),
+  }
+  let sai = xml
+  for (const s of subsParceiro[layoutId] || []) {
+    sai = substituirComRuns(sai, s.de, resolverPlaceholders(s.para, valores), !!s.umaVez)
+  }
+  return sai
 }

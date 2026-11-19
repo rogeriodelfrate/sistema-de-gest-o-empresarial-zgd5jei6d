@@ -30,6 +30,8 @@ import {
   type CoberturaRecord,
 } from '@/services/coberturaParceiros'
 import { gerarCoberturaDocx, type CoberturaDadosEntrada } from '@/services/coberturaDocxGenerator'
+import { carregarDadosParceiro } from '@/services/coberturaParceiroDados'
+import { montarZipLayoutCobertura, type CoberturaLayoutId } from '@/services/coberturaLayoutsDocx'
 import {
   buildCoberturaDadosFromProposal,
   fetchItensCobertura,
@@ -52,6 +54,27 @@ interface GerarCoberturaModalProps {
 
 const PARCEIRO_PADRAO: CoberturaParceiro =
   (COBERTURA_PARCEIROS.find((p) => p.padrao)?.id as CoberturaParceiro) ?? 'protege'
+
+/** Chave do localStorage que guarda a última escolha de layout de cobertura. */
+const LAYOUT_STORAGE_KEY = 'cobertura_layout_selecionado'
+
+function lerLayoutSalvo(): CoberturaParceiro {
+  try {
+    const v = localStorage.getItem(LAYOUT_STORAGE_KEY)
+    if (v && COBERTURA_PARCEIROS.some((p) => p.id === v)) return v as CoberturaParceiro
+  } catch (_) {
+    /* localStorage indisponível — usa o padrão */
+  }
+  return PARCEIRO_PADRAO
+}
+
+function salvarLayout(v: CoberturaParceiro): void {
+  try {
+    localStorage.setItem(LAYOUT_STORAGE_KEY, v)
+  } catch (_) {
+    /* localStorage indisponível — escolha não persiste */
+  }
+}
 
 /** Extrai a mensagem específica do PocketBase (por campo) em vez do genérico. */
 function extrairMensagemErro(err: unknown): string {
@@ -90,7 +113,7 @@ export function GerarCoberturaModal({
   useEffect(() => {
     if (!open) return
     setDataEmissao(new Date().toISOString().slice(0, 10))
-    setParceiro(PARCEIRO_PADRAO)
+    setParceiro(lerLayoutSalvo())
     let ativo = true
     listCoberturasByProposal(proposal.id).then((recs) => {
       if (ativo) setGeradas(recs)
@@ -153,7 +176,12 @@ export function GerarCoberturaModal({
         dataEmissao,
         { itens },
       )
-      const resultado = await gerarCoberturaDocx(parceiroDef, dados.numeroProposta, dados)
+      // Dados da EMPRESA PARCEIRA relembrados NO CLIQUE (mesma fonte da Carta
+      // de Isenção) — o que está em Configurações → Empresa entra no .docx.
+      const dadosParceiro = await carregarDadosParceiro()
+      const resultado = await gerarCoberturaDocx(parceiroDef, dados.numeroProposta, dados, {
+        parceiro: dadosParceiro,
+      })
 
       // Campos number do PocketBase rejeitam ""/NaN — nunca enviar; sanitiza antes.
       const percentualOk = Number.isFinite(percentualNum) ? percentualNum : 0
@@ -265,8 +293,14 @@ export function GerarCoberturaModal({
           </div>
 
           <div className="space-y-2">
-            <Label>Parceiro</Label>
-            <Select value={parceiro} onValueChange={(v) => setParceiro(v as CoberturaParceiro)}>
+            <Label>Layout do documento</Label>
+            <Select
+              value={parceiro}
+              onValueChange={(v) => {
+                setParceiro(v as CoberturaParceiro)
+                salvarLayout(v as CoberturaParceiro)
+              }}
+            >
               <SelectTrigger>
                 <SelectValue placeholder="Selecione o parceiro" />
               </SelectTrigger>
@@ -279,6 +313,10 @@ export function GerarCoberturaModal({
                 ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              Layout Protege / Ready Alarmes / RSFTI — a escolha fica salva para as próximas
+              coberturas.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
