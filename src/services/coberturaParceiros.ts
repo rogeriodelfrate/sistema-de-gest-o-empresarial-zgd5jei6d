@@ -1,18 +1,17 @@
 import pb from '@/lib/pocketbase/client'
-import templateProtege from '@/assets/cobertura-protege-aa440.docx?url'
-import templateRsfti from '@/assets/rsfti-cobertura-d7c59.docx?url'
-import templateReady from '@/assets/p-233-26-cobertura-ready-94a1b.docx?url'
 
-// Proposta de Cobertura — modelos Word (.docx) do usuário, um por parceiro.
-// Cada modelo tem o cabeçalho/assinatura da parceira JÁ FIXOS: o sistema preenche
-// somente os dados variáveis (cliente, endereço, contato, ref, nº/data, itens, condições).
+// Proposta de Cobertura — layouts por parceiro. v0.0.717: os modelos Word
+// (.docx) enviados pelo usuário foram EXCLUÍDOS do projeto a pedido dele; o
+// layout Protege é gerado NATIVAMENTE (coberturaProtegeNativo.ts) e os demais
+// seguem desabilitados até serem reimplementados no mesmo formato.
 
 export type CoberturaParceiro = 'protege' | 'rsfti' | 'ready'
 
 export interface CoberturaParceiroDef {
   id: CoberturaParceiro
   nome: string
-  templateUrl: string
+  /** false = layout ainda não reimplementado (desabilitado no modal). */
+  reimplementado: boolean
   padrao: boolean
 }
 
@@ -20,20 +19,20 @@ export const COBERTURA_PARCEIROS: CoberturaParceiroDef[] = [
   {
     id: 'protege',
     nome: 'Protege',
+    reimplementado: true,
     padrao: true,
-    templateUrl: templateProtege,
   },
   {
     id: 'rsfti',
     nome: 'RSFTI',
+    reimplementado: false,
     padrao: false,
-    templateUrl: templateRsfti,
   },
   {
     id: 'ready',
     nome: 'Ready Alarmes',
+    reimplementado: false,
     padrao: false,
-    templateUrl: templateReady,
   },
 ]
 
