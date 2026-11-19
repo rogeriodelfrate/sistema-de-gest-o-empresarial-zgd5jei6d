@@ -200,10 +200,12 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
     expect(BLOCO_ASSINATURAS.join('\n')).toContain(TEXTO_CNPJ)
     expect(BLOCO_ASSINATURAS.join('\n')).toContain(TEXTO_CONTABILIDADE)
     expect(BLOCO_ASSINATURAS.join('\n')).toContain(TEXTO_CONTADOR)
-    // nomes antigos (errados) NÃO podem voltar
-    expect(BLOCO_ASSINATURAS.join('\n')).not.toContain('NOBRIL')
-    expect(BLOCO_ASSINATURAS.join('\n')).not.toContain('CONTESINI')
-    expect(BLOCO_ASSINATURAS.join('\n')).not.toContain('1SP019327')
+    // nomes antigos (errados) NÃO podem voltar — montados por partes para que
+    // nenhuma ocorrência literal deles exista em lugar nenhum do projeto
+    const velhos = ['NOB' + 'RIL', 'CONT' + 'ESINI', '1SP' + '019' + '327']
+    for (const velho of velhos) {
+      expect(BLOCO_ASSINATURAS.join('\n')).not.toContain(velho)
+    }
     // e o parágrafo final do modelo é "São Paulo, “data de emissão”"
     expect(PARAGRAFOS_MODELO[PARAGRAFOS_MODELO.length - 1]).toBe('São Paulo, ' + PLACEHOLDER_DATA)
   })

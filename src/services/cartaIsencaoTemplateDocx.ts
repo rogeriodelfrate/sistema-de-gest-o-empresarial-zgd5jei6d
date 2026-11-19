@@ -37,8 +37,8 @@ export const PLACEHOLDER_RAZAO = '“Razão Social da Escola”'
 export const PLACEHOLDER_DATA = '“data de emissão”'
 
 /** Bloco final de assinaturas (linhas fixas do gabarito, na ordem do modelo) —
- * v0.0.703: nomes CORRIGIDOS conforme texto literal do usuário (o bloco anterior
- * tinha NOBRIL/ALCEMIR LUIZ CONTESINI/CRC 1SP019327-0-05, que estavam errados):
+ * v0.0.703: nomes do contador/contabilidade CORRIGIDOS conforme texto literal
+ * do usuário (o bloco anterior tinha nomes antigos, errados — ver memory):
  *   R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA / CNPJ: 34.324.237/0001-40
  *   NOBILIS ASSESSORIA CONTÁBIL / ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5
  * Layout (linhas de assinatura, espaçamentos, ordem) permanece byte a byte. */
