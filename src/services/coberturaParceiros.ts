@@ -1,17 +1,17 @@
 import pb from '@/lib/pocketbase/client'
 
 // Proposta de Cobertura — layouts por parceiro. v0.0.717: os modelos Word
-// (.docx) enviados pelo usuário foram EXCLUÍDOS do projeto a pedido dele; o
-// layout Protege é gerado NATIVAMENTE (coberturaProtegeNativo.ts) e os demais
-// seguem desabilitados até serem reimplementados no mesmo formato.
+// (.docx) enviados pelo usuário foram EXCLUÍDOS do projeto a pedido dele; os
+// layouts são gerados NATIVAMENTE (coberturaProtegeNativo.ts e
+// coberturaReadyNativo.ts). v0.0.722: RSFTI EXCLUÍDO em definitivo a pedido do
+// usuário ("Rsfti pode excluir em definitivo pois não poderá ser usado") —
+// restam exatamente DOIS layouts: Protege e Ready Alarmes.
 
-export type CoberturaParceiro = 'protege' | 'rsfti' | 'ready'
+export type CoberturaParceiro = 'protege' | 'ready'
 
 export interface CoberturaParceiroDef {
   id: CoberturaParceiro
   nome: string
-  /** false = layout ainda não reimplementado (desabilitado no modal). */
-  reimplementado: boolean
   padrao: boolean
 }
 
@@ -19,19 +19,11 @@ export const COBERTURA_PARCEIROS: CoberturaParceiroDef[] = [
   {
     id: 'protege',
     nome: 'Protege',
-    reimplementado: true,
     padrao: true,
-  },
-  {
-    id: 'rsfti',
-    nome: 'RSFTI',
-    reimplementado: false,
-    padrao: false,
   },
   {
     id: 'ready',
     nome: 'Ready Alarmes',
-    reimplementado: false,
     padrao: false,
   },
 ]

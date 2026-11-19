@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T19:51:18.146Z",
+  "generatedAt": "2026-11-19T21:36:43.083Z",
   "collections": [
     {
       "name": "users",
@@ -12040,7 +12040,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["protege", "rsfti", "ready"]
+          "selectValues": ["protege", "ready"]
         },
         {
           "name": "parceiro_nome",

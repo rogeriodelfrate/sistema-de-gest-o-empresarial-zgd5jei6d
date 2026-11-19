@@ -105,7 +105,7 @@ export default function ProposalsList() {
   const [showDiscarded, setShowDiscarded] = useState(false)
   const [auditTrailTarget, setAuditTrailTarget] = useState<ProposalModel | null>(null)
 
-  // Modal de Proposta de Cobertura (espelho para parceira — Protege/RSFTI/Ready)
+  // Modal de Proposta de Cobertura (espelho para parceira — Protege/Ready)
   const [coberturaTarget, setCoberturaTarget] = useState<ProposalModel | null>(null)
   const [coberturaOpen, setCoberturaOpen] = useState(false)
 
@@ -1554,7 +1554,7 @@ export default function ProposalsList() {
                             setCoberturaOpen(true)
                           }}
                           className="h-10 text-xs font-semibold gap-1.5 border-teal-300 text-teal-900 bg-teal-50/80 hover:bg-teal-100"
-                          title="Gerar espelho da proposta para empresa parceira (Protege, RSFTI, Ready)"
+                          title="Gerar espelho da proposta para empresa parceira (Protege, Ready)"
                         >
                           <FileText className="h-3.5 w-3.5 text-teal-700" />
                           <span>Gerar Cobertura</span>

@@ -33,6 +33,7 @@ import {
   gerarCoberturaProtegeDocx,
   type CoberturaDadosEntrada,
 } from '@/services/coberturaProtegeNativo'
+import { gerarCoberturaReadyDocx } from '@/services/coberturaReadyNativo'
 import { carregarDadosParceiro } from '@/services/coberturaParceiroDados'
 import {
   buildCoberturaDadosFromProposal,
@@ -63,7 +64,7 @@ const LAYOUT_STORAGE_KEY = 'cobertura_layout_selecionado'
 function lerLayoutSalvo(): CoberturaParceiro {
   try {
     const v = localStorage.getItem(LAYOUT_STORAGE_KEY)
-    const ok = COBERTURA_PARCEIROS.some((p) => p.id === v && p.reimplementado)
+    const ok = COBERTURA_PARCEIROS.some((p) => p.id === v)
     if (ok) return v as CoberturaParceiro
   } catch (_) {
     /* localStorage indisponível — usa o padrão */
@@ -163,14 +164,6 @@ export function GerarCoberturaModal({
     setGerando(true)
     try {
       const parceiroDef = getCoberturaParceiro(parceiro)
-      if (!parceiroDef.reimplementado) {
-        toast({
-          title: 'Layout não disponível',
-          description: `O layout ${parceiroDef.nome} será reimplementado — selecione outro layout.`,
-          variant: 'destructive',
-        })
-        return
-      }
 
       // Itens reais da proposta: quote_items via orcamento_origem (nunca proposal.items)
       const orcamentoId =
@@ -190,7 +183,10 @@ export function GerarCoberturaModal({
       // Dados da EMPRESA PARCEIRA relembrados NO CLIQUE (mesma fonte da Carta
       // de Isenção) — o que está em Configurações → Empresa entra no .docx.
       const dadosParceiro = await carregarDadosParceiro()
-      const resultado = await gerarCoberturaProtegeDocx(dados.numeroProposta, dados, dadosParceiro)
+      const resultado =
+        parceiro === 'ready'
+          ? await gerarCoberturaReadyDocx(dados.numeroProposta, dados, dadosParceiro)
+          : await gerarCoberturaProtegeDocx(dados.numeroProposta, dados, dadosParceiro)
 
       // Campos number do PocketBase rejeitam ""/NaN — nunca enviar; sanitiza antes.
       const percentualOk = Number.isFinite(percentualNum) ? percentualNum : 0
@@ -315,17 +311,16 @@ export function GerarCoberturaModal({
               </SelectTrigger>
               <SelectContent>
                 {COBERTURA_PARCEIROS.map((p) => (
-                  <SelectItem key={p.id} value={p.id} disabled={!p.reimplementado}>
+                  <SelectItem key={p.id} value={p.id}>
                     {p.nome}
                     {p.padrao ? ' (padrão)' : ''}
-                    {!p.reimplementado ? ' — será reimplementado' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Layout Protege gerado pelo sistema · Ready Alarmes / RSFTI desabilitados (serão
-              reimplementados) · a escolha fica salva para as próximas coberturas.
+              Layouts Protege e Ready Alarmes gerados nativamente pelo sistema · a escolha fica
+              salva para as próximas coberturas.
             </p>
           </div>
 

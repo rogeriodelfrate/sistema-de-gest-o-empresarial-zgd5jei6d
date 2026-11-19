@@ -1950,7 +1950,7 @@ export default function ProposalForm() {
               size="sm"
               onClick={() => setCoberturaOpen(true)}
               className="text-xs border-teal-300 bg-teal-50/80 hover:bg-teal-100 text-teal-900 font-semibold shadow-2xs"
-              title="Gerar espelho da proposta para empresa parceira (Protege, RSFTI, Ready)"
+              title="Gerar espelho da proposta para empresa parceira (Protege, Ready)"
             >
               <FileText className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Gerar Cobertura
             </Button>
