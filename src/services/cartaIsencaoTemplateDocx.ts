@@ -32,6 +32,14 @@
  * ~2,3 cm (ASSINATURA_DOCX_EMU_ALTURA_MAX, proporção preservada, cap de
  * largura mantido); os espaçamentos verticais do bloco final continuam os
  * reduzidos da v0.0.705 e a carta continua em 1 página A4.
+ *
+ * CARIMBO DA CONTABILIDADE (v0.0.707): company_settings.carimbo_contabilidade_url
+ * (data URL PNG gravada pelo SignatureUploadField em Configurações → Empresa)
+ * é embutida SOBRE A LINHA DO CONTADOR — entre o rodapé NOBILIS e a assinatura
+ * do contador. Decodificação via dataUrlParaBytes (atob) — fetch(data:) FALHA,
+ * nunca usar. Só entra PNG VÁLIDO (IHDR); vazio/inválido → sai só o texto
+ * (nunca imagem quebrada). Altura máx. COMPARTILHADA com as assinaturas
+ * (ASSINATURA_DOCX_EMU_ALTURA_MAX), aspect ratio preservado.
  */
 import JSZip from 'jszip'
 import {
@@ -139,6 +147,8 @@ export function dimensaoPng(bytes: Uint8Array): { w: number; h: number } | null 
 export const ASSINATURA_DOCX_EMU_MAX_W = ASSINATURA_DOCX_W_PX * 2 * 9525 // 3810000
 /** Altura máxima da assinatura no .docx: 828000 EMU = 2,3 cm @96dpi (v0.0.706). */
 export const ASSINATURA_DOCX_EMU_ALTURA_MAX = 828000
+/** EMU por centímetro (OOXML: 1 cm = 360000 EMU) — usado pelo teste de âncoras. */
+export const EMU_POR_CM = 360000
 
 export function caixaAssinaturaEmu(bytes: Uint8Array): { cx: number; cy: number } {
   const dim = dimensaoPng(bytes)
@@ -177,6 +187,16 @@ export function caixaRodapeNobilisEmu(bytes: Uint8Array): { cx: number; cy: numb
     cx = Math.round((cy * dim.w) / dim.h)
   }
   return { cx: Math.max(1, cx), cy: Math.max(1, cy) }
+}
+
+/**
+ * Caixa EMU do CARIMBO DA CONTABILIDADE (v0.0.707) — mesma cota compacta das
+ * assinaturas (altura máx. ASSINATURA_DOCX_EMU_ALTURA_MAX, hoje 2,3 cm),
+ * aspect ratio real do PNG preservado, cap de largura idêntico. Sem IHDR →
+ * proporção padrão do gabarito (200×75). Só é chamada com PNG válido.
+ */
+export function caixaCarimboContabilidadeEmu(bytes: Uint8Array): { cx: number; cy: number } {
+  return caixaAssinaturaEmu(bytes)
 }
 
 /**
@@ -236,6 +256,7 @@ function documentXml(
   emissor: ImagemAssinatura | null,
   contador: ImagemAssinatura | null,
   rodape: ImagemAssinatura | null,
+  carimbo: ImagemAssinatura | null,
 ): string {
   const corpo: string[] = PARAGRAFOS_MODELO.map(p)
   // data do modelo por último em PARAGRAFOS_MODELO; assinatura do emissor vem
@@ -246,10 +267,11 @@ function documentXml(
     corpo.push(pEspaco(8))
     corpo.push(pAssinatura(emissor.relId, emissor.nome, emissor.docPrId, emissor.caixa))
   }
-  // ORDEM (v0.0.700/705): data → assinatura EMISSOR → linha+empresa+CNPJ →
-  // RODAPÉ NOBILIS (imagem logo+dados) → assinatura CONTADOR (sobre a 2ª
-  // linha, NOBILIS) → 2ª linha → NOBILIS/ALEXANDRE/CRC. Cada assinatura fica
-  // sobre a PRÓPRIA linha; o rodapé é IMAGEM (nunca texto recriado).
+  // ORDEM (v0.0.700/705/707): data → assinatura EMISSOR → linha+empresa+CNPJ →
+  // RODAPÉ NOBILIS (imagem logo+dados) → CARIMBO DA CONTABILIDADE (v0.0.707,
+  // sobre a linha do contador) → assinatura CONTADOR → 2ª linha →
+  // NOBILIS/ALEXANDRE/CRC. Cada assinatura fica sobre a PRÓPRIA linha; o
+  // rodapé é IMAGEM (nunca texto recriado).
   const IDX_LINHA_CONTADOR = 4 // BLOCO_ASSINATURAS[4] = 2ª linha "____"
   BLOCO_ASSINATURAS.forEach((linha, i) => {
     if (i === IDX_LINHA_CONTADOR) {
@@ -258,6 +280,12 @@ function documentXml(
       if (rodape) {
         corpo.push(pEspaco(6))
         corpo.push(pAssinatura(rodape.relId, rodape.nome, rodape.docPrId, rodape.caixa))
+      }
+      // v0.0.707: carimbo da contabilidade SOBRE A LINHA DO CONTADOR — depois
+      // do rodapé, antes da assinatura do contador.
+      if (carimbo) {
+        corpo.push(pEspaco(4))
+        corpo.push(pAssinatura(carimbo.relId, carimbo.nome, carimbo.docPrId, carimbo.caixa))
       }
       if (contador) {
         corpo.push(pAssinatura(contador.relId, contador.nome, contador.docPrId, contador.caixa))
@@ -292,7 +320,12 @@ const RELS_RAIZ =
   '<Relationship Id="rIdDoc1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
   '</Relationships>'
 
-function relsDocumento(comAssinatura: boolean, comContador: boolean, comRodape: boolean): string {
+function relsDocumento(
+  comAssinatura: boolean,
+  comContador: boolean,
+  comRodape: boolean,
+  comCarimbo: boolean,
+): string {
   const rels: string[] = []
   if (comAssinatura) {
     rels.push(
@@ -308,6 +341,12 @@ function relsDocumento(comAssinatura: boolean, comContador: boolean, comRodape: 
   if (comRodape) {
     rels.push(
       '<Relationship Id="rIdRodapeNobilis" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/rodape-nobilis.png"/>',
+    )
+  }
+  // CARIMBO DA CONTABILIDADE — data URL gravada em Configurações → Empresa (v0.0.707)
+  if (comCarimbo) {
+    rels.push(
+      '<Relationship Id="rIdCarimboContabilidade" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/carimbo-contabilidade.png"/>',
     )
   }
   return (
@@ -387,11 +426,18 @@ export function dataUrlParaBytes(dataUrl: string): Uint8Array | null {
 export async function montarZipModeloCarta(
   assinaturaUrl?: string | null,
   assinaturaContadorUrl?: string | null,
+  carimboContabilidadeUrl?: string | null,
 ): Promise<JSZip> {
   const zip = new JSZip()
 
   const alvoEmissor = resolverAssinaturaEmissor({ assinaturaUrl })
   const alvoContador = resolverAssinaturaContador({ assinaturaContadorUrl })
+  // CARIMBO DA CONTABILIDADE (v0.0.707): data URL → dataUrlParaBytes (atob,
+  // NUNCA fetch(data:)) + validação IHDR dentro de baixarAssinaturaBytes;
+  // vazio/inválido → sai só o texto (nunca imagem quebrada).
+  const carimboBytes: Uint8Array | null = carimboContabilidadeUrl?.trim()
+    ? await baixarAssinaturaBytes(carimboContabilidadeUrl.trim())
+    : null
   const [assinaturaBytes, contadorBytes] = await Promise.all([
     alvoEmissor ? baixarAssinaturaBytes(alvoEmissor) : Promise.resolve(null),
     alvoContador ? baixarAssinaturaBytes(alvoContador) : Promise.resolve(null),
@@ -432,12 +478,26 @@ export async function montarZipModeloCarta(
       }
     : null
 
+  const comCarimbo = !!carimboBytes
+
+  const imagemCarimbo: ImagemAssinatura | null =
+    comCarimbo && carimboBytes
+      ? {
+          relId: 'rIdCarimboContabilidade',
+          nome: 'carimbo-contabilidade.png',
+          docPrId: 4,
+          caixa: caixaCarimboContabilidadeEmu(carimboBytes),
+        }
+      : null
+
   zip.file('[Content_Types].xml', CONTENT_TYPES)
   zip.folder('_rels')!.file('.rels', RELS_RAIZ)
-  zip.folder('word')!.file('document.xml', documentXml(imagemEmissor, imagemContador, imagemRodape))
+  zip
+    .folder('word')!
+    .file('document.xml', documentXml(imagemEmissor, imagemContador, imagemRodape, imagemCarimbo))
   zip
     .folder('word/_rels')!
-    .file('document.xml.rels', relsDocumento(comAssinatura, comContador, comRodape))
+    .file('document.xml.rels', relsDocumento(comAssinatura, comContador, comRodape, comCarimbo))
   if (comAssinatura && assinaturaBytes) {
     zip.folder('word/media')!.file('assinatura.png', assinaturaBytes)
   }
@@ -446,6 +506,9 @@ export async function montarZipModeloCarta(
   }
   if (comRodape) {
     zip.folder('word/media')!.file('rodape-nobilis.png', NOBILIS_RODAPE_PNG)
+  }
+  if (comCarimbo && carimboBytes) {
+    zip.folder('word/media')!.file('carimbo-contabilidade.png', carimboBytes)
   }
   return zip
 }

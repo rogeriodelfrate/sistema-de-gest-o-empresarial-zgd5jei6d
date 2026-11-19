@@ -64,9 +64,11 @@ export const PNG_GRANDE_DATA_URL =
     140,
   )
 
-/** Fixtures nomeadas para os campos de mídia da carta. */
+/** Fixtures nomeadas para os campos de mídia da carta. O carimbo precisa ser
+ * um PNG REAL decodificável (IHDR + IEND) — o base64 repetido do PNG_GRANDE
+ * deixaria lixo após o IEND no word/media (risco de imagem quebrada no Word). */
 export const LOCAL_FIXTURES = {
   assinaturaEmissor: PNG_1PX_DATA_URL,
   assinaturaContador: PNG_1PX_DATA_URL,
-  carimboContabilidade: PNG_GRANDE_DATA_URL,
+  carimboContabilidade: PNG_1PX_DATA_URL,
 } as const

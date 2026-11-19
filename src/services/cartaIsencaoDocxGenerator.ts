@@ -191,10 +191,13 @@ export async function gerarCartaIsencaoDocx(
   // Assinatura do emissor = mesma fonte/método das propostas (assinatura_url
   // da empresa, fallback no PNG transparente oficial) — nunca o carimbo foto.
   // Assinatura do contador = assinatura_contador_url; vazio → asset padrão
-  // (assinatura do Alexandre) — 'none' oculta; nunca o carimbo.
+  // (assinatura do Alexandre) — 'none' oculta; nunca o carimbo foto da empresa.
+  // CARIMBO DA CONTABILIDADE (v0.0.707) = carimbo_contabilidade_url (data URL
+  // PNG gravada em Configurações → Empresa), embutido sobre a linha do contador.
   const zip = await montarZipModeloCarta(
     options.company?.assinatura_url,
     options.company?.assinatura_contador_url,
+    options.company?.carimbo_contabilidade_url,
   )
   const docPath = 'word/document.xml'
   const docFile = zip.file(docPath)
