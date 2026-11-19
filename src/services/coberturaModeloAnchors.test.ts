@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { SUBSTITUICOES } from '@/services/coberturaDocxGenerator'
+import { SUBSTITUICOES, substituirComRuns, escapeXml } from '@/services/coberturaDocxGenerator'
 
 /**
  * v0.0.710 — teste de âncoras do modelo REAL do Protege, contra o DUMP
@@ -30,63 +30,6 @@ export function textoDe(xml: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-}
-
-// ── helpers duplicados do gerador (mesma lógica, copiada literal) ───────────
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-export function substituirComRuns(xml: string, de: string, para: string, umaVez: boolean): string {
-  if (!de) return xml
-  if (xml.includes(de)) {
-    return umaVez ? xml.replace(de, () => para) : xml.split(de).join(para)
-  }
-  const re = new RegExp(escapeRegex(de).replace(/\s+/g, '\\s*'), 'g')
-  const textoPuro = xml.replace(/<[^>]+>/g, '')
-  if (!re.test(textoPuro)) return xml // âncora não existe no modelo — nada a fazer
-
-  // MESMA janela do gerador (copiada literal de coberturaDocxGenerator.ts):
-  // MENOR trecho XML entre tags cujo texto sem tags contém "de".
-  const tagRe = /<[^>]+>/g
-  const posicoes: { start: number; end: number }[] = []
-  let m: RegExpExecArray | null
-  while ((m = tagRe.exec(xml)) !== null)
-    posicoes.push({ start: m.index, end: m.index + m[0].length })
-
-  for (let i = 0; i < posicoes.length; i++) {
-    let texto = ''
-    for (let j = i; j < posicoes.length; j++) {
-      texto += xml.slice(posicoes[j - 1 === i ? i - 1 : j - 1].end, posicoes[j].start)
-      const semTags = texto.replace(/<[^>]+>/g, '')
-      if (semTags.includes(de)) {
-        // janela XML encontrada — remover tags intermediárias e substituir
-        const inicio = posicoes[Math.max(0, i - 1)].end
-        const fim = posicoes[j].start
-        const janela = xml.slice(inicio, fim)
-        const janelaLimpa = janela.replace(/<[^>]+>/g, '')
-        if (!janelaLimpa.includes(de)) continue
-        const novoTexto = janelaLimpa.replace(
-          umaVez ? new RegExp(escapeRegex(de)) : new RegExp(escapeRegex(de), 'g'),
-          () => para,
-        )
-        const novaJanela = janelaLimpa !== janela ? novoTexto : janela
-        return xml.slice(0, inicio) + novaJanela + xml.slice(fim)
-      }
-      if (semTags.length > de.length + 200) break
-    }
-  }
-  return xml
-}
-
-function escapeXml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
 }
 
 /** Arredonda para centavos (mesma regra do gerador). */
@@ -159,16 +102,14 @@ describe('âncoras do modelo Protege (especificação executável)', () => {
     for (const s of SUBSTITUICOES['protege']) {
       let para = s.para
       for (const [k, v] of Object.entries(valores)) para = para.split(`[[${k}]]`).join(v)
+      // de = valor de exemplo do modelo: tem que estar no dump do modelo real
+      // (mesma resolução de runs do gerador: substituição com sentinela tem efeito)
+      const MARCADOR = '\u0000SENTINELA\u0000'
+      const achou = substituirComRuns(xml, s.de, MARCADOR, false).includes(MARCADOR)
+      expect(achou, `âncora "${s.de}" do gerador NÃO existe no modelo real (drift)`).toBe(true)
       const antes = sai
       sai = substituirComRuns(sai, s.de, para, !!s.umaVez)
       if (sai !== antes) aplicadas.push(s.de)
-      // de = valor de exemplo do modelo: tem que estar no dump do modelo real
-      const textoPuro = xml.replace(/<[^>]+>/g, '') + xml
-      expect(
-        textoPuro.includes(s.de) ||
-          new RegExp(escapeRegex(s.de).replace(/\s+/g, '\\s*')).test(xml.replace(/<[^>]+>/g, '')),
-        `âncora "${s.de}" do gerador NÃO existe no modelo real (drift)`,
-      ).toBe(true)
     }
     // As substituições de dados do cabeçalho têm que ter efeito (fill-in-place funcionou)
     expect(

@@ -89,7 +89,7 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function escapeXml(s: string): string {
+export function escapeXml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -107,7 +107,7 @@ function escapeXml(s: string): string {
  *     intermediárias só dentro dela e substitui — a janela nunca engole
  *     o conteúdo entre parágrafos.
  */
-function substituirComRuns(xml: string, de: string, para: string, umaVez: boolean): string {
+export function substituirComRuns(xml: string, de: string, para: string, umaVez: boolean): string {
   if (!de) return xml
   if (xml.includes(de)) {
     return umaVez ? xml.replace(de, () => para) : xml.split(de).join(para)
