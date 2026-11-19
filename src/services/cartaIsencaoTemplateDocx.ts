@@ -157,10 +157,11 @@ export function caixaAssinaturaEmu(bytes: Uint8Array): { cx: number; cy: number 
 
 /**
  * Caixa EMU do RODAPÉ NOBILIS (logo + dados da assessoria em UMA imagem) —
- * largura alvo ~10,5 cm (largura útil da linha de assinatura), aspect ratio
+ * largura alvo ~13 cm (v0.0.706: usuário pediu "um pouco maior" — saiu de
+ * 10,5 cm para 13 cm; a carta continua cabendo em 1 página A4), aspect ratio
  * preservado, cap de altura por segurança (nunca vira um bloco alto).
  */
-export const RODAPE_NOBILIS_EMU_W_MAX = 3780000 // ~10,5 cm
+export const RODAPE_NOBILIS_EMU_W_MAX = 4680000 // ~13 cm
 export const RODAPE_NOBILIS_EMU_H_MAX = 1440000 // ~4 cm
 
 export function caixaRodapeNobilisEmu(bytes: Uint8Array): { cx: number; cy: number } {
@@ -320,18 +321,50 @@ function relsDocumento(comAssinatura: boolean, comContador: boolean, comRodape: 
  * (assinatura.png) — o Word casa por [Content_Types], não por extensão real.
  */
 async function baixarAssinaturaBytes(url: string): Promise<Uint8Array | null> {
+  // Baixa os bytes da assinatura resolvida e valida PNG (IHDR) ANTES de embutir.
+  // - Data URL (formato gravado em company_settings.assinatura_url /
+  //   assinatura_contador_url pelo SignatureUploadField): decodificada DIRETO
+  //   via atob (v0.0.706) — nunca via fetch(data:), recusado no ambiente da
+  //   carta (era o carimbo do contador sumindo nessa fronteira).
+  // - URL de asset/rota: fetch normal. Só embute PNG VÁLIDO — conteúdo não-PNG
+  //   (ex.: SVG textual, HTML de erro) NUNCA entra como "assinatura.png" no
+  //   pacote: o Word mostraria imagem quebrada. Sem PNG válido → sai sem a
+  //   imagem (o texto do bloco permanece, comportamento já previsto).
   try {
+    if (url.startsWith('data:')) {
+      const bytesData = dataUrlParaBytes(url)
+      if (!bytesData || !dimensaoPng(bytesData)) {
+        console.warn(
+          '[cartaIsencao] data URL de assinatura não é um PNG válido — embutida ignorada.',
+        )
+        return null
+      }
+      return bytesData
+    }
     const resp = await fetch(url)
     if (!resp.ok) return null
     const bytes = new Uint8Array(await resp.arrayBuffer())
-    // Só embute PNG VÁLIDO (assinatura IHDR) — conteúdo não-PNG (ex.: SVG
-    // textual, HTML de erro) NUNCA entra como "assinatura.png" no pacote:
-    // o Word mostraria imagem quebrada. Sem PNG válido → sai sem imagem
-    // (o texto do bloco permanece, comportamento já previsto).
     if (!dimensaoPng(bytes)) {
       console.warn(`[cartaIsencao] assinatura em ${url} não é um PNG válido — embutida ignorada.`)
       return null
     }
+    return bytes
+  } catch (_) {
+    return null
+  }
+}
+
+/**
+ * Decodifica uma data URL PNG (data:image/png;base64,...) para bytes — SEM
+ * fetch (v0.0.706). null se não for uma data URL PNG válida.
+ */
+export function dataUrlParaBytes(dataUrl: string): Uint8Array | null {
+  const m = /^data:image\/(?:png|x-png);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim())
+  if (!m) return null
+  try {
+    const bin = atob(m[1].replace(/\s+/g, ''))
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
     return bytes
   } catch (_) {
     return null

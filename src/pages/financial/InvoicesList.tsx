@@ -54,6 +54,7 @@ import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
 import { ServiceOrderModel, CompanySettingsModel, CustomerModel } from '@/types/erp'
 import { isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
 import { downloadCartaIsencaoDocx } from '@/services/cartaIsencaoDocxGenerator'
+import { carregarCompanySettings } from '@/services/companySettingsLoader'
 import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import { extractCancelamentoInfo } from '@/services/invoiceCancelInfoService'
@@ -84,7 +85,8 @@ export default function InvoicesList() {
       await downloadCartaIsencaoDocx({
         invoice: inv,
         client,
-        company: companySettings,
+        // fresh no clique — assinatura salva agora entra sem recarregar a tela
+        company: companySettings || (await carregarCompanySettings()),
         nomeCliente: client?.nome_razao || undefined,
         dataEmissao: inv.data_emissao || inv.created || new Date(),
       })

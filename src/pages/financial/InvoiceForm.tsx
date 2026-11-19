@@ -57,6 +57,7 @@ import { isItemFrete } from '@/lib/classifyFiscal'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import { isClienteOrgaoPublicoSemRetencao } from '@/services/cartaIsencaoService'
 import { downloadCartaIsencaoDocx } from '@/services/cartaIsencaoDocxGenerator'
+import { carregarCompanySettings } from '@/services/companySettingsLoader'
 import {
   Dialog,
   DialogContent,
@@ -801,7 +802,8 @@ export default function InvoiceForm() {
             valor_servicos: valorServicos,
           } as unknown as InvoiceModel),
         client: selectedCust,
-        company: companySettings,
+        // fresh no clique — assinatura salva agora entra sem recarregar a tela
+        company: companySettings || (await carregarCompanySettings()),
         nomeCliente: selectedCust?.nome_razao || undefined,
         dataEmissao: dataEmissao || new Date(),
       })

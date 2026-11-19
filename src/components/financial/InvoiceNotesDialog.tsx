@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
 import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
+import { carregarCompanySettings } from '@/services/companySettingsLoader'
 import { isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
 import { downloadCartaIsencaoDocx } from '@/services/cartaIsencaoDocxGenerator'
 import {
@@ -105,7 +106,10 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       await downloadCartaIsencaoDocx({
         invoice,
         client,
-        company: companySettings,
+        // fresh no clique (não o estado carregado na abertura do modal): se o
+        // usuário salvar uma assinatura e gerar a carta sem recarregar a tela,
+        // a versão atualizada de company_settings TEM que entrar no .docx.
+        company: companySettings || (await carregarCompanySettings()),
         nomeCliente: client?.nome_razao || undefined,
         dataEmissao: invoice.data_emissao || invoice.created || new Date(),
       })
