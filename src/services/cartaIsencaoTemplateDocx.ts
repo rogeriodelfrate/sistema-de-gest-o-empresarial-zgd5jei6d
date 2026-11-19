@@ -23,6 +23,13 @@
  * 200×75 px). O carimbo digitalizado (carimbo.pdf-68567.jpg, fundo cinza com
  * CNPJ/endereço carimbados) NÃO entra no documento. Nenhum nome/CNPJ/CRC é
  * hardcoded fora daqui.
+ *
+ * RODAPÉ NOBILIS (v0.0.705): entre o bloco da empresa (linha + R.D.E + CNPJ) e
+ * o bloco do contador entra a IMAGEM do rodapé da assessoria contábil (logo +
+ * dados juntos, fundo branco) — asset ÚNICO importado abaixo, vindo do modelo
+ * de referência; NUNCA transcrita em texto. ASSINATURAS COMPACTAS (v0.0.705):
+ * altura máxima ~1,4 cm (ASSINATURA_DOCX_EMU_ALTURA_MAX, proporção preservada)
+ * e espaçamentos do bloco final reduzidos para a carta caber em 1 página A4.
  */
 import JSZip from 'jszip'
 import {
@@ -31,6 +38,7 @@ import {
   resolverAssinaturaContador,
   resolverAssinaturaEmissor,
 } from '@/services/assinaturaEmissor'
+import NOBILIS_RODAPE_BYTES from '@/assets/screenshot20261119-070216wps-office-73564.png'
 
 /** Placeholders literais do modelo (aspas curvas — exatamente como no texto). */
 export const PLACEHOLDER_RAZAO = '“Razão Social da Escola”'
@@ -56,6 +64,14 @@ export const BLOCO_ASSINATURAS: string[] = [
   TEXTO_CONTABILIDADE_LINHA,
   TEXTO_CONTADOR_LINHA,
 ]
+
+/**
+ * Bytes do RODAPÉ NOBILIS (logo + dados da assessoria em UMA imagem, fundo
+ * branco) — asset ÚNICO do modelo novo; nunca transcritos em texto.
+ */
+export const NOBILIS_RODAPE_PNG: Uint8Array = new Uint8Array(
+  NOBILIS_RODAPE_BYTES as unknown as ArrayLike<number>,
+)
 
 /** Texto LITERAL do modelo novo — parágrafos, na ordem (sem o bloco de assinaturas). */
 export const PARAGRAFOS_MODELO: string[] = [
@@ -107,26 +123,55 @@ export function dimensaoPng(bytes: Uint8Array): { w: number; h: number } | null 
 }
 
 /**
- * Caixa EMU da assinatura NO .docx — NITIDEZ (v0.0.700).
+ * Caixa EMU da assinatura NO .docx — NITIDEZ (v0.0.700) + COMPACTA (v0.0.705).
  *
- * A caixa ANTES era fixa em 200×75 px @96dpi (EMU = px × 9525): o Word
- * re-amostrava qualquer PNG para ~200px de largura e o print saía pixelizado.
- * Agora a caixa É PROPORCIONAL à resolução da imagem embutida: até 2× (cap de
- * largura = 400 px @96dpi = 3810000 EMU, MESMO espaço de linha do gabarito —
- * nunca estoura a margem nem cobre o bloco do contador). O aspect ratio é
- * SEMPRE preservado (h = w × ratio da imagem; nunca distorce).
+ * v0.0.700: a caixa saiu de 200×75 px fixos para ser proporcional à resolução
+ * da imagem embutida (nitidez). v0.0.705: assinaturas grandes demais empurravam
+ * o bloco da empresa para o meio da página e o contador para a 2ª página — a
+ * caixa agora tem ALTURA MÁXIMA de ~1,4 cm (ASSINATURA_DOCX_EMU_ALTURA_MAX),
+ * SEMPRE com o aspect ratio real da imagem preservado (h = w × ratio; nunca
+ * achata), com cap de largura mantido (3810000 EMU = 2× 200 px @96dpi).
  */
 export const ASSINATURA_DOCX_EMU_MAX_W = ASSINATURA_DOCX_W_PX * 2 * 9525 // 3810000
-const ASSINATURA_DOCX_EMU_H_FIXA = ASSINATURA_DOCX_H_PX * 9525 // 714375
+/** Altura máxima da assinatura no .docx: 504000 EMU = 1,4 cm @96dpi. */
+export const ASSINATURA_DOCX_EMU_ALTURA_MAX = 504000
 
 export function caixaAssinaturaEmu(bytes: Uint8Array): { cx: number; cy: number } {
   const dim = dimensaoPng(bytes)
-  if (!dim) return { cx: ASSINATURA_DOCX_W_PX * 9525, cy: ASSINATURA_DOCX_EMU_H_FIXA }
-  // largura alvo: a maior que couber no cap (imagem grande → mais pixels de impressão)
-  const cx = Math.min(ASSINATURA_DOCX_EMU_MAX_W, dim.w * 9525)
-  // altura preserva o aspect ratio real da imagem
-  const cy = Math.max(1, Math.round((cx * dim.h) / dim.w))
-  return { cx: Math.round(cx), cy }
+  if (!dim) {
+    // sem IHDR: proporção padrão do gabarito (200×75), na altura compacta
+    const cy = ASSINATURA_DOCX_EMU_ALTURA_MAX
+    return { cx: Math.round((cy * ASSINATURA_DOCX_W_PX) / ASSINATURA_DOCX_H_PX), cy }
+  }
+  const ratio = dim.h / dim.w
+  // alvo: altura no MÁXIMO compacto (imagens pequenas são ampliadas até ele)
+  let cy = ASSINATURA_DOCX_EMU_ALTURA_MAX
+  let cx = Math.round(cy / ratio)
+  // cap de largura: nunca estoura o espaço de linha do gabarito
+  if (cx > ASSINATURA_DOCX_EMU_MAX_W) {
+    cx = ASSINATURA_DOCX_EMU_MAX_W
+    cy = Math.max(1, Math.round(cx * ratio))
+  }
+  return { cx, cy }
+}
+
+/**
+ * Caixa EMU do RODAPÉ NOBILIS (logo + dados da assessoria em UMA imagem) —
+ * largura alvo ~10,5 cm (largura útil da linha de assinatura), aspect ratio
+ * preservado, cap de altura por segurança (nunca vira um bloco alto).
+ */
+export const RODAPE_NOBILIS_EMU_W_MAX = 3780000 // ~10,5 cm
+export const RODAPE_NOBILIS_EMU_H_MAX = 1440000 // ~4 cm
+
+export function caixaRodapeNobilisEmu(bytes: Uint8Array): { cx: number; cy: number } {
+  const dim = dimensaoPng(bytes) ?? { w: 1200, h: 260 }
+  let cx = Math.min(RODAPE_NOBILIS_EMU_W_MAX, dim.w * 9525)
+  let cy = Math.round((cx * dim.h) / dim.w)
+  if (cy > RODAPE_NOBILIS_EMU_H_MAX) {
+    cy = RODAPE_NOBILIS_EMU_H_MAX
+    cx = Math.round((cy * dim.w) / dim.h)
+  }
+  return { cx: Math.max(1, cx), cy: Math.max(1, cy) }
 }
 
 /**
@@ -172,21 +217,46 @@ const NOMES_NO_NS = [
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',
 ].join(' ')
 
-function documentXml(emissor: ImagemAssinatura | null, contador: ImagemAssinatura | null): string {
+function pEspaco(altura: number): string {
+  return (
+    '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' +
+    `<w:rPr><w:sz w:val="${Math.max(2, Math.round(altura))}"/></w:rPr></w:pPr>` +
+    '<w:r><w:rPr><w:sz w:val="' +
+    Math.max(2, Math.round(altura)) +
+    '"/></w:rPr></w:r></w:p>'
+  )
+}
+
+function documentXml(
+  emissor: ImagemAssinatura | null,
+  contador: ImagemAssinatura | null,
+  rodape: ImagemAssinatura | null,
+): string {
   const corpo: string[] = PARAGRAFOS_MODELO.map(p)
   // data do modelo por último em PARAGRAFOS_MODELO; assinatura do emissor vem
   // entre a data e a PRIMEIRA linha do bloco (sobre a linha da empresa — como
-  // no gabarito assinado).
+  // no gabarito assinado). v0.0.705: um único espaço estreito entre a data e a
+  // assinatura (a imagem compacta já faz o papel do vão do gabarito).
   if (emissor) {
+    corpo.push(pEspaco(8))
     corpo.push(pAssinatura(emissor.relId, emissor.nome, emissor.docPrId, emissor.caixa))
   }
-  // ORDEM (v0.0.700): data → assinatura EMISSOR → linha+empresa+CNPJ →
-  // assinatura CONTADOR (sobre a 2ª linha, NOBILIS) → 2ª linha →
-  // NOBILIS/ALEXANDRE/CRC. Cada assinatura fica sobre a PRÓPRIA linha, separadas.
+  // ORDEM (v0.0.700/705): data → assinatura EMISSOR → linha+empresa+CNPJ →
+  // RODAPÉ NOBILIS (imagem logo+dados) → assinatura CONTADOR (sobre a 2ª
+  // linha, NOBILIS) → 2ª linha → NOBILIS/ALEXANDRE/CRC. Cada assinatura fica
+  // sobre a PRÓPRIA linha; o rodapé é IMAGEM (nunca texto recriado).
   const IDX_LINHA_CONTADOR = 4 // BLOCO_ASSINATURAS[4] = 2ª linha "____"
   BLOCO_ASSINATURAS.forEach((linha, i) => {
-    if (i === IDX_LINHA_CONTADOR && contador) {
-      corpo.push(pAssinatura(contador.relId, contador.nome, contador.docPrId, contador.caixa))
+    if (i === IDX_LINHA_CONTADOR) {
+      // v0.0.705: o rodapé NOBILIS entra ENTRE o bloco da empresa (CNPJ) e a
+      // assinatura do contador — igual à carta de referência.
+      if (rodape) {
+        corpo.push(pEspaco(6))
+        corpo.push(pAssinatura(rodape.relId, rodape.nome, rodape.docPrId, rodape.caixa))
+      }
+      if (contador) {
+        corpo.push(pAssinatura(contador.relId, contador.nome, contador.docPrId, contador.caixa))
+      }
     }
     corpo.push(p(linha))
   })
@@ -217,7 +287,7 @@ const RELS_RAIZ =
   '<Relationship Id="rIdDoc1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
   '</Relationships>'
 
-function relsDocumento(comAssinatura: boolean, comContador: boolean): string {
+function relsDocumento(comAssinatura: boolean, comContador: boolean, comRodape: boolean): string {
   const rels: string[] = []
   if (comAssinatura) {
     rels.push(
@@ -227,6 +297,12 @@ function relsDocumento(comAssinatura: boolean, comContador: boolean): string {
   if (comContador) {
     rels.push(
       '<Relationship Id="rIdAssinatura2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/assinatura-contador.png"/>',
+    )
+  }
+  // RODAPÉ NOBILIS — asset ÚNICO do projeto (v0.0.705), sempre presente
+  if (comRodape) {
+    rels.push(
+      '<Relationship Id="rIdRodapeNobilis" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/rodape-nobilis.png"/>',
     )
   }
   return (
@@ -265,7 +341,8 @@ async function baixarAssinaturaBytes(url: string): Promise<Uint8Array | null> {
 /**
  * Monta o .docx do MODELO NOVO (início do pipeline do gerador). O zip sai com
  * o texto literal + bloco de assinaturas + assinatura LIMPA do emissor (mesma
- * fonte das propostas, sobre a linha da empresa); o gerador aplica as
+ * fonte das propostas, sobre a linha da empresa) + RODAPÉ NOBILIS (imagem do
+ * asset ÚNICO, entre o bloco da empresa e o do contador); o gerador aplica as
  * substituições fill-in-place em word/document.xml sem tocar em nada além das
  * 3 âncoras. Se a imagem não puder ser lida (ex.: ambiente de teste), o modelo
  * sai sem a imagem — o texto do bloco permanece.
@@ -285,9 +362,12 @@ export async function montarZipModeloCarta(
 
   const comAssinatura = !!assinaturaBytes
   const comContador = !!contadorBytes
-  // Caixa EMU POR IMAGEM (nitidez): proporcional à resolução real do PNG
-  // (dimensões do IHDR), aspect ratio preservado, cap de 2× o tamanho de
-  // exibição — cada assinatura usa a própria resolução como fonte da caixa.
+  // RODAPÉ NOBILIS: PNG VÁLIDO (IHDR) do asset ÚNICO — inválido, o docx sai
+  // sem a imagem (texto do bloco permanece), nunca imagem quebrada no Word.
+  const comRodape = !!dimensaoPng(NOBILIS_RODAPE_PNG)
+  // Caixa EMU POR IMAGEM (nitidez): proporcional à resolução real do PNG,
+  // COMPACTA (v0.0.705): altura máx. 1,4 cm — cada assinatura usa a própria
+  // resolução como fonte da caixa, aspect ratio sempre preservado.
   const imagemEmissor: ImagemAssinatura | null =
     comAssinatura && assinaturaBytes
       ? {
@@ -306,16 +386,29 @@ export async function montarZipModeloCarta(
           caixa: caixaAssinaturaEmu(contadorBytes),
         }
       : null
+  const imagemRodape: ImagemAssinatura | null = comRodape
+    ? {
+        relId: 'rIdRodapeNobilis',
+        nome: 'rodape-nobilis.png',
+        docPrId: 3,
+        caixa: caixaRodapeNobilisEmu(NOBILIS_RODAPE_PNG),
+      }
+    : null
 
   zip.file('[Content_Types].xml', CONTENT_TYPES)
   zip.folder('_rels')!.file('.rels', RELS_RAIZ)
-  zip.folder('word')!.file('document.xml', documentXml(imagemEmissor, imagemContador))
-  zip.folder('word/_rels')!.file('document.xml.rels', relsDocumento(comAssinatura, comContador))
+  zip.folder('word')!.file('document.xml', documentXml(imagemEmissor, imagemContador, imagemRodape))
+  zip
+    .folder('word/_rels')!
+    .file('document.xml.rels', relsDocumento(comAssinatura, comContador, comRodape))
   if (comAssinatura && assinaturaBytes) {
     zip.folder('word/media')!.file('assinatura.png', assinaturaBytes)
   }
   if (comContador && contadorBytes) {
     zip.folder('word/media')!.file('assinatura-contador.png', contadorBytes)
+  }
+  if (comRodape) {
+    zip.folder('word/media')!.file('rodape-nobilis.png', NOBILIS_RODAPE_PNG)
   }
   return zip
 }

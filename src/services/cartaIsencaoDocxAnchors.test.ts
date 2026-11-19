@@ -18,6 +18,13 @@ import {
   PLACEHOLDER_RAZAO,
   PLACEHOLDER_DATA,
   caixaAssinaturaEmu,
+  caixaRodapeNobilisEmu,
+  dimensaoPng,
+  ASSINATURA_DOCX_EMU_ALTURA_MAX,
+  ASSINATURA_DOCX_EMU_MAX_W,
+  NOBILIS_RODAPE_PNG,
+  RODAPE_NOBILIS_EMU_W_MAX,
+  RODAPE_NOBILIS_EMU_H_MAX,
 } from '@/services/cartaIsencaoTemplateDocx'
 import { PNG_1PX } from './cartaIsencaoTemplateDocx.testutil'
 import { ASSINATURA_DOCX_W_PX, ASSINATURA_DOCX_H_PX } from '@/services/assinaturaEmissor'
@@ -267,53 +274,66 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
         return { zip: z, xml: await doc.async('string') }
       })()
 
-      // DUAS mídias embutidas (emissor + contador)
+      // TRÊS mídias embutidas (emissor + contador + RODAPÉ NOBILIS, v0.0.705)
       const media = zip.file(/^word\/media\//)
-      expect(media.length, 'mídias no pacote').toBe(2)
+      expect(media.length, 'mídias no pacote').toBe(3)
       expect(media.map((f) => f.name).sort()).toEqual([
         'word/media/assinatura-contador.png',
         'word/media/assinatura.png',
+        'word/media/rodape-nobilis.png',
       ])
       // bytes do asset do contador — originais, sem recompressão
       const bytesContador = await zip
         .file('word/media/assinatura-contador.png')!
         .async('uint8array')
       expect(bytesContador).toEqual(PNG_1PX)
-      // dois rels de imagem
+      // três rels de imagem
       const rels = await zip.file('word/_rels/document.xml.rels')!.async('string')
       expect(rels.includes('Target="media/assinatura.png"')).toBe(true)
       expect(rels.includes('Target="media/assinatura-contador.png"')).toBe(true)
+      expect(rels.includes('Target="media/rodape-nobilis.png"')).toBe(true)
 
-      // exatamente 2 imagens no doc
-      expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(2)
+      // exatamente 3 imagens no doc (emissor + contador + RODAPÉ NOBILIS)
+      expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(3)
 
-      // ORDEM: data < assinatura EMISSOR < 1ª linha (empresa) < assinatura
-      // CONTADOR < 2ª linha < NOBILIS (cada assinatura sobre a PRÓPRIA linha)
+      // ORDEM (v0.0.705): data < assinatura EMISSOR < 1ª linha (empresa) <
+      // CNPJ < RODAPÉ NOBILIS < assinatura CONTADOR < 2ª linha < NOBILIS
       const idxData = xml.lastIndexOf('São Paulo,')
       const idx1aImagem = xml.indexOf('<w:drawing>')
       const idx2aImagem = xml.indexOf('<w:drawing>', idx1aImagem + 1)
+      const idx3aImagem = xml.indexOf('<w:drawing>', idx2aImagem + 1)
       const idx1aLinha = xml.indexOf('________________________________________')
+      const idxCnpjBloco = xml.indexOf('CNPJ: 34.324.237/0001-40')
       const idxContadorAssin = xml.indexOf(TEXTO_CONTABILIDADE)
       const idx2aLinha = xml.indexOf('________________________________________', idx1aLinha + 1)
       expect(
         idxData > 0 &&
           idx1aImagem > idxData &&
           idx1aLinha > idx1aImagem &&
-          idx2aImagem > idx1aLinha &&
+          idxCnpjBloco > idx1aLinha &&
+          idx3aImagem > idxCnpjBloco &&
+          idx2aImagem > idx3aImagem &&
           idx2aImagem < idx2aLinha &&
           idxContadorAssin > idx2aLinha,
-        `ordem errada: data=${idxData} emissor=${idx1aImagem} 1ªlinha=${idx1aLinha} contador=${idx2aImagem} 2ªlinha=${idx2aLinha} contabilidade=${idxContadorAssin}`,
+        `ordem errada: data=${idxData} emissor=${idx1aImagem} 1ªlinha=${idx1aLinha} cnpj=${idxCnpjBloco} rodapé=${idx3aImagem} contador=${idx2aImagem} 2ªlinha=${idx2aLinha} contabilidade=${idxContadorAssin}`,
       ).toBe(true)
     } finally {
       fetchSpy.mockRestore()
     }
   })
 
-  it('modelo SEM assinatura resolvida sai sem <w:drawing> (texto do bloco permanece)', async () => {
+  it('modelo SEM assinatura resolvida: só o RODAPÉ NOBILIS entra (texto do bloco permanece)', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
     try {
-      const { xml } = await abrirModelo(null)
-      expect(xml.includes('<w:drawing>'), 'drawing presente sem assinatura').toBe(false)
+      const { zip, xml } = await abrirModelo(null)
+      // v0.0.705: o rodapé NOBILIS (asset ÚNICO) está SEMPRE no docx
+      expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(1)
+      expect(xml.includes('r:embed="rIdRodapeNobilis"'), 'rodapé ausente sem assinaturas').toBe(
+        true,
+      )
+      const media = zip.file(/^word\/media\//)
+      expect(media.length).toBe(1)
+      expect(media[0].name).toBe('word/media/rodape-nobilis.png')
       // bloco de assinaturas textual permanece (textos exatos do usuário)
       expect(xml.includes(TEXTO_CONTABILIDADE)).toBe(true)
       expect(xml.includes(TEXTO_CONTADOR)).toBe(true)
@@ -340,10 +360,13 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
 
       // fetch na fonte das propostas
       expect(fetchSpy).toHaveBeenCalledWith('/assinatura-rd.png')
-      // imagem embutida em word/media
+      // imagens embutidas em word/media (emissor + RODAPÉ NOBILIS, v0.0.705)
       const media = zip.file(/^word\/media\//)
-      expect(media.length, 'nenhuma mídia embutida').toBe(1)
-      expect(media[0].name).toBe('word/media/assinatura.png')
+      expect(media.length, 'mídias embutidas').toBe(2)
+      expect(media.map((f) => f.name).sort()).toEqual([
+        'word/media/assinatura.png',
+        'word/media/rodape-nobilis.png',
+      ])
       // rel + content-type png
       const rels = await zip.file('word/_rels/document.xml.rels')!.async('string')
       expect(rels.includes('Target="media/assinatura.png"')).toBe(true)
@@ -353,18 +376,17 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
       const doc = zip.file('word/document.xml')!
       const xml = await doc.async('string')
 
-      // EXATAMENTE UMA imagem (a do emissor) — nada de segunda imagem/2 mídias
-      expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(1)
+      // EXATAMENTE DUAS imagens (a do emissor + RODAPÉ NOBILIS)
+      expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(2)
 
-      // NITIDEZ (v0.0.700): caixa EMU = resolução real do PNG embutido (IHDR),
-      // com cap de 2× o tamanho de exibição — 1×1 px cai no mínimo do fallback
-      // (200 px de largura) porque a imagem não tem mais pixels que a caixa.
+      // COMPACTA (v0.0.705): altura da caixa = máximo de 1,4 cm; 1×1 px (ratio
+      // 1:1) é ampliado até a ALTURA MÁXIMA, com largura proporcional.
       const caixa = caixaAssinaturaEmu(PNG_1PX)
       expect(xml.includes(`cx="${caixa.cx}"`)).toBe(true)
       expect(xml.includes(`cy="${caixa.cy}"`)).toBe(true)
-      // cap: nunca maior que 2× (400 px @96dpi) nem menor que a caixa antiga
+      expect(caixa.cy).toBe(ASSINATURA_DOCX_EMU_ALTURA_MAX)
+      // cap de largura: nunca maior que 2× (400 px @96dpi)
       expect(caixa.cx).toBeLessThanOrEqual(ASSINATURA_DOCX_W_PX * 2 * 9525)
-      expect(caixa.cx).toBeGreaterThanOrEqual(ASSINATURA_DOCX_W_PX * 9525)
 
       // SEPARAÇÃO: a imagem fica ENTRE a data ("São Paulo,") e a PRIMEIRA
       // linha do bloco; a linha do contador (2ª "___") fica SEM imagem.
@@ -388,5 +410,51 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
     } finally {
       fetchSpy.mockRestore()
     }
+  })
+
+  /** PNG mínimo INVENTADO com dimensões IHDR específicas (só o cabeçalho). */
+  function pngComDimensoes(w: number, h: number): Uint8Array {
+    const bytes = new Uint8Array(26)
+    bytes.set(
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52],
+      0,
+    )
+    const dv = new DataView(bytes.buffer)
+    dv.setUint32(16, w)
+    dv.setUint32(20, h)
+    bytes.set([8, 6, 0, 0, 0], 24)
+    return bytes
+  }
+
+  it('assinaturas COMPACTAS (altura máx. 1,4 cm) e asset do RODAPÉ NOBILIS válido (v0.0.705)', () => {
+    // PNG inventado alto demais (200×600): altura capped em 1,4 cm, SEM achatar
+    const caixaAlta = caixaAssinaturaEmu(pngComDimensoes(200, 600))
+    expect(caixaAlta.cy).toBe(ASSINATURA_DOCX_EMU_ALTURA_MAX)
+    expect(caixaAlta.cx).toBe(Math.round(caixaAlta.cy / (600 / 200)))
+    expect(caixaAlta.cx).toBeLessThanOrEqual(ASSINATURA_DOCX_EMU_MAX_W)
+
+    // PNG inventado largo (1200×300): altura compacta, largura proporcional
+    const caixaLarga = caixaAssinaturaEmu(pngComDimensoes(1200, 300))
+    expect(caixaLarga.cy).toBeLessThanOrEqual(ASSINATURA_DOCX_EMU_ALTURA_MAX)
+    expect(caixaLarga.cx).toBeLessThanOrEqual(ASSINATURA_DOCX_EMU_MAX_W)
+    expect(caixaLarga.cx / caixaLarga.cy).toBeCloseTo(1200 / 300, 1)
+
+    // sem IHDR: proporção padrão do gabarito (200×75) na altura compacta
+    const caixaFallback = caixaAssinaturaEmu(new Uint8Array(10))
+    expect(caixaFallback.cy).toBe(ASSINATURA_DOCX_EMU_ALTURA_MAX)
+    expect(caixaFallback.cx).toBe(
+      Math.round((ASSINATURA_DOCX_EMU_ALTURA_MAX * ASSINATURA_DOCX_W_PX) / ASSINATURA_DOCX_H_PX),
+    )
+
+    // asset do RODAPÉ NOBILIS: PNG válido, horizontal (logo à esq. + texto à dir.)
+    const dimRodape = dimensaoPng(NOBILIS_RODAPE_PNG)
+    expect(dimRodape, 'asset do rodapé NOBILIS não é um PNG válido').not.toBeNull()
+    expect(dimRodape!.w).toBeGreaterThan(100)
+    expect(dimRodape!.w).toBeGreaterThan(dimRodape!.h)
+    // caixa: largura ~10,5 cm, aspect ratio da imagem preservado
+    const caixaRodape = caixaRodapeNobilisEmu(NOBILIS_RODAPE_PNG)
+    expect(caixaRodape.cx).toBeLessThanOrEqual(RODAPE_NOBILIS_EMU_W_MAX)
+    expect(caixaRodape.cy).toBeLessThanOrEqual(RODAPE_NOBILIS_EMU_H_MAX)
+    expect(caixaRodape.cx / caixaRodape.cy).toBeCloseTo(dimRodape!.w / dimRodape!.h, 2)
   })
 })
