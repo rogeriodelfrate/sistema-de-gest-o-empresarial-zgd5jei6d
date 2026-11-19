@@ -20,6 +20,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 
+// FORA DO CAMINHO DO BUILD (v0.0.712): gerar 3 PDFs com pdf-lib e inflar
+// streams com zlib estourou a memória do sandbox (exit 137) e o prebuild é
+// APENAS sync de versão/backend-config/sw. Este script roda somente sob flag
+// manual — RODE COM:
+//   VERIFICACOES_DEV=1 node scripts/verify-contract-pdf.mjs
+if (process.env.VERIFICACOES_DEV !== '1') {
+  console.log(
+    '[verify-contract-pdf] pulado no build — verificação manual: VERIFICACOES_DEV=1 node scripts/verify-contract-pdf.mjs',
+  )
+  process.exit(0)
+}
+
 // Cores da identidade visual RD Engenharia & Segurança
 const COLORS = {
   navyDark: rgb(15 / 255, 23 / 255, 42 / 255),

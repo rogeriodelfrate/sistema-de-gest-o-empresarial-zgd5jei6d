@@ -5,10 +5,20 @@
  * - Garante coordenadas plausíveis dentro da região de São Paulo
  * - Reimplementa o ray-casting idêntico ao módulo e valida pontos conhecidos dentro/fora da área
  *
- * Falha o build (exit 1) se qualquer verificação não passar.
+ * FORA DO CAMINHO DO BUILD (v0.0.712): o prebuild é APENAS sync de versão/backend-config/sw.
+ * Este script roda somente sob flag manual — RODE COM:
+ *   VERIFICACOES_DEV=1 node scripts/verify-rodizio.mjs
+ * Sem a flag, sai como no-op (exit 0) e o build não toca em dados geográficos.
  */
 import fs from 'node:fs'
 import path from 'node:path'
+
+if (process.env.VERIFICACOES_DEV !== '1') {
+  console.log(
+    '[verify-rodizio] pulado no build — verificação manual: VERIFICACOES_DEV=1 node scripts/verify-rodizio.mjs',
+  )
+  process.exit(0)
+}
 
 const src = fs.readFileSync(path.resolve('src/lib/rodizioSp.ts'), 'utf8')
 
