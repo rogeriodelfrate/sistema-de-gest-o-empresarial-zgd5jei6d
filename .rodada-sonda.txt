@@ -1,0 +1,1 @@
+Sonda de rodada: run_qa exige pelo menos uma escrita para iniciar. Arquivo fora de src, sem efeito no build.
