@@ -330,6 +330,8 @@ export function montarDocumentXmlCoberturaProtege(
     if (parceiro.nome) partes.push(P(R(parceiro.nome), { after0: true }))
     if (parceiro.cnpj) partes.push(P(R(`CNPJ: ${parceiro.cnpj}`), { after0: true }))
     if (parceiro.endereco) partes.push(P(R(parceiro.endereco), { after0: true }))
+    const contatoInfo = parceiro.contato.split(' — ').slice(1).join(' — ')
+    if (contatoInfo) partes.push(P(R(contatoInfo), { after0: true }))
   }
 
   // sectPr — A4 e margens byte a byte do dump (pgSz 11906×16838, top 3600).
