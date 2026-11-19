@@ -73,6 +73,7 @@ import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { SignatureUploadField } from '@/components/settings/SignatureUploadField'
 
 import {
   AccessLevel,
@@ -1775,6 +1776,17 @@ export default function SettingsPage() {
                         >
                           Restaurar Assinatura Manuscrita Padrão
                         </button>
+                        {/* Upload: abre o seletor de arquivos do sistema e grava a imagem escolhida (PNG/JPG) como data URL no campo assinatura_url */}
+                        <SignatureUploadField
+                          value={companyForm.assinatura_url}
+                          onChange={(dataUrl) =>
+                            setCompanyForm({ ...companyForm, assinatura_url: dataUrl })
+                          }
+                          buttonLabel="Subir arquivo…"
+                          replaceLabel="Trocar assinatura"
+                          allowClear
+                          clearLabel="Ocultar assinatura"
+                        />
                       </div>
                     </div>
                     {/* Container com fundo branco e linha pontilhada simulando a assinatura */}
@@ -1826,6 +1838,17 @@ export default function SettingsPage() {
                         }
                         placeholder="Caminho do asset (/assinatura-contador.png) ou URL externa"
                         className="h-9 text-xs flex-1 bg-white"
+                      />
+                      {/* Upload: abre o seletor de arquivos do sistema e grava a imagem escolhida (PNG/JPG) como data URL no campo assinatura_contador_url */}
+                      <SignatureUploadField
+                        value={companyForm.assinatura_contador_url}
+                        onChange={(dataUrl) =>
+                          setCompanyForm({ ...companyForm, assinatura_contador_url: dataUrl })
+                        }
+                        buttonLabel="Subir arquivo…"
+                        replaceLabel="Trocar assinatura"
+                        allowClear
+                        clearLabel="Ocultar assinatura"
                       />
                       <p className="text-[10px] text-slate-500">
                         Aparece sobre a linha do bloco NOBILIS ASSESSORIA CONTÁBIL / ALEXANDRE GOMES
