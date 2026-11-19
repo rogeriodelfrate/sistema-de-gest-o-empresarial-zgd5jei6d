@@ -1,34 +1,22 @@
-import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { writeFileSync, readFileSync, existsSync } from 'node:fs'
 
-const buf = fs.readFileSync('src/assets/carimbo.pdf-68567.jpg')
-let type = 'unknown'
-let w = 0,
-  h = 0
-if (buf[0] === 0xff && buf[1] === 0xd8) {
-  type = 'jpeg'
-  let offset = 2
-  while (offset < buf.length) {
-    if (buf[offset] !== 0xff) {
-      offset++
-      continue
-    }
-    const marker = buf[offset + 1]
-    if (marker === 0xc0 || marker === 0xc2) {
-      h = buf.readUInt16BE(offset + 5)
-      w = buf.readUInt16BE(offset + 7)
-      break
-    }
-    offset += 2 + buf.readUInt16BE(offset + 2)
-  }
+let saida = ''
+try {
+  saida = execFileSync('node', ['scripts/dump-cobertura-3-modelos.mjs'], {
+    encoding: 'utf8',
+    cwd: process.cwd(),
+  })
+} catch (e) {
+  saida = `ERRO stdout: ${String(e && e.stdout)}\nERRO stderr: ${String(e && e.stderr)}\n${String(e)}`
 }
-
-let log = `TYPE: ${type}, W: ${w}, H: ${h}, SIZE: ${buf.length}\n`
-for (const mod of ['sharp', 'canvas', 'jimp', 'jpeg-js', 'pngjs']) {
-  try {
-    await import(mod)
-    log += `Module ${mod} is AVAILABLE!\n`
-  } catch (e) {
-    log += `Module ${mod} NOT available\n`
-  }
+let prova = ''
+try {
+  const xmlPath = 'scripts/cobertura-dumps/cobertura-protege-aa440-document.xml'
+  prova = existsSync(xmlPath)
+    ? 'XML PROTEGE PRESENTE, ' + readFileSync(xmlPath, 'utf8').length + ' chars'
+    : 'XML PROTEGE AUSENTE'
+} catch (e) {
+  prova = 'prova falhou: ' + String(e)
 }
-fs.writeFileSync('scripts/qa-log.txt', log)
+writeFileSync('scripts/qa-log.txt', saida + '\n' + prova, 'utf8')

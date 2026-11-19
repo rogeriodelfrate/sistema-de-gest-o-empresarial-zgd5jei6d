@@ -10,9 +10,11 @@ import path from 'node:path'
  */
 
 async function prebuildSync() {
-  // TEMPORÁRIO (prova v0.0.685): dump do modelo Protege novo
+  // TEMPORÁRIO (etapa 1 Cobertura 3 layouts): dump dos 3 modelos em
+  // scripts/cobertura-dumps/ — o log vai para o console e o resultado para
+  // scripts/qa-log.txt (a automação lê os arquivos gravados).
   try {
-    await import('./dump-cobertura-template.mjs')
+    await import('./dump-cobertura-3-modelos.mjs')
   } catch (e) {
     console.warn('[prebuild-sync] dump falhou:', e)
   }

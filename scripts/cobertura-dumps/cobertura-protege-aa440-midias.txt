@@ -1,0 +1,2 @@
+word/media/image1.png — 5675 bytes
+word/media/image2.jpeg — 6013 bytes

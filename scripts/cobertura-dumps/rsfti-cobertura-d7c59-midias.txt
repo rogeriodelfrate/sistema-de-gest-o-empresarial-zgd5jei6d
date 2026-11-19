@@ -1,0 +1,4 @@
+word/media/image4.jpg — 1095437 bytes
+word/media/image3.png — 3466 bytes
+word/media/image2.emf — 15968 bytes
+word/media/image1.png — 6713 bytes
