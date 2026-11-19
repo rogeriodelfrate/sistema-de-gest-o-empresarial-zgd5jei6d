@@ -1,10 +1,14 @@
 /**
- * GERADOR FILL-IN-PLACE — Carta de Isenção (v0.0.691)
+ * GERADOR FILL-IN-PLACE — Carta de Isenção (v0.0.696)
  *
- * O modelo Word (src/assets/carta-de-isencao-escolas-4ac6f.docx) é preservado
- * INTEIRO: nenhuma parte é reconstruída, transcrita ou reformatada. Somente
- * TRÊS pontos mudam, por SUBSTITUIÇÃO LITERAL dos dados de exemplo do próprio
- * modelo (aspas curvas “ ” exatamente como no modelo):
+ * O modelo é o TEXTO LITERAL do usuário (fonte da verdade), montado em memória
+ * por cartaIsencaoTemplateDocx.ts — o arquivo antigo
+ * (src/assets/carta-de-isencao-escolas-4ac6f.docx) era uma CARTA PRONTA DE
+ * EXEMPLO de outra escola e foi EXCLUÍDO do projeto (regra permanente: modelo
+ * substituído = arquivo antigo excluído, nunca deixado ao lado).
+ *
+ * Somente TRÊS pontos mudam, por SUBSTITUIÇÃO LITERAL (aspas curvas do
+ * placeholder são REMOVIDAS junto com ele — o resultado sai SEM aspas):
  *   1. “Razão Social da Escola” (1ª ocorrência, sob o "Ilmo,") → razão social;
  *   2. “Razão Social da Escola” (2ª ocorrência, após "DECLARA à ") → razão social;
  *   3. “data de emissão” → data de emissão no formato dd/mm/aaaa.
@@ -14,12 +18,12 @@
  *  (inclusive "Lei nº 11.933 de 1008" preservado como está) — é byte a byte o
  *  do modelo, pois nenhuma substituição toca nessas âncoras.
  *
- * Sem hardcode de nome/CNPJ/CRC de assinante: o que não casa com o modelo
- * fica como está. Teste de âncoras: cartaIsencaoDocxAnchors.test.ts.
+ * Sem hardcode de nome/CNPJ/CRC de assinante fora do módulo do modelo: o que
+ * não casa com o modelo fica como está. Teste: cartaIsencaoDocxAnchors.test.ts.
  */
 
 import JSZip from 'jszip'
-import templateCarta from '@/assets/carta-de-isencao-escolas-4ac6f.docx?url'
+import { montarZipModeloCarta } from '@/services/cartaIsencaoTemplateDocx'
 import type { CustomerModel, CompanySettingsModel, InvoiceModel } from '@/types/erp'
 // (CompanySettingsModel mantido na entrada pública por compatibilidade de call sites)
 
@@ -107,29 +111,25 @@ interface Subst {
 
 /**
  * Mapa de substituições fill-in-place do modelo da Carta de Isenção.
- * Âncoras = textos de EXEMPLO do modelo Word (fonte da verdade: texto literal do
- * modelo colado pelo usuário, com as aspas CURVAS “ ”), validados pelo teste
- * cartaIsencaoDocxAnchors.test.ts contra o .docx real em src/assets/.
+ * Âncoras = placeholders LITERAIS do modelo novo (fonte da verdade: texto
+ * literal colado pelo usuário, com as aspas CURVAS “ ” fazendo PARTE do
+ * placeholder). A substituição remove as aspas JUNTO com o placeholder —
+ * o resultado final sai SEM aspas. A 1ª âncora cobre as 2 ocorrências da
+ * razão social (split/join global). Validado pelo teste
+ * cartaIsencaoDocxAnchors.test.ts contra o modelo montado em memória.
  * Nada mais muda — todo o resto (inclusive "Lei nº 11.933 de 1008" preservado
  * como está, e o BLOCO FINAL DE ASSINATURAS) sai byte a byte do modelo.
  */
 export const SUBSTITUICOES: Subst[] = [
-  // 1ª ocorrência: "Ilmo,\n“Razão Social da Escola”"
+  // razão social ×2 (cabeçalho sob "Ilmo," e corpo após "DECLARA à ")
   {
-    de: '“Razão Social da Escola”\nR.D.E DE ALMEIDA',
-    para: '“[[CLIENTE]]”\nR.D.E DE ALMEIDA',
-  },
-  // 2ª ocorrência: "...DECLARA à “Razão Social da Escola” , para fins..."
-  {
-    de: 'DECLARA à “Razão Social da Escola” , para fins',
-    para: 'DECLARA à “[[CLIENTE]]” , para fins',
-    umaVez: true,
+    de: '“Razão Social da Escola”',
+    para: '[[CLIENTE]]',
   },
   // data: "São Paulo, “data de emissão”" → dd/mm/aaaa
   {
-    de: 'São Paulo, “data de emissão”',
-    para: 'São Paulo, [[DATA_DDMMAAAA]]',
-    umaVez: true,
+    de: '“data de emissão”',
+    para: '[[DATA_DDMMAAAA]]',
   },
 ]
 
@@ -175,10 +175,9 @@ function resolverPlaceholders(para: string, valores: Record<string, string>): st
 export async function gerarCartaIsencaoDocx(
   options: CartaIsencaoDocxEntrada,
 ): Promise<CartaIsencaoDocxResultado> {
-  const resposta = await fetch(templateCarta)
-  if (!resposta.ok) throw new Error(`Falha ao carregar o modelo da carta (${resposta.status}).`)
-
-  const zip = await JSZip.loadAsync(await resposta.arrayBuffer())
+  // Modelo novo: TEXTO LITERAL do usuário, montado em memória (JSZip) — o
+  // arquivo antigo de exemplo foi EXCLUÍDO do projeto e não pode voltar.
+  const zip = await montarZipModeloCarta()
   const docPath = 'word/document.xml'
   const docFile = zip.file(docPath)
   if (!docFile) throw new Error('Modelo .docx inválido (sem word/document.xml).')

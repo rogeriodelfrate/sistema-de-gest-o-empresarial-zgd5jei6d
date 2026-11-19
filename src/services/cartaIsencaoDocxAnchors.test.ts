@@ -1,26 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import JSZip from 'jszip'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import {
   SUBSTITUICOES,
   escapeRegex,
   substituirComRuns,
   formatDataDdMmAaaa,
 } from '@/services/cartaIsencaoDocxGenerator'
+import {
+  montarZipModeloCarta,
+  PARAGRAFOS_MODELO,
+  BLOCO_ASSINATURAS,
+  PLACEHOLDER_RAZAO,
+  PLACEHOLDER_DATA,
+} from '@/services/cartaIsencaoTemplateDocx'
 import { textoDe } from '@/services/coberturaModeloAnchors.test'
 
 /**
- * v0.0.692 — teste de âncoras do modelo REAL da Carta de Isenção
- * (src/assets/carta-de-isencao-escolas-4ac6f.docx — ÚNICO modelo da carta).
+ * v0.0.696 — teste de âncoras do modelo NOVO da Carta de Isenção.
  *
- * Fonte da verdade das âncoras: texto literal do modelo colado pelo usuário.
- * Valida que o mapa SUBSTITUICOES do gerador (importado — zero drift) resolve
- * os 3 pontos do modelo e que TODO o resto — inclusive o BLOCO FINAL DE
- * ASSINATURAS — permanece byte a byte o do modelo.
+ * O modelo é o TEXTO LITERAL do usuário, montado em memória por
+ * cartaIsencaoTemplateDocx.ts (o arquivo antigo
+ * src/assets/carta-de-isencao-escolas-4ac6f.docx era uma CARTA PRONTA DE
+ * EXEMPLO de outra escola e foi EXCLUÍDO do projeto). O teste abre o zip
+ * montado (word/document.xml), valida que as âncoras existem, que o mapa
+ * SUBSTITUICOES do gerador (importado — zero drift) resolve os 3 pontos
+ * (razão social ×2 sem aspas + data dd/mm/aaaa), que não sobra placeholder
+ * e que o BLOCO FINAL DE ASSINATURAS permanece byte a byte o do modelo.
  */
-
-const CAMINHO = resolve(__dirname, '../assets/carta-de-isencao-escolas-4ac6f.docx')
 
 const ANCORAS_FIXAS = [
   'R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA',
@@ -39,31 +44,40 @@ const ANCORAS_FIXAS = [
   'CRC: 1SP019327-0-05',
 ]
 
+async function abrirModelo(): Promise<{ xml: string; textoPuro: string }> {
+  const zip = await montarZipModeloCarta()
+  const doc = zip.file('word/document.xml')
+  expect(doc).toBeTruthy()
+  const xml = await doc!.async('string')
+  return { xml, textoPuro: textoDe(xml) }
+}
+
 describe('âncoras do modelo da Carta de Isenção (especificação executável)', () => {
   it('word/document.xml existe e contém as âncoras fixas (texto preservado)', async () => {
-    const zip = await JSZip.loadAsync(readFileSync(CAMINHO))
-    const doc = zip.file('word/document.xml')
-    expect(doc).toBeTruthy()
-    const xml = await doc!.async('string')
-    const textoPuro = textoDe(xml)
+    const { textoPuro } = await abrirModelo()
 
     for (const fixa of ANCORAS_FIXAS) {
       expect(textoPuro.includes(fixa), `âncora fixa ausente no modelo: ${fixa}`).toBe(true)
     }
 
-    // dados de EXEMPLO que o gerador substitui (fill-in-place)
-    expect(textoPuro.includes('“Razão Social da Escola”'), 'exemplo razão social ausente').toBe(
-      true,
+    // placeholders LITERAIS do modelo novo (aspas curvas fazem parte deles)
+    expect(
+      (textoPuro.match(new RegExp(escapeRegex(PLACEHOLDER_RAZAO), 'g')) || []).length,
+      'placeholder de razão social deve aparecer 2 vezes',
+    ).toBe(2)
+    expect(textoPuro.includes(PLACEHOLDER_DATA), 'placeholder de data ausente').toBe(true)
+    // o texto literal do modelo não contém nomes de escola de exemplo
+    expect(textoPuro.includes('Vicente Amato Sobrinho'), 'nome da escola de exemplo presente').toBe(
+      false,
     )
-    expect(textoPuro.includes('“data de emissão”'), 'exemplo data ausente').toBe(true)
+    expect(textoPuro.includes('Neusa Conceição Stinchi'), 'escola de exemplo no corpo').toBe(false)
   })
 
-  it('SUBSTITUICOES do gerador casa com os dados de EXEMPLO do modelo real (fill-in-place resolve os 3 pontos)', async () => {
-    const zip = await JSZip.loadAsync(readFileSync(CAMINHO))
-    const xml = await zip.file('word/document.xml')!.async('string')
+  it('SUBSTITUICOES do gerador casa com os placeholders do modelo (fill-in-place resolve os 3 pontos, SEM aspas)', async () => {
+    const { xml } = await abrirModelo()
 
     const valores: Record<string, string> = {
-      CLIENTE: 'ESCOLA ESTADUAL TESTE A. B.',
+      CLIENTE: 'APM DA EMEF PROFESSOR CARLOS PASQUALE',
       DATA_DDMMAAAA: '19/06/2026',
     }
 
@@ -75,12 +89,12 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
       const antes = sai
       sai = substituirComRuns(sai, s.de, para, !!s.umaVez)
       if (sai !== antes) aplicadas.push(s.de)
-      // de = valor de exemplo do modelo: tem que existir no modelo real
+      // de = placeholder do modelo novo: tem que existir nele (zero drift)
       const textoPuro = textoDe(xml)
       expect(
         textoPuro.includes(s.de) ||
           new RegExp(escapeRegex(s.de).replace(/\s+/g, '\\s*')).test(textoPuro),
-        `âncora "${s.de}" do gerador NÃO existe no modelo real (drift)`,
+        `âncora "${s.de}" do gerador NÃO existe no modelo (drift)`,
       ).toBe(true)
     }
     expect(aplicadas.length, `nenhuma substituição aplicada: ${aplicadas.join(' | ')}`).toBe(
@@ -90,7 +104,7 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
     const textoSai = textoDe(sai)
     // as 2 ocorrências da razão social foram preenchidas
     expect(
-      (textoSai.match(/ESCOLA ESTADUAL TESTE A\. B\./g) || []).length,
+      (textoSai.match(/APM DA EMEF PROFESSOR CARLOS PASQUALE/g) || []).length,
       'razão social não aparece 2 vezes',
     ).toBe(2)
     // data dd/mm/aaaa aplicada (e a palavra "data de emissão" fora do modelo)
@@ -98,11 +112,12 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
     // nada de data por extenso (formato antigo do PDF) ter sido injetado
     expect(textoSai.includes('de Janeiro'), 'formato de data errado (por extenso)').toBe(false)
     expect(textoSai.includes('de Junho'), 'formato de data errado (por extenso)').toBe(false)
-    // nenhum placeholder sobra
+    // nenhum placeholder sobra — e NENHUMA ASPA CURVA sobra nos pontos trocados
     expect(textoSai.includes('Razão Social da Escola'), 'placeholder razão social sobrando').toBe(
       false,
     )
     expect(textoSai.includes('data de emissão'), 'placeholder data sobrando').toBe(false)
+    expect(textoSai.includes('“'), 'aspas curvas restantes no documento').toBe(false)
     // texto legal do modelo preservado como está (inclusive o erro de digitação)
     expect(textoSai.includes('Lei nº 11.933 de 1008'), 'texto legal do modelo foi alterado').toBe(
       true,
@@ -127,24 +142,23 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
   })
 
   it('bloco final de assinaturas sai BYTE A BYTE o do modelo', async () => {
-    const zip = await JSZip.loadAsync(readFileSync(CAMINHO))
-    const xmlOriginal = await zip.file('word/document.xml')!.async('string')
+    const { xml: xmlOriginal } = await abrirModelo()
 
     let sai = xmlOriginal
     for (const s of SUBSTITUICOES) {
       let para = s.para
       for (const [k, v] of Object.entries({
-        CLIENTE: 'ESCOLA ESTADUAL TESTE A. B.',
+        CLIENTE: 'APM DA EMEF PROFESSOR CARLOS PASQUALE',
         DATA_DDMMAAAA: '19/06/2026',
       }))
         para = para.split(`[[${k}]]`).join(v)
       sai = substituirComRuns(sai, s.de, para, !!s.umaVez)
     }
 
-    // Índice do fim da 2ª ocorrência substituída ("DECLARA à “X” , para fins"):
-    // tudo DEPOIS disso — data + BLOCO DE ASSINATURAS — tem que ser byte a byte
-    // o do modelo (o generator não toca em nada além das âncoras).
-    const FIM_2A = 'ESCOLA ESTADUAL TESTE A. B. , para fins'
+    // Tudo DEPOIS da 2ª ocorrência substituída ("PASQUALE , para fins") —
+    // data + BLOCO DE ASSINATURAS — tem que ser byte a byte o do modelo
+    // (o gerador não toca em nada além das âncoras).
+    const FIM_2A = 'PASQUALE , para fins'
     const FIM_2A_MODELO = '“Razão Social da Escola” , para fins'
     const idxFim2a = sai.indexOf(FIM_2A)
     expect(idxFim2a, '2ª ocorrência da razão social não encontrada').toBeGreaterThan(0)
@@ -154,6 +168,18 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
       sai.slice(idxFim2a + FIM_2A.length),
       'bloco final (data + assinaturas) divergiu do modelo',
     ).toBe(xmlOriginal.slice(idxFim2aModelo + FIM_2A_MODELO.length))
+  })
+
+  it('bloco de assinaturas do modelo carrega as linhas do gabarito, na ordem', async () => {
+    // fonte única: BLOCO_ASSINATURAS do módulo do modelo (sem hardcode no teste)
+    expect(BLOCO_ASSINATURAS.filter(Boolean).length).toBeGreaterThanOrEqual(6)
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain('R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA')
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain('34.324.237/0001-40')
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain('NOBRIL ASSESSORIA CONTÁBIL')
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain('ALCEMIR LUIZ CONTESINI')
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain('CRC: 1SP019327-0-05')
+    // e o parágrafo final do modelo é "São Paulo, “data de emissão”"
+    expect(PARAGRAFOS_MODELO[PARAGRAFOS_MODELO.length - 1]).toBe('São Paulo, ' + PLACEHOLDER_DATA)
   })
 
   it('formatDataDdMmAaaa emite dd/mm/aaaa no fuso de São Paulo', () => {
