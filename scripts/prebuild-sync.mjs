@@ -10,14 +10,9 @@ import path from 'node:path'
  */
 
 async function prebuildSync() {
-  // TEMPORÁRIO (etapa 1 Cobertura 3 layouts): dump dos 3 modelos em
-  // scripts/cobertura-dumps/ — o log vai para o console e o resultado para
-  // scripts/qa-log.txt (a automação lê os arquivos gravados).
-  try {
-    await import('./dump-cobertura-3-modelos.mjs')
-  } catch (e) {
-    console.warn('[prebuild-sync] dump falhou:', e)
-  }
+  // Cobertura 3 layouts: o dump dos 3 modelos já foi gravado em
+  // scripts/cobertura-dumps/ e é a fonte a partir de agora — o build NÃO
+  // abre mais os .docx reais (o dump estourava memória no prebuild).
   const rootDir = process.cwd()
   const pkgPath = path.join(rootDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))

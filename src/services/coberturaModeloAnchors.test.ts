@@ -1,22 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import JSZip from 'jszip'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { SUBSTITUICOES } from '@/services/coberturaDocxGenerator'
 
 /**
- * v0.0.690 — teste de âncoras do modelo REAL do Protege
- * (src/assets/cobertura-protege-aa440.docx — ÚNICO modelo Protege do projeto;
- *  o modelo ANTIGO c-377-26-cobertura-protege-d9340.docx foi EXCLUÍDO do projeto
- *  a pedido do usuário e não pode mais voltar).
+ * v0.0.710 — teste de âncoras do modelo REAL do Protege, contra o DUMP
+ * gravado (scripts/cobertura-dumps/cobertura-protege-aa440-document.xml).
+ * O build/QA NÃO abre mais o .docx real de src/assets/ (ler os 3 modelos
+ * estourava memória, exit 137) — os dumps são a fonte a partir de agora.
  *
- * O teste abre o modelo (word/document.xml via JSZip), verifica que as âncoras
- * e os dados de EXEMPLO existem no XML e valida que as regras do gerador
- * (SUBSTITUICOES importado do serviço — zero drift) produzem o documento
- * correto: só os 4 pontos mudam, nada de data ISO, nada de cenário injetado.
+ * O teste lê o XML já extraído, verifica que as âncoras e os dados de
+ * EXEMPLO existem no XML e valida que as regras do gerador (SUBSTITUICOES
+ * importado do serviço — zero drift) produzem o documento correto: só os
+ * 4 pontos mudam, nada de data ISO, nada de cenário injetado.
  */
 
-const CAMINHO = resolve(__dirname, '../assets/cobertura-protege-aa440.docx')
+const CAMINHO = resolve(
+  __dirname,
+  '../../scripts/cobertura-dumps/cobertura-protege-aa440-document.xml',
+)
 
 /** Texto visível (runs <w:t>) de um trecho de XML Word. */
 export function textoDe(xml: string): string {
@@ -97,11 +99,9 @@ function fmtMoeda(v: number): string {
 }
 
 describe('âncoras do modelo Protege (especificação executável)', () => {
-  it('word/document.xml contém as âncoras esperadas', async () => {
-    const zip = await JSZip.loadAsync(readFileSync(CAMINHO))
-    const doc = zip.file('word/document.xml')
-    expect(doc).toBeTruthy()
-    const xml = await doc!.async('string')
+  it('word/document.xml contém as âncoras esperadas', () => {
+    const xml = readFileSync(CAMINHO, 'utf8')
+    expect(xml.length, 'dump vazio').toBeGreaterThan(0)
 
     // Cabeçalho fixo do parceiro — NUNCA pode ser alterado pelo gerador
     for (const fixa of [
@@ -117,7 +117,7 @@ describe('âncoras do modelo Protege (especificação executável)', () => {
     }
 
     // Dados de EXEMPLO que o gerador substitui (fill-in-place) — extraídos do
-    // modelo real via scripts/dump-cobertura-template.mjs
+    // modelo real e gravados no dump scripts/cobertura-dumps/
     const exemplos = [
       'Proposta Comercial  N° ',
       'APM DA EMEF PROFESSOR CARLOS PASQUALE',
@@ -133,9 +133,8 @@ describe('âncoras do modelo Protege (especificação executável)', () => {
     }
   })
 
-  it('SUBSTITUICOES do gerador casa com os dados de EXEMPLO do modelo real (fill-in-place resolve os 4 pontos)', async () => {
-    const zip = await JSZip.loadAsync(readFileSync(CAMINHO))
-    const xml = await zip.file('word/document.xml')!.async('string')
+  it('SUBSTITUICOES do gerador casa com os dados de EXEMPLO do modelo real (fill-in-place resolve os 4 pontos)', () => {
+    const xml = readFileSync(CAMINHO, 'utf8')
 
     // dados da proposta 408/26 (os mesmos que o usuário usa)
     const valores: Record<string, string> = {
@@ -160,7 +159,7 @@ describe('âncoras do modelo Protege (especificação executável)', () => {
       const antes = sai
       sai = substituirComRuns(sai, s.de, para, !!s.umaVez)
       if (sai !== antes) aplicadas.push(s.de)
-      // de = valor de exemplo do modelo: tem que estar no modelo real
+      // de = valor de exemplo do modelo: tem que estar no dump do modelo real
       const textoPuro = xml.replace(/<[^>]+>/g, '') + xml
       expect(
         textoPuro.includes(s.de) ||
@@ -190,7 +189,7 @@ describe('âncoras do modelo Protege (especificação executável)', () => {
     expect(sai.includes('[[CLIENTE]]'), 'placeholder [[CLIENTE]] restante').toBe(false)
   })
 
-  it('itens ×percentual (round2 POR ITEM) casam com o modelo real com tolerância de 1 centavo', async () => {
+  it('itens ×percentual (round2 POR ITEM) casam com o modelo real com tolerância de 1 centavo', () => {
     // itens reais da 408/26 (verificados no banco — quote_items de n8gklgbixyrodi6)
     const ITENS = [
       { qtd: 5, unit: 217.98, sub: 1089.9 },
