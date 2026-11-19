@@ -7,6 +7,7 @@ import {
 } from '@/services/cartaIsencaoDocxGenerator'
 import {
   ASSINATURA_PADRAO_URL,
+  ASSINATURA_CONTADOR_PADRAO_URL,
   resolverAssinaturaEmissor,
   resolverAssinaturaContador,
 } from '@/services/assinaturaEmissor'
@@ -36,8 +37,16 @@ import { textoDe } from '@/services/coberturaModeloAnchors.test'
  * v0.0.697: a assinatura do emissor usa a MESMA FONTE das propostas
  * (resolverAssinaturaEmissor → /assinatura-rd.png, PNG transparente; nunca o
  * carimbo digitalizado) e fica SOBRE a linha da empresa, com a linha do
- * contador (NOBRIL/CONTESINI) separada, sem imagem.
+ * contador separada. v0.0.702: nomes do bloco final corrigidos conforme texto
+ * literal do usuário (NOBILIS / ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5) e o
+ * contador passa a ter asset padrão (/assinatura-contador.png) — 2 imagens.
  */
+
+// Textos do bloco final — EXATAMENTE como enviados pelo usuário (v0.0.702).
+export const TEXTO_EMPRESA = 'R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA'
+export const TEXTO_CNPJ = 'CNPJ: 34.324.237/0001-40'
+export const TEXTO_CONTABILIDADE = 'NOBILIS ASSESSORIA CONTÁBIL'
+export const TEXTO_CONTADOR = 'ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5'
 
 const ANCORAS_FIXAS = [
   'R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA',
@@ -51,17 +60,19 @@ const ANCORAS_FIXAS = [
   'art. 32 da Lei nº 9.430, de 1996',
   'art. 299 do Código Penal',
   'art. 1º da Lei nº 8.137, de 27 de dezembro de 1990',
-  'NOBRIL ASSESSORIA CONTÁBIL',
-  'ALCEMIR LUIZ CONTESINI',
-  'CRC: 1SP019327-0-05',
+  TEXTO_CONTABILIDADE,
+  TEXTO_CONTADOR,
 ]
 
-async function abrirModelo(assinaturaUrl?: string | null): Promise<{
+async function abrirModelo(
+  assinaturaUrl?: string | null,
+  assinaturaContadorUrl?: string | null,
+): Promise<{
   xml: string
   textoPuro: string
   zip: Awaited<ReturnType<typeof montarZipModeloCarta>>
 }> {
-  const zip = await montarZipModeloCarta(assinaturaUrl)
+  const zip = await montarZipModeloCarta(assinaturaUrl, assinaturaContadorUrl)
   const doc = zip.file('word/document.xml')
   expect(doc).toBeTruthy()
   const xml = await doc!.async('string')
@@ -147,12 +158,8 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
       textoSai.includes('eventual desenquadramento da presente situação e está ciente'),
       '2º parágrafo do modelo foi alterado (meio)',
     ).toBe(true)
-    // bloco de assinaturas permanece intacto
-    for (const fixa of [
-      'NOBRIL ASSESSORIA CONTÁBIL',
-      'ALCEMIR LUIZ CONTESINI',
-      'CRC: 1SP019327-0-05',
-    ]) {
+    // bloco de assinaturas permanece intacto (textos EXATOS do usuário, v0.0.702)
+    for (const fixa of [TEXTO_EMPRESA, TEXTO_CNPJ, TEXTO_CONTABILIDADE, TEXTO_CONTADOR]) {
       expect(textoSai.includes(fixa), `assinatura perdida: ${fixa}`).toBe(true)
     }
   })
@@ -189,11 +196,14 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
   it('bloco de assinaturas do modelo carrega as linhas do gabarito, na ordem', async () => {
     // fonte única: BLOCO_ASSINATURAS do módulo do modelo (sem hardcode no teste)
     expect(BLOCO_ASSINATURAS.filter(Boolean).length).toBeGreaterThanOrEqual(6)
-    expect(BLOCO_ASSINATURAS.join('\n')).toContain('R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA')
-    expect(BLOCO_ASSINATURAS.join('\n')).toContain('34.324.237/0001-40')
-    expect(BLOCO_ASSINATURAS.join('\n')).toContain('NOBRIL ASSESSORIA CONTÁBIL')
-    expect(BLOCO_ASSINATURAS.join('\n')).toContain('ALCEMIR LUIZ CONTESINI')
-    expect(BLOCO_ASSINATURAS.join('\n')).toContain('CRC: 1SP019327-0-05')
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain(TEXTO_EMPRESA)
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain(TEXTO_CNPJ)
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain(TEXTO_CONTABILIDADE)
+    expect(BLOCO_ASSINATURAS.join('\n')).toContain(TEXTO_CONTADOR)
+    // nomes antigos (errados) NÃO podem voltar
+    expect(BLOCO_ASSINATURAS.join('\n')).not.toContain('NOBRIL')
+    expect(BLOCO_ASSINATURAS.join('\n')).not.toContain('CONTESINI')
+    expect(BLOCO_ASSINATURAS.join('\n')).not.toContain('1SP019327')
     // e o parágrafo final do modelo é "São Paulo, “data de emissão”"
     expect(PARAGRAFOS_MODELO[PARAGRAFOS_MODELO.length - 1]).toBe('São Paulo, ' + PLACEHOLDER_DATA)
   })
@@ -217,20 +227,27 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
     expect(ASSINATURA_PADRAO_URL).not.toContain('carimbo')
   })
 
-  it('resolverAssinaturaContador: sem imagem cadastrada = linha vazia; nunca carimbo', () => {
-    // vazio/undefined/'none' → null (linha do contador permanece SEM assinatura)
-    expect(resolverAssinaturaContador({ assinaturaContadorUrl: undefined })).toBeNull()
-    expect(resolverAssinaturaContador({ assinaturaContadorUrl: null })).toBeNull()
-    expect(resolverAssinaturaContador({ assinaturaContadorUrl: '  ' })).toBeNull()
+  it('resolverAssinaturaContador: vazio → asset padrão; none → oculta; nunca carimbo', () => {
+    // 'none' → null (oculta a linha do contador NUNCA com o carimbo)
     expect(resolverAssinaturaContador({ assinaturaContadorUrl: 'none' })).toBeNull()
-    // preenchida → ela mesma (sem fallback automático para o carimbo)
+    // vazio/undefined/null → asset padrão (assinatura do Alexandre, v0.0.704)
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: undefined })).toBe(
+      ASSINATURA_CONTADOR_PADRAO_URL,
+    )
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: null })).toBe(
+      ASSINATURA_CONTADOR_PADRAO_URL,
+    )
+    expect(resolverAssinaturaContador({ assinaturaContadorUrl: '  ' })).toBe(
+      ASSINATURA_CONTADOR_PADRAO_URL,
+    )
+    // preenchida → ela mesma (o cadastrado tem prioridade sobre o padrão)
     expect(resolverAssinaturaContador({ assinaturaContadorUrl: '/contador.png' })).toBe(
       '/contador.png',
     )
-    // o asset padrão do EMISSOR nunca é usado como fallback do contador
-    expect(resolverAssinaturaContador({ assinaturaContadorUrl: '' })).not.toBe(
-      ASSINATURA_PADRAO_URL,
-    )
+    // o asset padrão do EMISSOR nunca é usado como fonte do contador
+    expect(ASSINATURA_CONTADOR_PADRAO_URL).not.toBe(ASSINATURA_PADRAO_URL)
+    expect(ASSINATURA_CONTADOR_PADRAO_URL).not.toContain('carimbo')
+    expect(ASSINATURA_CONTADOR_PADRAO_URL).toBe('/assinatura-contador.png')
   })
 
   it('modelo COM assinatura do contador: 2 imagens, ordem data → emissor → empresa → contador', async () => {
@@ -255,6 +272,11 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
         'word/media/assinatura-contador.png',
         'word/media/assinatura.png',
       ])
+      // bytes do asset do contador — originais, sem recompressão
+      const bytesContador = await zip
+        .file('word/media/assinatura-contador.png')!
+        .async('uint8array')
+      expect(bytesContador).toEqual(PNG_1PX)
       // dois rels de imagem
       const rels = await zip.file('word/_rels/document.xml.rels')!.async('string')
       expect(rels.includes('Target="media/assinatura.png"')).toBe(true)
@@ -264,12 +286,12 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
       expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(2)
 
       // ORDEM: data < assinatura EMISSOR < 1ª linha (empresa) < assinatura
-      // CONTADOR < 2ª linha < NOBRIL (cada assinatura sobre a PRÓPRIA linha)
+      // CONTADOR < 2ª linha < NOBILIS (cada assinatura sobre a PRÓPRIA linha)
       const idxData = xml.lastIndexOf('São Paulo,')
       const idx1aImagem = xml.indexOf('<w:drawing>')
       const idx2aImagem = xml.indexOf('<w:drawing>', idx1aImagem + 1)
       const idx1aLinha = xml.indexOf('________________________________________')
-      const idxContadorAssin = xml.indexOf('NOBRIL ASSESSORIA CONTÁBIL')
+      const idxContadorAssin = xml.indexOf(TEXTO_CONTABILIDADE)
       const idx2aLinha = xml.indexOf('________________________________________', idx1aLinha + 1)
       expect(
         idxData > 0 &&
@@ -278,7 +300,7 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
           idx2aImagem > idx1aLinha &&
           idx2aImagem < idx2aLinha &&
           idxContadorAssin > idx2aLinha,
-        `ordem errada: data=${idxData} emissor=${idx1aImagem} 1ªlinha=${idx1aLinha} contador=${idx2aImagem} 2ªlinha=${idx2aLinha} nobril=${idxContadorAssin}`,
+        `ordem errada: data=${idxData} emissor=${idx1aImagem} 1ªlinha=${idx1aLinha} contador=${idx2aImagem} 2ªlinha=${idx2aLinha} contabilidade=${idxContadorAssin}`,
       ).toBe(true)
     } finally {
       fetchSpy.mockRestore()
@@ -290,15 +312,15 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
     try {
       const { xml } = await abrirModelo(null)
       expect(xml.includes('<w:drawing>'), 'drawing presente sem assinatura').toBe(false)
-      // bloco de assinaturas textual permanece
-      expect(xml.includes('NOBRIL ASSESSORIA CONTÁBIL')).toBe(true)
-      expect(xml.includes('CRC: 1SP019327-0-05')).toBe(true)
+      // bloco de assinaturas textual permanece (textos exatos do usuário)
+      expect(xml.includes(TEXTO_CONTABILIDADE)).toBe(true)
+      expect(xml.includes(TEXTO_CONTADOR)).toBe(true)
     } finally {
       fetchSpy.mockRestore()
     }
   })
 
-  it('modelo COM assinatura (fonte das propostas): 1 só imagem, sobre a linha do EMISSOR, contador separado', async () => {
+  it('modelo COM assinatura do emissor e contador "none": 1 só imagem, sobre a linha do EMISSOR', async () => {
     // PNG real (1×1 transparente) servido pelo fetch — simula /assinatura-rd.png
     const PNG_1PX = new Uint8Array([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
@@ -311,7 +333,8 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(PNG_1PX, { status: 200 }))
     try {
-      const { zip } = await abrirModelo(ASSINATURA_PADRAO_URL)
+      // contador 'none' explícito → só a imagem do emissor entra
+      const { zip } = await abrirModelo(ASSINATURA_PADRAO_URL, 'none')
 
       // fetch na fonte das propostas
       expect(fetchSpy).toHaveBeenCalledWith('/assinatura-rd.png')
@@ -346,7 +369,7 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
       const idxData = xml.lastIndexOf('São Paulo,')
       const idxAssinatura = xml.indexOf('<w:drawing>')
       const primeiraLinha = xml.indexOf('________________________________________')
-      const idxContador = xml.indexOf('NOBRIL ASSESSORIA CONTÁBIL')
+      const idxContador = xml.indexOf(TEXTO_CONTABILIDADE)
       // ordem correta: data < assinatura < 1ª linha < contador (linha do
       // contador depois de TODA a imagem — sem carimbo sobre o bloco contábil)
       expect(

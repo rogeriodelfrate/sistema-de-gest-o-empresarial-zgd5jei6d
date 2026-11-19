@@ -1803,12 +1803,12 @@ export default function SettingsPage() {
                   </p>
                 </div>
 
-                {/* Assinatura Manuscrita do CONTADOR (Carta de Isenção — bloco NOBRIL) */}
+                {/* Assinatura Manuscrita do CONTADOR (Carta de Isenção — bloco NOBILIS) */}
                 <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                       <PenTool className="h-4 w-4 text-blue-800" /> Assinatura do Contador (Carta de
-                      Isenção — NOBRIL)
+                      Isenção — NOBILIS)
                     </Label>
                     <span className="text-[10px] text-slate-500">
                       PNG com fundo transparente, alta resolução
@@ -1824,12 +1824,13 @@ export default function SettingsPage() {
                             assinatura_contador_url: e.target.value,
                           })
                         }
-                        placeholder="Caminho do asset (/assinatura-contabilista.png) ou URL externa"
+                        placeholder="Caminho do asset (/assinatura-contador.png) ou URL externa"
                         className="h-9 text-xs flex-1 bg-white"
                       />
                       <p className="text-[10px] text-slate-500">
-                        Aparece sobre a linha do bloco NOBRIL ASSESSORIA CONTÁBIL / ALCEMIR LUIZ
-                        CONTESINI na Carta de Isenção (.docx). Vazio = linha permanece sem
+                        Aparece sobre a linha do bloco NOBILIS ASSESSORIA CONTÁBIL / ALEXANDRE GOMES
+                        MOREIRA CRC 1SP256327-O5 na Carta de Isenção (.docx). Vazio = usa a
+                        assinatura padrão (/assinatura-contador.png); "none" = linha permanece sem
                         assinatura (nunca usa o carimbo da empresa).
                       </p>
                     </div>

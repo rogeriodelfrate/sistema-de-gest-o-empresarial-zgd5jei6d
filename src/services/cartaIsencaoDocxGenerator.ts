@@ -13,8 +13,9 @@
  *   2. “Razão Social da Escola” (2ª ocorrência, após "DECLARA à ") → razão social;
  *   3. “data de emissão” → data de emissão no formato dd/mm/aaaa.
  * TODO O RESTO — inclusive o BLOCO FINAL DE ASSINATURAS (linhas de assinatura,
- *  dados da empresa R.D.E. DE ALMEIDA CNPJ 34.324.237/0001-40 e do contabilista
- *  NOBRIL/ALCEMIR LUIZ CONTESINI CRC 1SP019327-0-05) e o texto do modelo
+ *  dados da empresa R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA CNPJ
+ *  34.324.237/0001-40 e do contabilista NOBILIS ASSESSORIA CONTÁBIL /
+ *  ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5) e o texto do modelo
  *  (inclusive "Lei nº 11.933 de 1008" preservado como está) — é byte a byte o
  *  do modelo, pois nenhuma substituição toca nessas âncoras.
  *
@@ -23,7 +24,9 @@
  * /assinatura-rd.png, PNG com fundo transparente) posicionada SOBRE a linha do
  * emissor em caixa 200×75 px, como no RDDocumentLayout. O carimbo digitalizado
  * (carimbo.pdf-68567.jpg) NÃO entra mais no .docx. A assinatura do CONTADOR
- * (NOBRIL) permanece separada, sobre a PRÓPRIA linha (2ª linha do bloco).
+ * (NOBILIS — Alexandre) fica separada, sobre a PRÓPRIA linha (2ª linha do
+ * bloco): assinatura_contador_url, e com o campo vazio o ASSET PADRÃO
+ * /assinatura-contador.png (v0.0.704) — 'none' oculta; nunca o carimbo.
  *
  * Sem hardcode de nome/CNPJ/CRC de assinante fora do módulo do modelo: o que
  * não casa com o modelo fica como está. Teste: cartaIsencaoDocxAnchors.test.ts.
@@ -187,6 +190,8 @@ export async function gerarCartaIsencaoDocx(
   // arquivo antigo de exemplo foi EXCLUÍDO do projeto e não pode voltar.
   // Assinatura do emissor = mesma fonte/método das propostas (assinatura_url
   // da empresa, fallback no PNG transparente oficial) — nunca o carimbo foto.
+  // Assinatura do contador = assinatura_contador_url; vazio → asset padrão
+  // (assinatura do Alexandre) — 'none' oculta; nunca o carimbo.
   const zip = await montarZipModeloCarta(
     options.company?.assinatura_url,
     options.company?.assinatura_contador_url,

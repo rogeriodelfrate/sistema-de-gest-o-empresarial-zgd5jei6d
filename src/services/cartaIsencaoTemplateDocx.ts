@@ -14,8 +14,8 @@
  * pelo gerador): “Razão Social da Escola” (×2) e “data de emissão”.
  *
  * BLOCO FINAL DE ASSINATURAS: dados do gabarito real (empresa R.D.E DE ALMEIDA
- * ENGENHARIA & SEGURANÇA, CNPJ 34.324.237/0001-40; contabilidade NOBRIL
- * ASSESSORIA CONTÁBIL / ALCEMIR LUIZ CONTESINI / CRC: 1SP019327-0-05). A
+ * ENGENHARIA & SEGURANÇA, CNPJ 34.324.237/0001-40; contabilidade NOBILIS
+ * ASSESSORIA CONTÁBIL / ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5). A
  * ASSINATURA do emissor usa a MESMA FONTE das propostas/OS — o PNG com fundo
  * transparente resolvido por resolverAssinaturaEmissor (company.assinatura_url
  * → /assinatura-rd.png) — embutida em word/media/ e posicionada SOBRE a linha
@@ -36,16 +36,25 @@ import {
 export const PLACEHOLDER_RAZAO = '“Razão Social da Escola”'
 export const PLACEHOLDER_DATA = '“data de emissão”'
 
-/** Bloco final de assinaturas (linhas fixas do gabarito, na ordem do modelo). */
+/** Bloco final de assinaturas (linhas fixas do gabarito, na ordem do modelo) —
+ * v0.0.703: nomes CORRIGIDOS conforme texto literal do usuário (o bloco anterior
+ * tinha NOBRIL/ALCEMIR LUIZ CONTESINI/CRC 1SP019327-0-05, que estavam errados):
+ *   R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA / CNPJ: 34.324.237/0001-40
+ *   NOBILIS ASSESSORIA CONTÁBIL / ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5
+ * Layout (linhas de assinatura, espaçamentos, ordem) permanece byte a byte. */
+export const TEXTO_EMPRESA_LINHA = 'R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA'
+export const TEXTO_CNPJ_LINHA = 'CNPJ: 34.324.237/0001-40'
+export const TEXTO_CONTABILIDADE_LINHA = 'NOBILIS ASSESSORIA CONTÁBIL'
+export const TEXTO_CONTADOR_LINHA = 'ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5'
+
 export const BLOCO_ASSINATURAS: string[] = [
   '________________________________________',
-  'R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA',
-  'CNPJ: 34.324.237/0001-40',
+  TEXTO_EMPRESA_LINHA,
+  TEXTO_CNPJ_LINHA,
   '',
   '________________________________________',
-  'NOBRIL ASSESSORIA CONTÁBIL',
-  'ALCEMIR LUIZ CONTESINI',
-  'CRC: 1SP019327-0-05',
+  TEXTO_CONTABILIDADE_LINHA,
+  TEXTO_CONTADOR_LINHA,
 ]
 
 /** Texto LITERAL do modelo novo — parágrafos, na ordem (sem o bloco de assinaturas). */
@@ -172,8 +181,8 @@ function documentXml(emissor: ImagemAssinatura | null, contador: ImagemAssinatur
     corpo.push(pAssinatura(emissor.relId, emissor.nome, emissor.docPrId, emissor.caixa))
   }
   // ORDEM (v0.0.700): data → assinatura EMISSOR → linha+empresa+CNPJ →
-  // assinatura CONTADOR (sobre a 2ª linha, NOBRIL/CONTESINI) → 2ª linha →
-  // NOBRIL/ALCEMIR/CRC. Cada assinatura fica sobre a PRÓPRIA linha, separadas.
+  // assinatura CONTADOR (sobre a 2ª linha, NOBILIS) → 2ª linha →
+  // NOBILIS/ALEXANDRE/CRC. Cada assinatura fica sobre a PRÓPRIA linha, separadas.
   const IDX_LINHA_CONTADOR = 4 // BLOCO_ASSINATURAS[4] = 2ª linha "____"
   BLOCO_ASSINATURAS.forEach((linha, i) => {
     if (i === IDX_LINHA_CONTADOR && contador) {
@@ -239,7 +248,15 @@ async function baixarAssinaturaBytes(url: string): Promise<Uint8Array | null> {
     const resp = await fetch(url)
     if (!resp.ok) return null
     const bytes = new Uint8Array(await resp.arrayBuffer())
-    return bytes.length > 4 ? bytes : null
+    // Só embute PNG VÁLIDO (assinatura IHDR) — conteúdo não-PNG (ex.: SVG
+    // textual, HTML de erro) NUNCA entra como "assinatura.png" no pacote:
+    // o Word mostraria imagem quebrada. Sem PNG válido → sai sem imagem
+    // (o texto do bloco permanece, comportamento já previsto).
+    if (!dimensaoPng(bytes)) {
+      console.warn(`[cartaIsencao] assinatura em ${url} não é um PNG válido — embutida ignorada.`)
+      return null
+    }
+    return bytes
   } catch (_) {
     return null
   }
