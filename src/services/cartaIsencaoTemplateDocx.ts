@@ -27,9 +27,11 @@
  * RODAPÉ NOBILIS (v0.0.705): entre o bloco da empresa (linha + R.D.E + CNPJ) e
  * o bloco do contador entra a IMAGEM do rodapé da assessoria contábil (logo +
  * dados juntos, fundo branco) — asset ÚNICO importado abaixo, vindo do modelo
- * de referência; NUNCA transcrita em texto. ASSINATURAS COMPACTAS (v0.0.705):
- * altura máxima ~1,4 cm (ASSINATURA_DOCX_EMU_ALTURA_MAX, proporção preservada)
- * e espaçamentos do bloco final reduzidos para a carta caber em 1 página A4.
+ * de referência; NUNCA transcrita em texto. ASSINATURAS (v0.0.706): o usuário
+ * achou as caixas de 1,4 cm pequenas demais — a altura máxima subiu para
+ * ~2,3 cm (ASSINATURA_DOCX_EMU_ALTURA_MAX, proporção preservada, cap de
+ * largura mantido); os espaçamentos verticais do bloco final continuam os
+ * reduzidos da v0.0.705 e a carta continua em 1 página A4.
  */
 import JSZip from 'jszip'
 import {
@@ -126,15 +128,17 @@ export function dimensaoPng(bytes: Uint8Array): { w: number; h: number } | null 
  * Caixa EMU da assinatura NO .docx — NITIDEZ (v0.0.700) + COMPACTA (v0.0.705).
  *
  * v0.0.700: a caixa saiu de 200×75 px fixos para ser proporcional à resolução
- * da imagem embutida (nitidez). v0.0.705: assinaturas grandes demais empurravam
- * o bloco da empresa para o meio da página e o contador para a 2ª página — a
- * caixa agora tem ALTURA MÁXIMA de ~1,4 cm (ASSINATURA_DOCX_EMU_ALTURA_MAX),
- * SEMPRE com o aspect ratio real da imagem preservado (h = w × ratio; nunca
+ * da imagem embutida (nitidez). v0.0.705: altura máx. ~1,4 cm (compacta).
+ * v0.0.706: o usuário pediu assinaturas VISIVELMENTE maiores, sem extrapolar
+ * a página — a ALTURA MÁXIMA subiu para 828000 EMU ≈ 2,3 cm @96dpi, SEMPRE
+ * com o aspect ratio real da imagem preservado (h = w × ratio; nunca
  * achata), com cap de largura mantido (3810000 EMU = 2× 200 px @96dpi).
+ * Página A4 (margens 1418 twips): sobra ~9 cm depois do texto legal — as
+ * duas assinaturas a 2,3 cm + rodapé a 4 cm continuam em 1 página.
  */
 export const ASSINATURA_DOCX_EMU_MAX_W = ASSINATURA_DOCX_W_PX * 2 * 9525 // 3810000
-/** Altura máxima da assinatura no .docx: 504000 EMU = 1,4 cm @96dpi. */
-export const ASSINATURA_DOCX_EMU_ALTURA_MAX = 504000
+/** Altura máxima da assinatura no .docx: 828000 EMU = 2,3 cm @96dpi (v0.0.706). */
+export const ASSINATURA_DOCX_EMU_ALTURA_MAX = 828000
 
 export function caixaAssinaturaEmu(bytes: Uint8Array): { cx: number; cy: number } {
   const dim = dimensaoPng(bytes)

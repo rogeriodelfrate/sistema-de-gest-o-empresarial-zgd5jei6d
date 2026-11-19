@@ -169,6 +169,7 @@ export default function SettingsPage() {
     logo_url: '',
     assinatura_url: rdAssinaturaUrl,
     assinatura_contador_url: '',
+    carimbo_contabilidade_url: '',
     texto_padrao_proposta: '',
     texto_padrao_garantia: '',
     texto_padrao_pagamento: '',
@@ -435,6 +436,7 @@ export default function SettingsPage() {
           logo_url: res[0].logo_url || rdLogoUrl,
           assinatura_url: res[0].assinatura_url || rdAssinaturaUrl,
           assinatura_contador_url: res[0].assinatura_contador_url || '',
+          carimbo_contabilidade_url: res[0].carimbo_contabilidade_url || '',
           texto_padrao_proposta: res[0].texto_padrao_proposta || '',
           texto_padrao_garantia: res[0].texto_padrao_garantia || '',
           texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
@@ -1875,6 +1877,66 @@ export default function SettingsPage() {
                         </>
                       ) : (
                         <span className="text-[10px] text-slate-400 italic">Sem assinatura</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Carimbo da CONTABILIDADE (Carta de Isenção — NOBILIS, v0.0.707) */}
+                <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <PenTool className="h-4 w-4 text-blue-800" /> Carimbo da Contabilidade (Carta
+                      de Isenção — NOBILIS)
+                    </Label>
+                    <span className="text-[10px] text-slate-500">
+                      Print/foto do celular é aceito — convertido para PNG com fundo transparente
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                    <div className="flex-1 w-full space-y-1">
+                      <Input
+                        value={companyForm.carimbo_contabilidade_url}
+                        onChange={(e) =>
+                          setCompanyForm({
+                            ...companyForm,
+                            carimbo_contabilidade_url: e.target.value,
+                          })
+                        }
+                        placeholder="Caminho do asset ou URL externa (opcional)"
+                        className="h-9 text-xs flex-1 bg-white"
+                      />
+                      {/* Mesmo mecanismo dos campos de assinatura: seletor de arquivos +
+                          conversão JPEG/WebP→PNG com fundo branco transparente */}
+                      <SignatureUploadField
+                        value={companyForm.carimbo_contabilidade_url}
+                        onChange={(dataUrl) =>
+                          setCompanyForm({ ...companyForm, carimbo_contabilidade_url: dataUrl })
+                        }
+                        buttonLabel="Subir carimbo…"
+                        replaceLabel="Trocar carimbo"
+                        allowClear
+                        clearLabel="Remover carimbo"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        Aparece SOBRE a linha do contador na Carta de Isenção (.docx), entre o
+                        rodapé NOBILIS e o texto NOBILIS ASSESSORIA CONTÁBIL / ALEXANDRE GOMES
+                        MOREIRA CRC 1SP256327-O5. Vazio = carta sai só com o texto (sem carimbo).
+                      </p>
+                    </div>
+                    <div className="h-16 w-40 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex flex-col items-center justify-center shrink-0 overflow-hidden relative">
+                      {companyForm.carimbo_contabilidade_url &&
+                      companyForm.carimbo_contabilidade_url !== 'none' ? (
+                        <>
+                          <img
+                            src={companyForm.carimbo_contabilidade_url}
+                            alt="Carimbo da Contabilidade"
+                            className="max-h-11 max-w-full object-contain z-10 relative"
+                          />
+                          <div className="w-4/5 border-b border-slate-300 absolute bottom-2" />
+                        </>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 italic">Sem carimbo</span>
                       )}
                     </div>
                   </div>

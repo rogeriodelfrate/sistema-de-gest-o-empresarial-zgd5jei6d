@@ -1,8 +1,7 @@
 /**
  * Fixtures de teste para o gerador docx da Carta de Isenção.
- * PNG 1×1 transparente INVENTADO (assim como PNG_1PX em
- * coberturaModeloAnchors.test.ts) — nunca dados do usuário.
- * Cabeçalho IHDR completo (largura/alto legíveis pelo parser do template).
+ * PNGs INVENTADOS (nunca dados do usuário) — cabeçalho IHDR completo
+ * (largura/altura legíveis pelo parser do template).
  */
 export const PNG_1PX = Uint8Array.from([
   0x89,
@@ -49,3 +48,25 @@ export const PNG_1PX = Uint8Array.from([
 ])
 
 export const PNG_2PX = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+/** PNG 1×1 em data URL (para os campos de assinatura/carimbo nos testes). */
+export const PNG_1PX_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+
+/**
+ * Data URL PNG GRANDE (>5000 chars) — PNG 1×1 real repetido. Usada para provar
+ * que o campo TEXT de 2.000.000 chars aceita data URL grande (mesma prova da
+ * migration do carimbo).
+ */
+export const PNG_GRANDE_DATA_URL =
+  'data:image/png;base64,' +
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='.repeat(
+    140,
+  )
+
+/** Fixtures nomeadas para os campos de mídia da carta. */
+export const LOCAL_FIXTURES = {
+  assinaturaEmissor: PNG_1PX_DATA_URL,
+  assinaturaContador: PNG_1PX_DATA_URL,
+  carimboContabilidade: PNG_GRANDE_DATA_URL,
+} as const

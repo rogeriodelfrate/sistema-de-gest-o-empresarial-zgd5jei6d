@@ -2460,6 +2460,8 @@ export interface CompanySettingsModel extends RecordModel {
   assinatura_url?: string
   /** Assinatura manuscrita do CONTADOR (Carta de Isenção — bloco NOBILIS). */
   assinatura_contador_url?: string
+  /** Carimbo da CONTABILIDADE (Carta de Isenção — embutido sobre a linha do contador, v0.0.707). */
+  carimbo_contabilidade_url?: string
   cnpj?: string
   ie?: string
   endereco?: string
