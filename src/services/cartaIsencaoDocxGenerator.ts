@@ -18,6 +18,13 @@
  *  (inclusive "Lei nº 11.933 de 1008" preservado como está) — é byte a byte o
  *  do modelo, pois nenhuma substituição toca nessas âncoras.
  *
+ * ASSINATURA DO EMISSOR (v0.0.697): MESMA FONTE e MESMO MÉTODO das propostas/OS
+ * — resolverAssinaturaEmissor (company.assinatura_url, "none" oculta, fallback
+ * /assinatura-rd.png, PNG com fundo transparente) posicionada SOBRE a linha do
+ * emissor em caixa 200×75 px, como no RDDocumentLayout. O carimbo digitalizado
+ * (carimbo.pdf-68567.jpg) NÃO entra mais no .docx. A assinatura do CONTADOR
+ * (NOBRIL) permanece separada, sobre a PRÓPRIA linha (2ª linha do bloco).
+ *
  * Sem hardcode de nome/CNPJ/CRC de assinante fora do módulo do modelo: o que
  * não casa com o modelo fica como está. Teste: cartaIsencaoDocxAnchors.test.ts.
  */
@@ -151,8 +158,9 @@ export function formatDataDdMmAaaa(dateVal?: string | Date | null): string {
 
 /**
  * Monta o mapa de substituições com os valores reais da fatura/cliente.
- * As âncoras (`de`) são os textos de EXEMPLO do modelo Word — validados pelo
- * teste cartaIsencaoDocxAnchors.test.ts contra o .docx em src/assets/.
+ * As âncoras (`de`) são os placeholders LITERAIS do modelo novo (aspas curvas
+ * fazem parte deles) — validados pelo teste cartaIsencaoDocxAnchors.test.ts
+ * contra o modelo montado em memória.
  */
 function montarSubstituicoes(nomeTomador: string, dataDdMmAaaa: string): Subst[] {
   const vals: Record<string, string> = {
@@ -177,7 +185,9 @@ export async function gerarCartaIsencaoDocx(
 ): Promise<CartaIsencaoDocxResultado> {
   // Modelo novo: TEXTO LITERAL do usuário, montado em memória (JSZip) — o
   // arquivo antigo de exemplo foi EXCLUÍDO do projeto e não pode voltar.
-  const zip = await montarZipModeloCarta()
+  // Assinatura do emissor = mesma fonte/método das propostas (assinatura_url
+  // da empresa, fallback no PNG transparente oficial) — nunca o carimbo foto.
+  const zip = await montarZipModeloCarta(options.company?.assinatura_url)
   const docPath = 'word/document.xml'
   const docFile = zip.file(docPath)
   if (!docFile) throw new Error('Modelo .docx inválido (sem word/document.xml).')

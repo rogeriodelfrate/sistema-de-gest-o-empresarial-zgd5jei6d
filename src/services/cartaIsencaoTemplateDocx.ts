@@ -1,5 +1,5 @@
 /**
- * MODELO NOVO da Carta de Isenção — construído em memória (JSZip), v0.0.695.
+ * MODELO NOVO da Carta de Isenção — construído em memória (JSZip), v0.0.697.
  *
  * O arquivo antigo (src/assets/carta-de-isencao-escolas-4ac6f.docx) era uma
  * CARTA PRONTA DE EXEMPLO de outra escola ("APM DA EMEF Com Vicente Amato
@@ -15,12 +15,21 @@
  *
  * BLOCO FINAL DE ASSINATURAS: dados do gabarito real (empresa R.D.E DE ALMEIDA
  * ENGENHARIA & SEGURANÇA, CNPJ 34.324.237/0001-40; contabilidade NOBRIL
- * ASSESSORIA CONTÁBIL / ALCEMIR LUIZ CONTESINI / CRC: 1SP019327-0-05) com a
- * imagem REAL do carimbo/assinatura (src/assets/carimbo.pdf-68567.jpg)
- * embutida em word/media/. Nenhum nome/CNPJ/CRC é hardcoded fora daqui.
+ * ASSESSORIA CONTÁBIL / ALCEMIR LUIZ CONTESINI / CRC: 1SP019327-0-05). A
+ * ASSINATURA do emissor usa a MESMA FONTE das propostas/OS — o PNG com fundo
+ * transparente resolvido por resolverAssinaturaEmissor (company.assinatura_url
+ * → /assinatura-rd.png) — embutida em word/media/ e posicionada SOBRE a linha
+ * do emissor (mesmo método do RDDocumentLayout: imagem acima da linha, caixa
+ * 200×75 px). O carimbo digitalizado (carimbo.pdf-68567.jpg, fundo cinza com
+ * CNPJ/endereço carimbados) NÃO entra no documento. Nenhum nome/CNPJ/CRC é
+ * hardcoded fora daqui.
  */
 import JSZip from 'jszip'
-import carimboUrl from '@/assets/carimbo.pdf-68567.jpg?url'
+import {
+  ASSINATURA_DOCX_H_PX,
+  ASSINATURA_DOCX_W_PX,
+  resolverAssinaturaEmissor,
+} from '@/services/assinaturaEmissor'
 
 /** Placeholders literais do modelo (aspas curvas — exatamente como no texto). */
 export const PLACEHOLDER_RAZAO = '“Razão Social da Escola”'
@@ -70,19 +79,25 @@ function p(texto: string): string {
   )
 }
 
-/** Parágrafo com a imagem do carimbo/assinatura real (inline, ~7,5×3,75 cm). */
-function pCarimbo(relationshipId: string): string {
-  const cx = '2857500'
-  const cy = '1428750'
+/**
+ * Parágrafo com a ASSINATURA LIMPA do emissor (mesma fonte das propostas),
+ * alinhada à esquerda SOBRE a própria linha de assinatura — o mesmo
+ * posicionamento do RDDocumentLayout (imagem acima da linha, caixa 200×75 px).
+ */
+function pAssinaturaEmissor(relationshipId: string): string {
+  // 200×75 px @96dpi → EMU (1 px = 9525 EMU) — mesmo recorte de tela do
+  // RDDocumentLayout (max-w-[200px] max-h-[75px]) nas propostas.
+  const cx = String(ASSINATURA_DOCX_W_PX * 9525)
+  const cy = String(ASSINATURA_DOCX_H_PX * 9525)
   return (
-    '<w:p><w:r><w:drawing>' +
+    '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:drawing>' +
     '<wp:inline distT="0" distB="0" distL="0" distR="0">' +
     `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    '<wp:docPr id="1" name="Carimbo Assinatura"/>' +
+    '<wp:docPr id="1" name="Assinatura Emissor"/>' +
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
     '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
     '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
-    '<pic:nvPicPr><pic:cNvPr id="1" name="Carimbo Assinatura"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:nvPicPr><pic:cNvPr id="1" name="Assinatura Emissor"/><pic:cNvPicPr/></pic:nvPicPr>' +
     `<pic:blipFill><a:blip r:embed="${relationshipId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
     `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
     '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
@@ -97,11 +112,13 @@ const NOMES_NO_NS = [
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',
 ].join(' ')
 
-function documentXml(carimboRel: string | null): string {
+function documentXml(assinaturaRel: string | null): string {
   const corpo: string[] = PARAGRAFOS_MODELO.map(p)
-  if (carimboRel) {
-    // carimbo/assinatura real acima da primeira linha do bloco
-    corpo.push(pCarimbo(carimboRel))
+  // data do modelo por último em PARAGRAFOS_MODELO; assinatura do emissor vem
+  // entre a data e a PRIMEIRA linha do bloco (sobre a linha da empresa — como
+  // no gabarito assinado; a linha do contador fica livre, separada).
+  if (assinaturaRel) {
+    corpo.push(pAssinaturaEmissor(assinaturaRel))
   }
   for (const linha of BLOCO_ASSINATURAS) corpo.push(p(linha))
   return (
@@ -121,6 +138,7 @@ const CONTENT_TYPES =
   '<Default Extension="xml" ContentType="application/xml"/>' +
   '<Default Extension="jpeg" ContentType="image/jpeg"/>' +
   '<Default Extension="jpg" ContentType="image/jpeg"/>' +
+  '<Default Extension="png" ContentType="image/png"/>' +
   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
   '</Types>'
 
@@ -130,11 +148,11 @@ const RELS_RAIZ =
   '<Relationship Id="rIdDoc1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
   '</Relationships>'
 
-function relsDocumento(comCarimbo: boolean): string {
+function relsDocumento(comAssinatura: boolean): string {
   const rels: string[] = []
-  if (comCarimbo) {
+  if (comAssinatura) {
     rels.push(
-      '<Relationship Id="rIdCarimbo1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/carimbo.jpg"/>',
+      '<Relationship Id="rIdAssinatura1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/assinatura.png"/>',
     )
   }
   return (
@@ -146,30 +164,44 @@ function relsDocumento(comCarimbo: boolean): string {
 }
 
 /**
- * Monta o .docx do MODELO NOVO (início do pipeline do gerador). O zip sai com
- * o texto literal + bloco de assinaturas + carimbo real; o gerador aplica as
- * substituições fill-in-place em word/document.xml sem tocar em nada além das
- * 3 âncoras. Se a imagem do carimbo não puder ser lida (ex.: ambiente de
- * teste), o modelo sai sem a imagem — o texto do bloco permanece.
+ * Baixa a imagem de assinatura resolvida (mesma fonte das propostas) e
+ * devolve os bytes; null se não puder ser lida (ex.: ambiente de teste).
+ * A extensão do arquivo remoto é normalizada para a do alvo em word/media/
+ * (assinatura.png) — o Word casa por [Content_Types], não por extensão real.
  */
-export async function montarZipModeloCarta(): Promise<JSZip> {
+async function baixarAssinaturaBytes(url: string): Promise<Uint8Array | null> {
+  try {
+    const resp = await fetch(url)
+    if (!resp.ok) return null
+    const bytes = new Uint8Array(await resp.arrayBuffer())
+    return bytes.length > 4 ? bytes : null
+  } catch (_) {
+    return null
+  }
+}
+
+/**
+ * Monta o .docx do MODELO NOVO (início do pipeline do gerador). O zip sai com
+ * o texto literal + bloco de assinaturas + assinatura LIMPA do emissor (mesma
+ * fonte das propostas, sobre a linha da empresa); o gerador aplica as
+ * substituições fill-in-place em word/document.xml sem tocar em nada além das
+ * 3 âncoras. Se a imagem não puder ser lida (ex.: ambiente de teste), o modelo
+ * sai sem a imagem — o texto do bloco permanece.
+ */
+export async function montarZipModeloCarta(assinaturaUrl?: string | null): Promise<JSZip> {
   const zip = new JSZip()
 
-  let carimboBytes: Uint8Array | null = null
-  try {
-    const resp = await fetch(carimboUrl)
-    if (resp.ok) carimboBytes = new Uint8Array(await resp.arrayBuffer())
-  } catch (_) {
-    carimboBytes = null
-  }
+  const alvo = resolverAssinaturaEmissor({ assinaturaUrl })
+  let assinaturaBytes: Uint8Array | null = null
+  if (alvo) assinaturaBytes = await baixarAssinaturaBytes(alvo)
 
-  const comCarimbo = !!carimboBytes && carimboBytes.length > 4
+  const comAssinatura = !!assinaturaBytes
   zip.file('[Content_Types].xml', CONTENT_TYPES)
   zip.folder('_rels')!.file('.rels', RELS_RAIZ)
-  zip.folder('word')!.file('document.xml', documentXml(comCarimbo ? 'rIdCarimbo1' : null))
-  zip.folder('word/_rels')!.file('document.xml.rels', relsDocumento(comCarimbo))
-  if (comCarimbo && carimboBytes) {
-    zip.folder('word/media')!.file('carimbo.jpg', carimboBytes)
+  zip.folder('word')!.file('document.xml', documentXml(comAssinatura ? 'rIdAssinatura1' : null))
+  zip.folder('word/_rels')!.file('document.xml.rels', relsDocumento(comAssinatura))
+  if (comAssinatura && assinaturaBytes) {
+    zip.folder('word/media')!.file('assinatura.png', assinaturaBytes)
   }
   return zip
 }

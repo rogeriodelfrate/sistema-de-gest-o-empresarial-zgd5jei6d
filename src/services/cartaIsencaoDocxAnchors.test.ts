@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   SUBSTITUICOES,
   escapeRegex,
   substituirComRuns,
   formatDataDdMmAaaa,
 } from '@/services/cartaIsencaoDocxGenerator'
+import { ASSINATURA_PADRAO_URL, resolverAssinaturaEmissor } from '@/services/assinaturaEmissor'
 import {
   montarZipModeloCarta,
   PARAGRAFOS_MODELO,
@@ -25,6 +26,10 @@ import { textoDe } from '@/services/coberturaModeloAnchors.test'
  * SUBSTITUICOES do gerador (importado — zero drift) resolve os 3 pontos
  * (razão social ×2 sem aspas + data dd/mm/aaaa), que não sobra placeholder
  * e que o BLOCO FINAL DE ASSINATURAS permanece byte a byte o do modelo.
+ * v0.0.697: a assinatura do emissor usa a MESMA FONTE das propostas
+ * (resolverAssinaturaEmissor → /assinatura-rd.png, PNG transparente; nunca o
+ * carimbo digitalizado) e fica SOBRE a linha da empresa, com a linha do
+ * contador (NOBRIL/CONTESINI) separada, sem imagem.
  */
 
 const ANCORAS_FIXAS = [
@@ -44,12 +49,16 @@ const ANCORAS_FIXAS = [
   'CRC: 1SP019327-0-05',
 ]
 
-async function abrirModelo(): Promise<{ xml: string; textoPuro: string }> {
-  const zip = await montarZipModeloCarta()
+async function abrirModelo(assinaturaUrl?: string | null): Promise<{
+  xml: string
+  textoPuro: string
+  zip: Awaited<ReturnType<typeof montarZipModeloCarta>>
+}> {
+  const zip = await montarZipModeloCarta(assinaturaUrl)
   const doc = zip.file('word/document.xml')
   expect(doc).toBeTruthy()
   const xml = await doc!.async('string')
-  return { xml, textoPuro: textoDe(xml) }
+  return { xml, textoPuro: textoDe(xml), zip }
 }
 
 describe('âncoras do modelo da Carta de Isenção (especificação executável)', () => {
@@ -185,5 +194,93 @@ describe('âncoras do modelo da Carta de Isenção (especificação executável)
   it('formatDataDdMmAaaa emite dd/mm/aaaa no fuso de São Paulo', () => {
     expect(formatDataDdMmAaaa('2026-06-19')).toBe('19/06/2026')
     expect(formatDataDdMmAaaa('2026-11-30T12:00:00.000Z')).toMatch(/^\d{2}\/\d{2}\/\d{4}$/)
+  })
+
+  it('assinatura do emissor usa a MESMA FONTE das propostas (resolverAssinaturaEmissor)', () => {
+    // mesma cadeia do RDDocumentLayout: "none" oculta, vazio → asset padrão
+    expect(resolverAssinaturaEmissor({ assinaturaUrl: 'none' })).toBeNull()
+    expect(resolverAssinaturaEmissor({ assinaturaUrl: '  ' })).toBe(ASSINATURA_PADRAO_URL)
+    expect(resolverAssinaturaEmissor({ assinaturaUrl: undefined })).toBe(ASSINATURA_PADRAO_URL)
+    expect(resolverAssinaturaEmissor({ assinaturaUrl: null })).toBe(ASSINATURA_PADRAO_URL)
+    expect(resolverAssinaturaEmissor({ assinaturaUrl: '/assinatura-custom.png' })).toBe(
+      '/assinatura-custom.png',
+    )
+    // asset padrão = o PNG transparente das propostas, NUNCA o carimbo foto
+    expect(ASSINATURA_PADRAO_URL).toBe('/assinatura-rd.png')
+    expect(ASSINATURA_PADRAO_URL).not.toContain('carimbo')
+  })
+
+  it('modelo SEM assinatura resolvida sai sem <w:drawing> (texto do bloco permanece)', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+    try {
+      const { xml } = await abrirModelo(null)
+      expect(xml.includes('<w:drawing>'), 'drawing presente sem assinatura').toBe(false)
+      // bloco de assinaturas textual permanece
+      expect(xml.includes('NOBRIL ASSESSORIA CONTÁBIL')).toBe(true)
+      expect(xml.includes('CRC: 1SP019327-0-05')).toBe(true)
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('modelo COM assinatura (fonte das propostas): 1 só imagem, sobre a linha do EMISSOR, contador separado', async () => {
+    // PNG real (1×1 transparente) servido pelo fetch — simula /assinatura-rd.png
+    const PNG_1PX = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+      0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00,
+      0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+      0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ])
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(PNG_1PX, { status: 200 }))
+    try {
+      const { zip } = await abrirModelo(ASSINATURA_PADRAO_URL)
+
+      // fetch na fonte das propostas
+      expect(fetchSpy).toHaveBeenCalledWith('/assinatura-rd.png')
+      // imagem embutida em word/media
+      const media = zip.file(/^word\/media\//)
+      expect(media.length, 'nenhuma mídia embutida').toBe(1)
+      expect(media[0].name).toBe('word/media/assinatura.png')
+      // rel + content-type png
+      const rels = await zip.file('word/_rels/document.xml.rels')!.async('string')
+      expect(rels.includes('Target="media/assinatura.png"')).toBe(true)
+      const ctypes = await zip.file('[Content_Types].xml')!.async('string')
+      expect(ctypes.includes('Extension="png"')).toBe(true)
+
+      const doc = zip.file('word/document.xml')!
+      const xml = await doc.async('string')
+
+      // EXATAMENTE UMA imagem (a do emissor) — nada de segunda imagem/2 mídias
+      expect((xml.match(/<w:drawing>/g) || []).length, 'nº de imagens no doc').toBe(1)
+
+      // tamanho = caixa 200×75 px do RDDocumentLayout (EMU = px × 9525)
+      expect(xml.includes('cx="1905000"')).toBe(true)
+      expect(xml.includes('cy="714375"')).toBe(true)
+
+      // SEPARAÇÃO: a imagem fica ENTRE a data ("São Paulo,") e a PRIMEIRA
+      // linha do bloco; a linha do contador (2ª "___") fica SEM imagem.
+      const idxData = xml.lastIndexOf('São Paulo,')
+      const idxAssinatura = xml.indexOf('<w:drawing>')
+      const primeiraLinha = xml.indexOf('________________________________________')
+      const idxContador = xml.indexOf('NOBRIL ASSESSORIA CONTÁBIL')
+      // ordem correta: data < assinatura < 1ª linha < contador (linha do
+      // contador depois de TODA a imagem — sem carimbo sobre o bloco contábil)
+      expect(
+        idxData > 0 &&
+          idxAssinatura > idxData &&
+          primeiraLinha > idxAssinatura &&
+          idxContador > primeiraLinha,
+        `ordem errada: data=${idxData} assinatura=${idxAssinatura} 1ªlinha=${primeiraLinha} contador=${idxContador}`,
+      ).toBe(true)
+      // nenhuma menção ao carimbo digitalizado no pacote do modelo
+      expect(rels.includes('carimbo')).toBe(false)
+      expect(ctypes.includes('carimbo')).toBe(false)
+      expect(xml.includes('Carimbo')).toBe(false)
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })
