@@ -1383,15 +1383,12 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       let valorServicosIntegral = 0
       let totalItensLidos = 0
 
+      // REC-069 (fix estrutural): guardar os itens lidos para gravá-los em invoice_items
+      // na fatura criada — a fatura-mãe nasce COM itens, nunca vazia.
+      let qItems = []
       if (quoteId) {
         try {
-          const qItems = app.findRecordsByFilter(
-            'quote_items',
-            `orcamento = "${quoteId}"`,
-            '',
-            500,
-            0,
-          )
+          qItems = app.findRecordsByFilter('quote_items', `orcamento = "${quoteId}"`, '', 500, 0)
           for (let qi = 0; qi < qItems.length; qi++) {
             const it = qItems[qi]
             const sub =
@@ -1637,6 +1634,105 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         },
       ])
       app.save(maeInv)
+
+      // REC-069 (fix estrutural): copiar os itens do orçamento para invoice_items
+      // vinculados à fatura criada. Itens de serviço vão para fatura de serviço,
+      // itens de produto para a de produto/mãe. Idempotente por fatura criada.
+      try {
+        if (qItems.length > 0) {
+          const colInvItems = app.findCollectionByNameOrId('invoice_items')
+          const faturaTipo = maeInv.getString('tipo') || 'servico'
+          for (let qi2 = 0; qi2 < qItems.length; qi2++) {
+            const qIt = qItems[qi2]
+            const subIt =
+              qIt.getFloat('subtotal') ||
+              qIt.getFloat('quantidade') * qIt.getFloat('preco_unitario') ||
+              0
+            const prodIdIt = qIt.getString('produto')
+            const tipoFiscalIt = qIt.getString('tipo_item_fiscal') || ''
+            const tipoItemIt = qIt.getString('tipo_item') || ''
+            let prodRecIt = null
+            if (prodIdIt) {
+              try {
+                prodRecIt = app.findFirstRecordByData('products', 'id', prodIdIt)
+              } catch (_) {}
+            }
+            const prodTipoIt = prodRecIt
+              ? (prodRecIt.getString('tipo') || '').toLowerCase().trim()
+              : ''
+            const isSrvIt =
+              tipoFiscalIt === 'servico' ||
+              tipoItemIt === 'servico' ||
+              Boolean(qIt.getString('lc116') || qIt.getString('lc116_codigo6')) ||
+              Boolean(qIt.getString('codigo_servico_municipal')) ||
+              prodTipoIt === 'servico' ||
+              prodTipoIt === 'serviço'
+
+            // Só grava o item na fatura correspondente ao seu tipo
+            if (isSrvIt && faturaTipo !== 'servico') continue
+            if (!isSrvIt && faturaTipo !== 'produto') continue
+
+            // Disciplina fiscal: serviço NUNCA leva NCM/CFOP; produto NUNCA leva campos municipais
+            const novoItem = new Record(colInvItems)
+            novoItem.set('fatura', maeInv.id)
+            novoItem.set('produto', prodIdIt || '')
+            novoItem.set('nome_item', qIt.getString('nome_item') || 'Item da Fatura')
+            novoItem.set('quantidade', qIt.getFloat('quantidade') || 1)
+            novoItem.set('preco_unitario', qIt.getFloat('preco_unitario') || subIt)
+            novoItem.set('subtotal', subIt)
+            novoItem.set(
+              'custo_unitario',
+              prodRecIt ? prodRecIt.getFloat('custo_unitario') || 0 : 0,
+            )
+            novoItem.set(
+              'ncm',
+              isSrvIt
+                ? ''
+                : qIt.getString('ncm') || (prodRecIt ? prodRecIt.getString('ncm') || '' : ''),
+            )
+            novoItem.set(
+              'cfop',
+              isSrvIt
+                ? ''
+                : qIt.getString('cfop') || (prodRecIt ? prodRecIt.getString('cfop') || '' : ''),
+            )
+            novoItem.set(
+              'codigo_emissao',
+              isSrvIt
+                ? qIt.getString('codigo_emissao') ||
+                    (prodRecIt ? prodRecIt.getString('codigo_emissao') || '' : '')
+                : '',
+            )
+            novoItem.set(
+              'codigo_municipal',
+              isSrvIt
+                ? qIt.getString('codigo_servico_municipal') ||
+                    (prodRecIt ? prodRecIt.getString('codigo_municipal') || '' : '')
+                : '',
+            )
+            novoItem.set(
+              'cnae',
+              isSrvIt
+                ? qIt.getString('cnae') || (prodRecIt ? prodRecIt.getString('cnae') || '' : '')
+                : '',
+            )
+            novoItem.set(
+              'lc116',
+              isSrvIt
+                ? qIt.getString('lc116') || (prodRecIt ? prodRecIt.getString('lc116') || '' : '')
+                : '',
+            )
+            novoItem.set('lc116_codigo6', isSrvIt ? qIt.getString('lc116_codigo6') || '' : '')
+            app.save(novoItem)
+          }
+          console.log(
+            `[route_public_proposals] Itens copiados para invoice_items da fatura ${maeInv.getString('numero')}`,
+          )
+        }
+      } catch (eItens) {
+        console.warn('[route_public_proposals] Erro ao copiar itens para invoice_items:', eItens)
+      }
+
       generatedInvoicesCount++
     }
   } catch (invErr) {
