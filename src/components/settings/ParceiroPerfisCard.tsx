@@ -45,7 +45,11 @@ export function ParceiroPerfisCard() {
   const [perfis, setPerfis] = useState<ParceiroPerfil[]>([])
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
-  const [editandoId, setEditandoId] = useState<string | null>(null) // null = novo
+  /** id em edição; formAberto=true + id null = criação — estados separados: um
+   * "editandoId === null" só servia para os dois e escondia o form de criação
+   * (bug v0.0.725: botão "Novo perfil" não fazia nada). */
+  const [editandoId, setEditandoId] = useState<string | null>(null)
+  const [formAberto, setFormAberto] = useState(false)
   const [form, setForm] = useState<ParceiroPerfilForm>({ ...PARCEIRO_PERFIL_VAZIO })
 
   const carregar = async () => {
@@ -71,16 +75,19 @@ export function ParceiroPerfisCard() {
   const abrirNovo = () => {
     setEditandoId(null)
     setForm({ ...PARCEIRO_PERFIL_VAZIO, layouts: ['protege'] })
+    setFormAberto(true)
   }
 
   const abrirEdicao = (p: ParceiroPerfil) => {
     setEditandoId(p.id)
     setForm(paraForm(p))
+    setFormAberto(true)
   }
 
   const cancelar = () => {
     setEditandoId(null)
     setForm({ ...PARCEIRO_PERFIL_VAZIO })
+    setFormAberto(false)
   }
 
   const toggleLayout = (id: 'protege' | 'ready') => {
@@ -118,16 +125,45 @@ export function ParceiroPerfisCard() {
       toast({ title: editandoId ? 'Perfil atualizado' : 'Perfil criado' })
       cancelar()
       await carregar()
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Erro ao salvar perfil de parceiro:', err)
-      toast({ title: 'Erro ao salvar perfil', variant: 'destructive' })
+      const msg = err instanceof Error ? err.message : ''
+      const resp = (err as { response?: { message?: string } }).response
+      const detalhe =
+        resp?.message ||
+        (/rotulo/i.test(msg) ? 'Rótulo já usado por outro perfil (deve ser único).' : msg)
+      toast({
+        title: 'Erro ao salvar perfil',
+        description: detalhe || 'Confira os campos e tente novamente.',
+        variant: 'destructive',
+      })
     } finally {
       setSalvando(false)
     }
   }
 
   const excluir = async (p: ParceiroPerfil) => {
-    if (!window.confirm(`Excluir o perfil "${p.rotulo}"?`)) return
+    // O perfil "Protege" veio do backfill da migration 1786695117800 (dados
+    // reais em uso pelos documentos gerados) — exclusão exige confirmação
+    // explícita digitando o rótulo.
+    const ehProtege = p.rotulo.trim().toLowerCase() === 'protege'
+    const msg = ehProtege
+      ? `O perfil "Protege" tem dados reais usados nos documentos gerados. Para excluir, digite o rótulo do perfil:`
+      : `Excluir o perfil "${p.rotulo}"?`
+    if (ehProtege) {
+      const resposta = window.prompt(msg)
+      if (resposta === null) return
+      if (resposta.trim() !== p.rotulo.trim()) {
+        toast({
+          title: 'Exclusão cancelada',
+          description: 'O texto digitado não corresponde ao rótulo do perfil.',
+          variant: 'destructive',
+        })
+        return
+      }
+    } else if (!window.confirm(msg)) {
+      return
+    }
     try {
       await pb.collection('parceiro_perfis').delete(p.id)
       if (editandoId === p.id) cancelar()
@@ -139,13 +175,17 @@ export function ParceiroPerfisCard() {
     }
   }
 
+  /** Editando → dados do perfil; criando → form vazio. Antes do formAberto o
+   * render dependia só de editandoId, que é null nos dois casos. */
+  const mostrarForm = formAberto
+
   return (
     <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
       <div className="flex items-center justify-between">
         <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
           <Building2 className="h-4 w-4 text-blue-800" /> Perfis de Empresa Parceira — Cobertura
         </Label>
-        {editandoId === null && (
+        {editandoId === null && !formAberto && (
           <Button type="button" variant="outline" size="sm" onClick={abrirNovo}>
             <Plus className="mr-1 h-3.5 w-3.5" /> Novo perfil
           </Button>
@@ -200,7 +240,7 @@ export function ParceiroPerfisCard() {
         </div>
       )}
 
-      {editandoId !== undefined && editandoId !== null && form.rotulo !== undefined && (
+      {mostrarForm && (
         <div className="space-y-2.5 rounded-lg border border-blue-200 bg-white p-3">
           <div className="flex items-center justify-between">
             <Label className="text-xs font-bold text-slate-900">

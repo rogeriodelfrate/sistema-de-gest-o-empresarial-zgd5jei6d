@@ -1958,148 +1958,11 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {/* Dados da EMPRESA PARCEIRA (Coberturas — v0.0.711) */}
-                <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                      <Building2 className="h-4 w-4 text-blue-800" /> Empresa Parceira — layouts de
-                      Cobertura
-                    </Label>
-                    <span className="text-[10px] text-slate-500">
-                      Dados que entram nos .docx gerados no modal de Coberturas
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Nome / Razão Social da parceira
-                      </Label>
-                      <Input
-                        value={companyForm.parceiro_nome}
-                        onChange={(e) =>
-                          setCompanyForm({ ...companyForm, parceiro_nome: e.target.value })
-                        }
-                        placeholder="Ex.: PROTEGE SEGURANÇA ELETRÔNICA LTDA"
-                        className="h-9 text-xs bg-white"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Endereço do parceiro
-                      </Label>
-                      <Input
-                        value={companyForm.parceiro_endereco}
-                        onChange={(e) =>
-                          setCompanyForm({ ...companyForm, parceiro_endereco: e.target.value })
-                        }
-                        placeholder="Ex.: Rua Exemplo, 123 - Bairro, Cidade - UF"
-                        className="h-9 text-xs bg-white"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        CNPJ do parceiro
-                      </Label>
-                      <Input
-                        value={companyForm.parceiro_cnpj}
-                        onChange={(e) =>
-                          setCompanyForm({ ...companyForm, parceiro_cnpj: e.target.value })
-                        }
-                        placeholder="Ex.: 12.345.678/0001-90"
-                        className="h-9 text-xs bg-white"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Nome do contato
-                      </Label>
-                      <Input
-                        value={companyForm.parceiro_contato_nome}
-                        onChange={(e) =>
-                          setCompanyForm({ ...companyForm, parceiro_contato_nome: e.target.value })
-                        }
-                        placeholder="Ex.: João da Silva"
-                        className="h-9 text-xs bg-white"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Contato (telefone/e-mail)
-                      </Label>
-                      <Input
-                        value={companyForm.parceiro_contato_info}
-                        onChange={(e) =>
-                          setCompanyForm({ ...companyForm, parceiro_contato_info: e.target.value })
-                        }
-                        placeholder="Ex.: (11) 91234-5678 · joao@parceiro.com.br"
-                        className="h-9 text-xs bg-white"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Assinatura do parceiro
-                      </Label>
-                      <SignatureUploadField
-                        value={companyForm.parceiro_assinatura_url}
-                        onChange={(dataUrl) =>
-                          setCompanyForm({ ...companyForm, parceiro_assinatura_url: dataUrl })
-                        }
-                        buttonLabel="Subir assinatura…"
-                        replaceLabel="Trocar assinatura"
-                        allowClear
-                        clearLabel="Remover assinatura"
-                      />
-                      <p className="text-[10px] text-slate-500">
-                        Print/foto é aceito — convertido para PNG com fundo transparente. Vazio = o
-                        layout sai sem assinatura embutida.
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Logomarca do parceiro
-                      </Label>
-                      <SignatureUploadField
-                        value={companyForm.parceiro_logomarca_url}
-                        onChange={(dataUrl) =>
-                          setCompanyForm({ ...companyForm, parceiro_logomarca_url: dataUrl })
-                        }
-                        buttonLabel="Subir logomarca…"
-                        replaceLabel="Trocar logomarca"
-                        allowClear
-                        clearLabel="Remover logomarca"
-                      />
-                      <p className="text-[10px] text-slate-500">
-                        Aparece no cabeçalho do layout. Vazio = o layout sai sem logomarca embutida.
-                      </p>
-                    </div>
-                  </div>
-                  {(companyForm.parceiro_assinatura_url || companyForm.parceiro_logomarca_url) &&
-                    companyForm.parceiro_assinatura_url !== 'none' &&
-                    companyForm.parceiro_logomarca_url !== 'none' && (
-                      <div className="flex gap-3 pt-1">
-                        {companyForm.parceiro_assinatura_url &&
-                          companyForm.parceiro_assinatura_url !== 'none' && (
-                            <div className="h-16 w-40 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex items-center justify-center overflow-hidden">
-                              <img
-                                src={companyForm.parceiro_assinatura_url}
-                                alt="Assinatura do parceiro"
-                                className="max-h-11 max-w-full object-contain"
-                              />
-                            </div>
-                          )}
-                        {companyForm.parceiro_logomarca_url &&
-                          companyForm.parceiro_logomarca_url !== 'none' && (
-                            <div className="h-16 w-40 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex items-center justify-center overflow-hidden">
-                              <img
-                                src={companyForm.parceiro_logomarca_url}
-                                alt="Logomarca do parceiro"
-                                className="max-h-11 max-w-full object-contain"
-                              />
-                            </div>
-                          )}
-                      </div>
-                    )}
-                </div>
+                {/* Dados da EMPRESA PARCEIRA: card de PERFIS acima (v0.0.725) —
+                    a seção legada de campos parceiro_* foi removida: era a fonte
+                    da confusão (salvar ali nunca cria perfil em parceiro_perfis;
+                    o bug reportado em v0.0.725 nasceu disso). O fallback legado
+                    do gerador continua lendo os campos já gravados no banco. */}
 
                 {/* Textos Padrão Configuráveis (Item 1) */}
                 <div className="md:col-span-2 space-y-1.5 pt-2 border-t">
@@ -2149,6 +2012,8 @@ export default function SettingsPage() {
                     className="text-xs min-h-[80px]"
                   />
                 </div>
+                {/* PERFIS DA EMPRESA PARCEIRA (Cobertura — v0.0.725): fonte
+                    canônica dos dados da parceira nos .docx gerados */}
                 <div className="md:col-span-2">
                   <ParceiroPerfisCard />
                 </div>
