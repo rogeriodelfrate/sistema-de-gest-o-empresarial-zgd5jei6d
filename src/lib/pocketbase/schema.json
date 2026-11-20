@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T21:36:43.083Z",
+  "generatedAt": "2026-11-20T10:03:34.351Z",
   "collections": [
     {
       "name": "users",
@@ -3701,6 +3701,12 @@
         },
         {
           "name": "parceiro_logomarca_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parceiro_nome",
           "type": "text",
           "required": false,
           "system": false

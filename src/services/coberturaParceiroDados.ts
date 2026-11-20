@@ -31,7 +31,9 @@ export function dadosParceiroFromSettings(
 ): CoberturaDadosParceiro {
   if (!settings) return { ...PARCEIRO_VAZIO }
   return {
-    nome: settings.nome || '',
+    // v0.0.723: nome PRÓPRIO da parceira (parceiro_nome). Fallback = campo nome
+    // antigo, só para não sair vazio em settings legados ainda sem o campo.
+    nome: settings.parceiro_nome || settings.nome || '',
     endereco: settings.parceiro_endereco || '',
     cnpj: settings.parceiro_cnpj || '',
     contato: [settings.parceiro_contato_nome, settings.parceiro_contato_info]

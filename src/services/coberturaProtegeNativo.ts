@@ -282,19 +282,41 @@ export function montarDocumentXmlCoberturaProtege(
   imagens: CoberturaImagemParceiro[],
   parceiro?: CoberturaDadosParceiro,
 ): string {
+  const parceiroDef: CoberturaDadosParceiro = parceiro ?? {
+    nome: '',
+    endereco: '',
+    cnpj: '',
+    contato: '',
+    assinaturaUrl: '',
+    logomarcaUrl: '',
+  }
   const logo = imagens.find((i) => i.rid === RID_LOGO)
   const assinatura = imagens.find((i) => i.rid === RID_ASSINATURA)
   const logoCaixa = logo
     ? caixaImagemEmu(logo.bytes, LOGOMARCA_EMU_W_MAX, ASSINATURA_EMU_H_MAX)
     : null
+  // Assinatura (v0.0.723): 50% maior que antes, mantendo 1 página.
   const assCaixa = assinatura
-    ? caixaImagemEmu(assinatura.bytes, LOGOMARCA_EMU_W_MAX, ASSINATURA_EMU_H_MAX)
+    ? caixaImagemEmu(
+        assinatura.bytes,
+        Math.round(LOGOMARCA_EMU_W_MAX * 1.5),
+        Math.round(ASSINATURA_EMU_H_MAX * 1.5),
+      )
     : null
 
   const partes: string[] = []
+  // Cabeçalho (v0.0.723): LOGOMARCA no topo e, ABAIXO dela, nome, CNPJ e
+  // endereço da parceira (dados do formulário Configurações → Empresa), com
+  // espaçamento vertical maior antes do título da proposta.
   if (logo && logoCaixa) {
     partes.push(P(drawingPng(logo.rid, logoCaixa.cx, logoCaixa.cy, 1), { jc: 'center' }))
   }
+  if (parceiroDef.nome)
+    partes.push(P(R(parceiroDef.nome, { bold: true }), { jc: 'center', after0: true }))
+  if (parceiroDef.cnpj)
+    partes.push(P(R(`CNPJ: ${parceiroDef.cnpj}`), { jc: 'center', after0: true }))
+  if (parceiroDef.endereco) partes.push(P(R(parceiroDef.endereco), { jc: 'center', after0: true }))
+  partes.push(PVAZIA, PVAZIA)
   partes.push(tituloProposta(numeroProposta))
 
   partes.push(P(R(`Cliente: ${dados.clienteNome || '—'}`), { ind173: true, after0: true }))
@@ -319,18 +341,19 @@ export function montarDocumentXmlCoberturaProtege(
   partes.push(PVAZIA, PVAZIA)
 
   // Bloco do PARCEIRO (formulário Configurações → Empresa): assinatura, nome
-  // do responsável, cargo, razão social, CNPJ e endereço.
+  // do responsável, cargo, NOME DA EMPRESA PARCEIRA (nunca o nome da RD —
+  // v0.0.723), CNPJ e endereço. Contato (e-mail) continua do formulário.
   if (assinatura && assCaixa) {
     partes.push(P(drawingPng(assinatura.rid, assCaixa.cx, assCaixa.cy, 2)))
   }
-  if (parceiro) {
-    const nomeResponsavel = parceiro.contato.split(' — ')[0] || parceiro.nome || '—'
+  if (parceiroDef) {
+    const nomeResponsavel = parceiroDef.contato.split(' — ')[0] || '—'
     partes.push(P(R(nomeResponsavel), { after0: true }))
-    partes.push(P(R(parceiro.cargo || 'Depto Comercial'), { after0: true }))
-    if (parceiro.nome) partes.push(P(R(parceiro.nome), { after0: true }))
-    if (parceiro.cnpj) partes.push(P(R(`CNPJ: ${parceiro.cnpj}`), { after0: true }))
-    if (parceiro.endereco) partes.push(P(R(parceiro.endereco), { after0: true }))
-    const contatoInfo = parceiro.contato.split(' — ').slice(1).join(' — ')
+    partes.push(P(R(parceiroDef.cargo || 'Depto Comercial'), { after0: true }))
+    if (parceiroDef.nome) partes.push(P(R(parceiroDef.nome), { after0: true }))
+    if (parceiroDef.cnpj) partes.push(P(R(`CNPJ: ${parceiroDef.cnpj}`), { after0: true }))
+    if (parceiroDef.endereco) partes.push(P(R(parceiroDef.endereco), { after0: true }))
+    const contatoInfo = parceiroDef.contato.split(' — ').slice(1).join(' — ')
     if (contatoInfo) partes.push(P(R(contatoInfo), { after0: true }))
   }
 

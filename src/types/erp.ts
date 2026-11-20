@@ -2464,6 +2464,8 @@ export interface CompanySettingsModel extends RecordModel {
   carimbo_contabilidade_url?: string
   /** Dados da EMPRESA PARCEIRA — Coberturas (v0.0.711): endereço/CNPJ/contato e
    * imagens (assinatura e logomarca, data URL PNG) embutidas nos layouts docx. */
+  /** Nome/razão social da parceira — vai abaixo da assinatura no .docx (v0.0.723). */
+  parceiro_nome?: string
   parceiro_endereco?: string
   parceiro_cnpj?: string
   parceiro_contato_nome?: string

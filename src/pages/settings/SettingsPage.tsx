@@ -171,6 +171,7 @@ export default function SettingsPage() {
     assinatura_url: rdAssinaturaUrl,
     assinatura_contador_url: '',
     carimbo_contabilidade_url: '',
+    parceiro_nome: '',
     parceiro_endereco: '',
     parceiro_cnpj: '',
     parceiro_contato_nome: '',
@@ -444,6 +445,7 @@ export default function SettingsPage() {
           assinatura_url: res[0].assinatura_url || rdAssinaturaUrl,
           assinatura_contador_url: res[0].assinatura_contador_url || '',
           carimbo_contabilidade_url: res[0].carimbo_contabilidade_url || '',
+          parceiro_nome: res[0].parceiro_nome || '',
           parceiro_endereco: res[0].parceiro_endereco || '',
           parceiro_cnpj: res[0].parceiro_cnpj || '',
           parceiro_contato_nome: res[0].parceiro_contato_nome || '',
@@ -1967,6 +1969,19 @@ export default function SettingsPage() {
                     </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Nome / Razão Social da parceira
+                      </Label>
+                      <Input
+                        value={companyForm.parceiro_nome}
+                        onChange={(e) =>
+                          setCompanyForm({ ...companyForm, parceiro_nome: e.target.value })
+                        }
+                        placeholder="Ex.: PROTEGE SEGURANÇA ELETRÔNICA LTDA"
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold text-slate-700">
                         Endereço do parceiro

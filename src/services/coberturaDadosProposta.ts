@@ -116,10 +116,18 @@ export function buildCoberturaDadosFromProposal(
   const totalItens = itens.reduce((acc, i) => acc + i.subtotal, 0)
   const totalGeral = round2(totalItens > 0 ? totalItens : valorBase * fator)
 
+  // Pagamento (v0.0.723): "Pagamento:" usa forma_pagamento_tipo/detalhe; "Forma
+  // de Pagamento:" usa meios_pagamento (checkboxes do formulário — ex. Pix,
+  // Cartão de Crédito), que é onde a forma REAL da proposta fica gravada.
   const condicoesPagamento =
     extras?.condicoesPagamento ||
     [proposal.forma_pagamento_tipo, proposal.forma_pagamento_detalhe].filter(Boolean).join(' — ') ||
     '—'
+  const condicoesForma =
+    extras?.condicoesForma ||
+    (Array.isArray(proposal.meios_pagamento) && proposal.meios_pagamento.length > 0
+      ? proposal.meios_pagamento.join(', ')
+      : proposal.forma_pagamento_detalhe || '')
 
   return {
     clienteNome: cliente.nome,
@@ -131,7 +139,9 @@ export function buildCoberturaDadosFromProposal(
     itens,
     totalGeral,
     condicoesPagamento,
-    condicoesForma: extras?.condicoesForma || proposal.forma_pagamento_detalhe || '',
-    condicoesValidade: extras?.condicoesValidade || proposal.validade || '—',
+    condicoesForma,
+    // Validade (v0.0.723): SEMPRE texto fixo "30 dias" — a data gravada nunca
+    // mais sai no documento (usuário: "não pode ser uma data").
+    condicoesValidade: '30 dias',
   }
 }
