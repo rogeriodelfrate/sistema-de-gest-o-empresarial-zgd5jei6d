@@ -6,8 +6,8 @@
  * modelo (scripts/cobertura-dumps/cobertura-protege-aa440-document.xml) e
  * preenche os dados variáveis com:
  *  - dados da COBERTURA (cliente, nº, itens, condições — v0.0.689);
- *  - dados da EMPRESA PARCEIRA (formulário Configurações → Empresa:
- *    nome, contato, CNPJ, endereço, logomarca e assinatura).
+ *  - dados da EMPRESA PARCEIRA (perfil do layout em Configurações → Perfis
+ *    de Empresa Parceira, fallback company_settings — v0.0.725).
  *
  * Logomarca/assinatura: data URLs decodificadas DIRETO via atob
  * (dataUrlParaBytes — fetch(data:) FALHA, método validado da Carta de Isenção).
@@ -340,9 +340,9 @@ export function montarDocumentXmlCoberturaProtege(
 
   partes.push(PVAZIA, PVAZIA)
 
-  // Bloco do PARCEIRO (formulário Configurações → Empresa): assinatura, nome
-  // do responsável, cargo, NOME DA EMPRESA PARCEIRA (nunca o nome da RD —
-  // v0.0.723), CNPJ e endereço. Contato (e-mail) continua do formulário.
+  // Bloco do PARCEIRO (v0.0.725): assinatura + SÓ CONTATOS — nome do
+  // responsável, cargo e contato (e-mail). Nome/CNPJ/endereço da empresa
+  // permanecem SOMENTE no cabeçalho (abaixo do logo), nunca mais no rodapé.
   if (assinatura && assCaixa) {
     partes.push(P(drawingPng(assinatura.rid, assCaixa.cx, assCaixa.cy, 2)))
   }
@@ -350,17 +350,16 @@ export function montarDocumentXmlCoberturaProtege(
     const nomeResponsavel = parceiroDef.contato.split(' — ')[0] || '—'
     partes.push(P(R(nomeResponsavel), { after0: true }))
     partes.push(P(R(parceiroDef.cargo || 'Depto Comercial'), { after0: true }))
-    if (parceiroDef.nome) partes.push(P(R(parceiroDef.nome), { after0: true }))
-    if (parceiroDef.cnpj) partes.push(P(R(`CNPJ: ${parceiroDef.cnpj}`), { after0: true }))
-    if (parceiroDef.endereco) partes.push(P(R(parceiroDef.endereco), { after0: true }))
     const contatoInfo = parceiroDef.contato.split(' — ').slice(1).join(' — ')
     if (contatoInfo) partes.push(P(R(contatoInfo), { after0: true }))
   }
 
-  // sectPr — A4 e margens byte a byte do dump (pgSz 11906×16838, top 3600).
+  // sectPr (v0.0.725): margem do TOPO 720 (1,27 cm) — o dump original tinha
+  // top 3600, que abria um grande espaço em branco acima da logomarca.
+  // Demais valores byte a byte do dump.
   partes.push(
     '<w:sectPr><w:pgSz w:w="11906" w:h="16838" w:code="9"/>' +
-      '<w:pgMar w:top="3600" w:right="1080" w:bottom="720" w:left="1080" ' +
+      '<w:pgMar w:top="720" w:right="1080" w:bottom="720" w:left="1080" ' +
       'w:header="720" w:footer="720" w:gutter="0"/>' +
       '<w:cols w:space="720"/><w:docGrid w:linePitch="360"/></w:sectPr>',
   )

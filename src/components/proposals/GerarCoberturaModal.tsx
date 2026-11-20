@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Download, FileText, Loader2, Percent, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Download, FileText, Loader2, Percent, Trash2 } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -34,7 +34,7 @@ import {
   type CoberturaDadosEntrada,
 } from '@/services/coberturaProtegeNativo'
 import { gerarCoberturaReadyDocx } from '@/services/coberturaReadyNativo'
-import { carregarDadosParceiro } from '@/services/coberturaParceiroDados'
+import { carregarDadosParceiroDoLayout, PARCEIRO_VAZIO } from '@/services/coberturaParceiroDados'
 import {
   buildCoberturaDadosFromProposal,
   fetchItensCobertura,
@@ -113,6 +113,14 @@ export function GerarCoberturaModal({
     contador: 0,
     settingsId: '',
   })
+  // PERFIS (v0.0.725): status do perfil do layout escolhido — o gerador só usa
+  // o perfil correspondente; sem perfil, aviso claro em vez de dados errados.
+  const [perfilStatus, setPerfilStatus] = useState<
+    | { estado: 'carregando' }
+    | { estado: 'ok'; rotulo: string }
+    | { estado: 'legado'; aviso: string }
+    | { estado: 'vazio'; aviso: string }
+  >({ estado: 'carregando' })
 
   useEffect(() => {
     if (!open) return
@@ -132,6 +140,30 @@ export function GerarCoberturaModal({
       ativo = false
     }
   }, [open, proposal.id])
+
+  // Perfil do LAYOUT escolhido — recarregado ao abrir e ao trocar o layout.
+  useEffect(() => {
+    if (!open) return
+    let ativo = true
+    setPerfilStatus({ estado: 'carregando' })
+    carregarDadosParceiroDoLayout(parceiro).then((res) => {
+      if (!ativo) return
+      if (res.origem === 'perfil') setPerfilStatus({ estado: 'ok', rotulo: res.rotuloPerfil })
+      else if (res.origem === 'legado')
+        setPerfilStatus({
+          estado: 'legado',
+          aviso: `Sem perfil cadastrado para ${getCoberturaParceiro(parceiro).nome} — usando os dados antigos de Configurações → Empresa. Cadastre o perfil em Configurações → Perfis de Empresa Parceira.`,
+        })
+      else
+        setPerfilStatus({
+          estado: 'vazio',
+          aviso: `Nenhum perfil de empresa parceira com dados para ${getCoberturaParceiro(parceiro).nome}. Cadastre em Configurações → Perfis de Empresa Parceira antes de gerar, ou o documento sairá sem os dados da parceira.`,
+        })
+    })
+    return () => {
+      ativo = false
+    }
+  }, [open, parceiro])
 
   const parsePercentual = (): number => {
     const v = Number(percentual.replace(',', '.'))
@@ -155,8 +187,16 @@ export function GerarCoberturaModal({
     const numeroLimpo = numeroProposta.trim()
     if (!numeroLimpo) {
       toast({
-        title: 'Número da cobertura obrigatório',
+        title: 'Número da proposta obrigatório',
         description: 'Informe o número da proposta no formato NNN/AA (ex.: 377/26).',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (perfilStatus.estado === 'vazio') {
+      toast({
+        title: 'Perfil da empresa parceira não configurado',
+        description: perfilStatus.aviso,
         variant: 'destructive',
       })
       return
@@ -180,13 +220,15 @@ export function GerarCoberturaModal({
         dataEmissao,
         { itens },
       )
-      // Dados da EMPRESA PARCEIRA relembrados NO CLIQUE (mesma fonte da Carta
-      // de Isenção) — o que está em Configurações → Empresa entra no .docx.
-      const dadosParceiro = await carregarDadosParceiro()
+      // Dados da EMPRESA PARCEIRA NO CLIQUE: perfil do layout escolhido; sem
+      // perfil, fallback legado (company_settings) — mesma fonte da v0.0.724.
+      const { dados: dadosParceiro } = await carregarDadosParceiroDoLayout(parceiro)
+      // Nº do título "Proposta Comercial Nº": o NÚMERO INFORMADO no modal
+      // (numeroLimpo), nunca o número interno da proposta (v0.0.725).
       const resultado =
         parceiro === 'ready'
-          ? await gerarCoberturaReadyDocx(dados.numeroProposta, dados, dadosParceiro)
-          : await gerarCoberturaProtegeDocx(dados.numeroProposta, dados, dadosParceiro)
+          ? await gerarCoberturaReadyDocx(numeroLimpo, dados, dadosParceiro)
+          : await gerarCoberturaProtegeDocx(numeroLimpo, dados, dadosParceiro)
 
       // Campos number do PocketBase rejeitam ""/NaN — nunca enviar; sanitiza antes.
       const percentualOk = Number.isFinite(percentualNum) ? percentualNum : 0
@@ -267,6 +309,12 @@ export function GerarCoberturaModal({
   const downloadName = (rec: CoberturaRecord): string =>
     nomeArquivoCobertura(getCoberturaParceiro(rec.parceiro), rec.proposta_referencia_numero || '')
 
+  const avisoPerfil = useMemo(() => {
+    if (perfilStatus.estado === 'legado' || perfilStatus.estado === 'vazio')
+      return perfilStatus.aviso
+    return ''
+  }, [perfilStatus])
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -293,7 +341,7 @@ export function GerarCoberturaModal({
               title="Preenchido automaticamente pelo contador (+27 por geração); editável antes de gerar"
             />
             <p className="text-xs text-muted-foreground">
-              Sugestão automática (contador +27). Pode ser editado antes de gerar.
+              Nº que sai no título do documento. Sugestão automática (contador +27); editável.
             </p>
           </div>
 
@@ -318,6 +366,18 @@ export function GerarCoberturaModal({
                 ))}
               </SelectContent>
             </Select>
+            {perfilStatus.estado === 'ok' && (
+              <p className="text-xs text-muted-foreground">
+                Perfil carregado: <span className="font-medium">{perfilStatus.rotulo}</span> ·
+                logomarca, assinatura e dados do rodapé vêm deste perfil.
+              </p>
+            )}
+            {avisoPerfil && (
+              <div className="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{avisoPerfil}</span>
+              </div>
+            )}
             <p className="text-xs text-muted-foreground">
               Layouts Protege e Ready Alarmes gerados nativamente pelo sistema · a escolha fica
               salva para as próximas coberturas.
@@ -382,7 +442,7 @@ export function GerarCoberturaModal({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={gerando}>
             Cancelar
           </Button>
-          <Button onClick={handleGerar} disabled={gerando}>
+          <Button onClick={handleGerar} disabled={gerando || perfilStatus.estado === 'vazio'}>
             {gerando ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (

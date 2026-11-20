@@ -18,10 +18,11 @@ import { PARCEIRO_VAZIO, type CoberturaDadosParceiro } from '@/services/cobertur
  * scripts/cobertura-dumps/cobertura-protege-aa440-texto.txt (só leitura de
  * referência em teste — nenhum arquivo de modelo é carregado).
  *
- * Âncoras v0.0.723/724:
- *  - nome/CNPJ/endereço da PARCEIRA no cabeçalho, abaixo da logomarca;
+ * Âncoras v0.0.723–725:
+ *  - nome/CNPJ/endereço da PARCEIRA SOMENTE no cabeçalho, abaixo da logomarca;
  *  - "Validade da Proposta: 30 dias" — TEXTO FIXO (dump, linha 16);
- *  - nome da parceira no rodapé (nunca o nome da RD);
+ *  - rodapé SÓ COM CONTATOS (v0.0.725) — empresa/CNPJ/endereço nunca no rodapé;
+ *  - margem do topo 720 twips (v0.0.725) — sem espaço em branco no início;
  *  - nome vazio → a linha NÃO sai (sem fallback p/ "RD ENGENHARIA E SEGURANÇA").
  */
 
@@ -136,24 +137,46 @@ describe('gerador nativo do layout Protege (documento do zero)', () => {
     expect(texto).toContain('R PARCEIRO, 50')
   })
 
-  it('dados do PARCEIRO (Configurações → Empresa) entram no rodapé do documento', () => {
+  it('rodapé (v0.0.725): SÓ CONTATOS — responsável, cargo e e-mail; empresa/CNPJ/endereço NUNCA', () => {
     const xml = montarDocumentXmlCoberturaProtege('663/26', dadosExemplo(), [], PARCEIRO)
     const texto = textoDe(xml)
     expect(texto).toContain('PAULO ROBERTO')
     expect(texto).toContain('Depto Comercial')
-    expect(texto).toContain('PROTEGE SOLUCOES LTDA')
-    expect(texto).toContain('CNPJ: 12.345.678/0001-90')
-    expect(texto).toContain('R PARCEIRO, 50 - SAO PAULO - SP')
     expect(texto).toContain('pauloo@protege.com.br')
+    // Nome/CNPJ/endereço aparecem UMA única vez (cabeçalho) — nunca no rodapé.
+    expect(texto.split('PROTEGE SOLUCOES LTDA').length - 1).toBe(1)
+    expect(texto.split('CNPJ: 12.345.678/0001-90').length - 1).toBe(1)
+    expect(texto.split('R PARCEIRO, 50 - SAO PAULO - SP').length - 1).toBe(1)
+    // …e todos ANTES da assinatura (que abre o bloco de contatos).
+    const idxAssinatura = xml.indexOf('rIdImg2')
+    expect(idxAssinatura).toBeGreaterThanOrEqual(0)
+    expect(xml.lastIndexOf('PROTEGE SOLUCOES LTDA')).toBeLessThan(idxAssinatura)
+    expect(xml.lastIndexOf('R PARCEIRO, 50')).toBeLessThan(idxAssinatura)
   })
 
-  it('rodapé: nome da parceira vem DEPOIS da assinatura (rIdImg2), como no layout', () => {
-    const imagens = prepararImagensParceiro(PARCEIRO)
-    const xml = montarDocumentXmlCoberturaProtege('663/26', dadosExemplo(), imagens, PARCEIRO)
-    const idxAssinatura = xml.indexOf('r:embed="rIdImg2"')
-    const idxNome = xml.lastIndexOf('PROTEGE SOLUCOES LTDA')
-    expect(idxAssinatura).toBeGreaterThanOrEqual(0)
-    expect(idxNome).toBeGreaterThan(idxAssinatura)
+  it('rodapé sem contato_info: sai só responsável e cargo, sem dados de empresa', () => {
+    const xml = montarDocumentXmlCoberturaProtege('663/26', dadosExemplo(), [], {
+      ...PARCEIRO_VAZIO,
+      contato: 'Paulo Roberto',
+    })
+    const texto = textoDe(xml)
+    expect(texto).toContain('Paulo Roberto')
+    expect(texto).toContain('Depto Comercial')
+    expect(texto).not.toContain('PROTEGE SOLUCOES LTDA')
+    expect(texto).not.toContain('CNPJ:')
+  })
+
+  it('margem do topo 720 twips — sem espaço em branco grande acima do logo (v0.0.725)', () => {
+    const xml = montarDocumentXmlCoberturaProtege('663/26', dadosExemplo(), [], PARCEIRO)
+    expect(xml).toContain('<w:pgMar w:top="720"')
+    expect(xml).not.toContain('w:top="3600"')
+    // A logomarca (rIdImg1) é o PRIMEIRO conteúdo do corpo do documento.
+    const idxCorpo = xml.indexOf('<w:body>')
+    const idxLogo = xml.indexOf('rIdImg1')
+    expect(idxCorpo).toBeGreaterThanOrEqual(0)
+    expect(idxLogo).toBeGreaterThan(idxCorpo)
+    const entre = xml.slice(idxCorpo, idxLogo)
+    expect(entre).not.toContain('<w:p>') // nenhum parágrafo antes do logo
   })
 
   it('dadosParceiroFromSettings: usa parceiro_nome e NUNCA cai no nome da RD', async () => {

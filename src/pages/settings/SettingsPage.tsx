@@ -76,6 +76,7 @@ import { CepAddressResult } from '@/services/cepService'
 import { getErrorMessage, extractFieldErrors } from '@/lib/pocketbase/errors'
 import { saveCompanySettings, formatCompanyFieldErrors } from '@/lib/companySettingsPayload'
 import { SignatureUploadField } from '@/components/settings/SignatureUploadField'
+import { ParceiroPerfisCard } from '@/components/settings/ParceiroPerfisCard'
 
 import {
   AccessLevel,
@@ -2147,6 +2148,9 @@ export default function SettingsPage() {
                     placeholder="Condições de fornecimento, infraestrutura, diária de equipe..."
                     className="text-xs min-h-[80px]"
                   />
+                </div>
+                <div className="md:col-span-2">
+                  <ParceiroPerfisCard />
                 </div>
               </CardContent>
             </Card>
