@@ -11,12 +11,18 @@ import {
 import { PARCEIRO_VAZIO, type CoberturaDadosParceiro } from '@/services/coberturaParceiroDados'
 
 /**
- * v0.0.717 — teste do GERADOR NATIVO do layout Protege (documento construído
+ * v0.0.724 — teste do GERADOR NATIVO do layout Protege (documento construído
  * do zero, sem modelo .docx). O build/QA NÃO lê .docx (exit 137) e o gerador
  * novo não tem modelo: este teste valida o document.xml PRODUZIDO pelo
- * gerador contra os textos fixos do layout (byte a byte do dump gravado em
- * scripts/cobertura-dumps/cobertura-protege-aa440-texto.txt, só leitura de
+ * gerador contra os textos do dump gravado em
+ * scripts/cobertura-dumps/cobertura-protege-aa440-texto.txt (só leitura de
  * referência em teste — nenhum arquivo de modelo é carregado).
+ *
+ * Âncoras v0.0.723/724:
+ *  - nome/CNPJ/endereço da PARCEIRA no cabeçalho, abaixo da logomarca;
+ *  - "Validade da Proposta: 30 dias" — TEXTO FIXO (dump, linha 16);
+ *  - nome da parceira no rodapé (nunca o nome da RD);
+ *  - nome vazio → a linha NÃO sai (sem fallback p/ "RD ENGENHARIA E SEGURANÇA").
  */
 
 /** Texto visível (runs <w:t>) de um trecho de XML Word. */
@@ -59,7 +65,7 @@ const PARCEIRO: CoberturaDadosParceiro = {
   nome: 'PROTEGE SOLUCOES LTDA',
   cnpj: '12.345.678/0001-90',
   endereco: 'R PARCEIRO, 50 - SAO PAULO - SP',
-  contato: 'PAULO ROBERTO',
+  contato: 'PAULO ROBERTO — pauloo@protege.com.br',
   logomarcaUrl: PNG_1PX,
   assinaturaUrl: PNG_1PX,
 }
@@ -103,13 +109,66 @@ describe('gerador nativo do layout Protege (documento do zero)', () => {
     expect(texto).toContain('2.997,96') // total geral
   })
 
+  it('cabeçalho tem nome/CNPJ/endereço da PARCEIRA abaixo da logomarca', () => {
+    const imagens = prepararImagensParceiro(PARCEIRO)
+    const xml = montarDocumentXmlCoberturaProtege('663/26', dadosExemplo(), imagens, PARCEIRO)
+    const texto = textoDe(xml)
+    expect(texto).toContain('PROTEGE SOLUCOES LTDA')
+    expect(texto).toContain('CNPJ: 12.345.678/0001-90')
+    expect(texto).toContain('R PARCEIRO, 50 - SAO PAULO - SP')
+    // ordem: logomarca (rIdImg1) antes das linhas da parceira
+    const idxLogo = xml.indexOf('r:embed="rIdImg1"')
+    const idxNome = xml.indexOf('PROTEGE SOLUCOES LTDA')
+    expect(idxLogo).toBeGreaterThanOrEqual(0)
+    expect(idxNome).toBeGreaterThan(idxLogo)
+  })
+
+  it('nome vazio do parceiro: linha do nome NÃO sai no documento (nunca "RD ENGENHARIA E SEGURANÇA")', () => {
+    const xml = montarDocumentXmlCoberturaProtege('663/26', dadosExemplo(), [], {
+      ...PARCEIRO_VAZIO,
+      cnpj: '12.345.678/0001-90',
+      endereco: 'R PARCEIRO, 50',
+    })
+    const texto = textoDe(xml)
+    expect(texto).not.toContain('RD ENGENHARIA')
+    // CNPJ e endereço continuam saindo mesmo sem nome
+    expect(texto).toContain('CNPJ: 12.345.678/0001-90')
+    expect(texto).toContain('R PARCEIRO, 50')
+  })
+
   it('dados do PARCEIRO (Configurações → Empresa) entram no rodapé do documento', () => {
     const xml = montarDocumentXmlCoberturaProtege('663/26', dadosExemplo(), [], PARCEIRO)
     const texto = textoDe(xml)
     expect(texto).toContain('PAULO ROBERTO')
+    expect(texto).toContain('Depto Comercial')
     expect(texto).toContain('PROTEGE SOLUCOES LTDA')
     expect(texto).toContain('CNPJ: 12.345.678/0001-90')
     expect(texto).toContain('R PARCEIRO, 50 - SAO PAULO - SP')
+    expect(texto).toContain('pauloo@protege.com.br')
+  })
+
+  it('rodapé: nome da parceira vem DEPOIS da assinatura (rIdImg2), como no layout', () => {
+    const imagens = prepararImagensParceiro(PARCEIRO)
+    const xml = montarDocumentXmlCoberturaProtege('663/26', dadosExemplo(), imagens, PARCEIRO)
+    const idxAssinatura = xml.indexOf('r:embed="rIdImg2"')
+    const idxNome = xml.lastIndexOf('PROTEGE SOLUCOES LTDA')
+    expect(idxAssinatura).toBeGreaterThanOrEqual(0)
+    expect(idxNome).toBeGreaterThan(idxAssinatura)
+  })
+
+  it('dadosParceiroFromSettings: usa parceiro_nome e NUNCA cai no nome da RD', async () => {
+    const { dadosParceiroFromSettings } = await import('@/services/coberturaParceiroDados')
+    const comNome = dadosParceiroFromSettings({
+      nome: 'RD ENGENHARIA E SEGURANÇA',
+      parceiro_nome: 'PROTEGE SOLUCOES LTDA',
+    } as never)
+    expect(comNome.nome).toBe('PROTEGE SOLUCOES LTDA')
+
+    const semNome = dadosParceiroFromSettings({
+      nome: 'RD ENGENHARIA E SEGURANÇA',
+      parceiro_nome: '',
+    } as never)
+    expect(semNome.nome).toBe('')
   })
 
   it('data de emissão sai dd/mm/aaaa (nunca ISO)', () => {
