@@ -47,7 +47,7 @@ import ExpensesList from '@/pages/financial/ExpensesList'
 import ExpenseForm from '@/pages/financial/ExpenseForm'
 import FinancialWallets from '@/pages/financial/FinancialWallets'
 import AccountingPage from '@/pages/financial/AccountingPage'
-import FiscalModule from '@/pages/fiscal/FiscalModule'
+import FiscalHubPage from '@/pages/fiscal/FiscalHubPage'
 import { ReceivedInvoicesPage } from '@/pages/fiscal/ReceivedInvoicesPage'
 import SettingsPage from '@/pages/settings/SettingsPage'
 import PublicProposalApprovalPage from '@/pages/proposals/PublicProposalApprovalPage'
@@ -599,7 +599,7 @@ export default function App() {
                 path="/fiscal"
                 element={
                   <ProtectedRoute requiredModule="fiscal" requiredAction="consultar">
-                    <FiscalModule />
+                    <FiscalHubPage />
                   </ProtectedRoute>
                 }
               />

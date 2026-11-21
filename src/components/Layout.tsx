@@ -73,6 +73,7 @@ const navItems: NavItem[] = [
     module: 'propostas_contratos',
   },
   { label: 'Ordens de Serviço', path: '/ordens-servico', icon: Wrench, module: 'ordens_servico' },
+  { label: 'Fiscal', path: '/fiscal', icon: Receipt, module: 'fiscal' },
   { label: 'Números de Série', path: '/numeros-serie', icon: QrCode, module: 'estoque' },
   { label: 'Estoque Central', path: '/estoque', icon: Boxes, module: 'estoque' },
   { label: 'Fornecedores', path: '/fornecedores', icon: Truck, module: 'fornecedores' },
@@ -116,13 +117,7 @@ const navItems: NavItem[] = [
     module: 'financeiro',
   },
   { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
-  { label: 'Fiscal (Emissão)', path: '/fiscal', icon: Receipt, module: 'fiscal' },
-  {
-    label: 'Notas Recebidas (DF-e)',
-    path: '/notas-recebidas',
-    icon: ShieldCheck,
-    module: 'fiscal',
-  },
+
   { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
   {
     label: 'LGPD & Privacidade',

@@ -1,0 +1,50 @@
+import React from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import InvoicesList from '@/pages/financial/InvoicesList'
+import { ReceivedInvoicesPage } from '@/pages/fiscal/ReceivedInvoicesPage'
+import { FiscalRastreioSection } from '@/pages/fiscal/FiscalRastreioSection'
+
+const SECOES = ['emitidas', 'recebidas', 'rastreio'] as const
+type SecaoFiscal = (typeof SECOES)[number]
+
+// Hub do módulo Fiscal: 3 seções. Reaproveita as telas existentes
+// (listagem de notas emitidas do Financeiro e a tela de DF-e), sem duplicá-las.
+export default function FiscalHubPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const param = searchParams.get('secao') as SecaoFiscal | null
+  const secao: SecaoFiscal = param && SECOES.includes(param) ? param : 'emitidas'
+
+  const handleChange = (value: string) => {
+    setSearchParams({ secao: value }, { replace: true })
+  }
+
+  return (
+    <div className="space-y-4 p-4 md:p-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Fiscal</h1>
+        <p className="text-sm text-muted-foreground">
+          Notas emitidas, notas recebidas (DF-e) e rastreio de situação das notas.
+        </p>
+      </div>
+
+      <Tabs value={secao} onValueChange={handleChange}>
+        <TabsList className="flex h-auto w-full flex-wrap justify-start">
+          <TabsTrigger value="emitidas">Notas Emitidas</TabsTrigger>
+          <TabsTrigger value="recebidas">Notas Recebidas (DF-e)</TabsTrigger>
+          <TabsTrigger value="rastreio">Rastreio de Notas</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="emitidas">
+          <InvoicesList />
+        </TabsContent>
+        <TabsContent value="recebidas">
+          <ReceivedInvoicesPage />
+        </TabsContent>
+        <TabsContent value="rastreio">
+          <FiscalRastreioSection />
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
