@@ -59,7 +59,14 @@ import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import { extractCancelamentoInfo } from '@/services/invoiceCancelInfoService'
 
-export default function InvoicesList() {
+export type InvoicesListModo = 'fiscal' | 'financeiro'
+
+// Fase 2 da reestruturação fiscal: no modo "financeiro" o ATO de emitir nota sai do
+// Financeiro (fica no módulo Fiscal) — os botões de emissão/reemissão ficam ocultos e
+// permanece apenas a CONSULTA (DANFE, XML, situação, Notas da Fatura). No modo "fiscal"
+// o comportamento é exatamente o de hoje.
+export default function InvoicesList({ modo = 'financeiro' }: { modo?: InvoicesListModo }) {
+  const podeEmitir = modo === 'fiscal'
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
   const [fiscalSettings, setFiscalSettings] = useState<FiscalSettingsModel | null>(null)
   const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
@@ -1669,7 +1676,7 @@ export default function InvoicesList() {
             >
               Falha na emissão — ver histórico
             </Badge>
-            {hasPermission('financeiro', 'editar') && (
+            {podeEmitir && hasPermission('financeiro', 'editar') && (
               <Button
                 size="sm"
                 variant="outline"
@@ -2554,8 +2561,9 @@ export default function InvoicesList() {
                                             />
                                           </button>
 
-                                          {/* Reemitir somente esta metade (se rejeitada ou cancelada) */}
-                                          {(isRejeitada || isCancelada) &&
+                                          {/* Reemitir somente esta metade (se rejeitada ou cancelada) — só no modo fiscal */}
+                                          {podeEmitir &&
+                                            (isRejeitada || isCancelada) &&
                                             hasPermission('financeiro', 'editar') && (
                                               <Button
                                                 size="sm"
@@ -2730,8 +2738,9 @@ export default function InvoicesList() {
                               </Button>
                             )}
 
-                            {/* 3.2 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) */}
-                            {inv.status !== 'Cancelada' &&
+                            {/* 3.2 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) — só no modo fiscal */}
+                            {podeEmitir &&
+                              inv.status !== 'Cancelada' &&
                               (inv.numero === 'REC-002' ||
                                 inv.nota_divisao === 'mae' ||
                                 (inv.valor_produtos && inv.valor_servicos)) && (
@@ -2871,8 +2880,9 @@ export default function InvoicesList() {
                                   </Button>
                                 )}
 
-                                {/* Botões de emissão: SEMPRE habilitados quando houver valor de produtos/serviços pendente de emissão, independente de status Paga, Emitida ou Rascunho */}
-                                {canEdit && hasAnyPending && (
+                                {/* Botões de emissão: SEMPRE habilitados quando houver valor de produtos/serviços pendente de emissão, independente de status Paga, Emitida ou Rascunho.
+                                    Regra de gate v0.0.689 (ausência de filhas não-recebível) preservada; visível APENAS no modo fiscal (Fase 2: emissão sai do Financeiro). */}
+                                {canEdit && podeEmitir && hasAnyPending && (
                                   <>
                                     {isBipartida ? (
                                       <>

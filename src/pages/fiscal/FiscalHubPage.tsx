@@ -39,7 +39,9 @@ export default function FiscalHubPage() {
         </TabsList>
 
         <TabsContent value="emitidas">
-          <InvoicesList />
+          {/* Fase 2: no módulo Fiscal a emissão continua disponível (modo="fiscal");
+              o Financeiro renderiza o mesmo componente em modo="financeiro", sem botões de emissão. */}
+          <InvoicesList modo="fiscal" />
         </TabsContent>
         <TabsContent value="recebidas">
           <ReceivedInvoicesPage />
