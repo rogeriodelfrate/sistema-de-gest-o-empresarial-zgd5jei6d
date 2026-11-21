@@ -1314,6 +1314,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
                 preco: vLocExtra,
                 subtotal: vLocExtra,
                 cfop: cfopLocacao,
+                is_locacao: true,
               },
             ],
             valor: vLocExtra,
@@ -1327,14 +1328,14 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         const nextRecNum = getNextRecInvoiceNumber()
 
         const inv = new Record(invoicesCol)
-        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador is_locacao na -PRD
+        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador invoice_tipo_locacao na -PRD
         if (grp.sufixo) {
           inv.set('numero', nextRecNum + grp.sufixo)
         } else {
           inv.set('numero', nextRecNum)
         }
         if (grp.isLocacaoPura) {
-          inv.set('is_locacao', true)
+          inv.set('invoice_tipo_locacao', true)
         }
         inv.set('cliente', contract.getString('cliente'))
         inv.set('tipo', grp.tipo)
@@ -5502,6 +5503,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
                 quantidade: 1,
                 preco: vLocacao,
                 subtotal: vLocacao,
+                cfop: cfopLocacaoRR,
+                is_locacao: true,
               },
             ],
             valor: vLocacao,
@@ -5579,14 +5582,14 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         const nextRecNum = getNextRecInvoiceNumber()
 
         const inv = new Record(invoicesCol)
-        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador is_locacao na -PRD
+        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador invoice_tipo_locacao na -PRD
         if (grp.sufixo) {
           inv.set('numero', nextRecNum + grp.sufixo)
         } else {
           inv.set('numero', nextRecNum)
         }
         if (grp.isLocacaoPura) {
-          inv.set('is_locacao', true)
+          inv.set('invoice_tipo_locacao', true)
         }
         inv.set('cliente', contract.getString('cliente'))
         inv.set('tipo', grp.tipo)
@@ -7468,7 +7471,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           (cliente.getString('inscricao_estadual') ? 'contribuinte' : 'nao_contribuinte')
         // RODADA 4 — esta NF-e do cron é a filha de locação (-PRD) de contrato misto?
         const faturaLocacao =
-          typeof invoice.getBool === 'function' && invoice.getBool('is_locacao') === true
+          typeof invoice.getBool === 'function' && invoice.getBool('invoice_tipo_locacao') === true
         // Constante INLINE no escopo do callback (JSVM: constante top-level do hook é
         // invisível dentro do callback — padrão prova v0.0.734). Espelho de
         // UFS_ALIQUOTA_INTERESTADUAL_7 (route_provider_emit.js / classifyFiscal.ts).
@@ -7624,7 +7627,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           const ehItemLocacaoCron =
             it.is_locacao === true ||
             faturaLocacao === true ||
-            invoice.getBool('is_locacao') === true
+            invoice.getBool('invoice_tipo_locacao') === true
           let itemCfop = it.cfop
           if (ehItemLocacaoCron) {
             itemCfop = isInterCron ? '6558' : '5658'
@@ -8192,14 +8195,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const nextRecNum = getNextRecInvoiceNumber()
 
         const inv = new Record(invoicesCol)
-        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador is_locacao na -PRD
+        // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador invoice_tipo_locacao na -PRD
         if (grp.sufixo) {
           inv.set('numero', nextRecNum + grp.sufixo)
         } else {
           inv.set('numero', nextRecNum)
         }
         if (grp.isLocacaoPura) {
-          inv.set('is_locacao', true)
+          inv.set('invoice_tipo_locacao', true)
         }
         inv.set('cliente', contract.getString('cliente'))
         inv.set('tipo', grp.tipo)

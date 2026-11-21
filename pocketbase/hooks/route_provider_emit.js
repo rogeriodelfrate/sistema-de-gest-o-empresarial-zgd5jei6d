@@ -1257,6 +1257,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           sujeito_a_st: sujeitoStItem,
           estados_st: estadosStItem,
           produto_id: prodId || '',
+          is_locacao: it.getBool('is_locacao') === true,
         }
 
         if (classifyItemIsServico(itemObj.item, prodRecord, null, itemObj)) {
@@ -2716,6 +2717,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // nascido fixo na origem no cron): sai como NF-e com CST 40 (ICMS não incidente),
         // SEM NCM, e NUNCA recebe alíquota interestadual — alíquota é só para venda de produto.
         const cfopBrutoItemEmit = cleanDigits(it.cfop)
+        // NOTA (rodada 5): invoice_items NÃO tem campo is_locacao (campo real de fatura é
+        // invoice_tipo_locacao, e o item do cron já nasce com CFOP 5658/6558 persistido).
+        // it.is_locacao aqui é sempre undefined/inerte — a cobertura real do item de
+        // locação nesta rota é o CFOP 5658/6558 persistido na origem. Lógica validada
+        // mantida sem alteração.
         const ehItemLocacaoEmit =
           it.is_locacao === true || cfopBrutoItemEmit === '5658' || cfopBrutoItemEmit === '6558'
         let finalCfop = getCfopForItem(it.cfop, isInterestadual, tipoContribuinteIcms)
@@ -4255,6 +4261,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           lc116_codigo6:
             itM.getString('lc116_codigo6') || (prodRecM ? prodRecM.getString('lc116_codigo6') : ''),
           cnae: itM.getString('cnae') || (prodRecM ? prodRecM.getString('cnae') : ''),
+          is_locacao: itM.getBool('is_locacao') === true,
         }
         const isSrvM = classifyItemIsServico(itemObjM.item, prodRecM, null, itemObjM)
         if (isServico && isSrvM) {
