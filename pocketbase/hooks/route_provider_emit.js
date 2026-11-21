@@ -26,6 +26,36 @@
 // ainda não existir (carga em outro pool), o módulo é carregado no momento pelo require().
 // A carga simples no fim do arquivo (carga tardia) NÃO resolve — não é a fonte da função.
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
+  // LC 87/96 art. 7º §2º: alíquota interestadual de 7% quando o DESTINO for
+  // Norte, Nordeste, Centro-Oeste ou Espírito Santo; 12% para os demais.
+  // Espelho estrito de UFS_ALIQUOTA_INTERESTADUAL_7 (src/lib/classifyFiscal.ts).
+  // DEFINIDA AQUI DENTRO do callback (v0.0.734→735): o JSVM executa callbacks em
+  // pool de VM separado — uma declaração top-level deste arquivo NÃO é visível
+  // dentro do callback (ReferenceError "UFS_ALIQUOTA_INTERESTADUAL_7 is not defined",
+  // erro de deploy apontado na rodada 3). Mesmo padrão do escopo inline de
+  // __inlineDeterminarRetencaoIss abaixo (v0.0.586/587).
+  const UFS_ALIQUOTA_INTERESTADUAL_7 = [
+    'AC',
+    'AL',
+    'AP',
+    'AM',
+    'BA',
+    'CE',
+    'DF',
+    'ES',
+    'GO',
+    'MA',
+    'MT',
+    'MS',
+    'PA',
+    'PB',
+    'PE',
+    'PI',
+    'RN',
+    'RO',
+    'RR',
+    'SE',
+  ]
   // REGRA CANÔNICA DE RETENÇÃO DE ISS INLINE (v0.0.586/v0.0.587):
   // O diagnóstico v0.0.585 provou na VM Goja que nenhum mecanismo de módulo carrega
   // entre arquivos (load() inexistente, require relativo falha, globalThis sem lib).
@@ -2715,9 +2745,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           cofins_situacao_tributaria: '07',
         }
 
-        // Se interestadual com contribuinte, alíquota de 12%
+        // Se interestadual com contribuinte, alíquota conforme LC 87/96 art. 7º §2º:
+        // 7% para destinos Norte/Nordeste/Centro-Oeste/ES; 12% demais destinos interestaduais.
         if (isInterestadual && tipoContribuinteIcms === 'contribuinte') {
-          itemObj.aliquota_icms = 12
+          itemObj.aliquota_icms = UFS_ALIQUOTA_INTERESTADUAL_7.includes(
+            String(ufDestinatario).trim().toUpperCase(),
+          )
+            ? 7
+            : 12
         }
 
         return itemObj

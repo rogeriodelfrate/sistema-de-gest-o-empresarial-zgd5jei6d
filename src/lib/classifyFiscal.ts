@@ -28,6 +28,36 @@ export type RegimeTributarioTomador =
   | 'orgao_publico_sem_retencao'
   | 'nao_aplicavel'
 
+// LC 87/96 art. 7º §2º: alíquota interestadual de 7% quando o DESTINO for
+// Norte, Nordeste, Centro-Oeste ou Espírito Santo (emitente SP / S/SE).
+// Demais destinos interestaduais: 12%. Operação intra-SP: alíquota interna inalterada.
+export const UFS_ALIQUOTA_INTERESTADUAL_7 = [
+  'AC',
+  'AL',
+  'AP',
+  'AM',
+  'BA',
+  'CE',
+  'DF',
+  'ES',
+  'GO',
+  'MA',
+  'MT',
+  'MS',
+  'PA',
+  'PB',
+  'PE',
+  'PI',
+  'RN',
+  'RO',
+  'RR',
+  'SE',
+] as const
+
+const SET_UF_ALIQUOTA_7: Record<string, true> = Object.fromEntries(
+  UFS_ALIQUOTA_INTERESTADUAL_7.map((uf) => [uf, true as const]),
+)
+
 export interface FiscalOperationRulesInput {
   ufEmitente?: string
   ufDestinatario?: string
@@ -102,9 +132,10 @@ export function determineFiscalOperationRules(
   }
 
   // Regra DIFAL: interestadual + consumidor final não contribuinte (ou isento)
-  // Alíquota interestadual saindo de SP: 12% para estados do Sul/Sudeste (exceto ES) ou 7% Norte/Nordeste/CO/ES.
-  // Regra padrão solicitada: interestadual para contribuinte aplica ICMS interestadual 12% sem DIFAL;
-  // não contribuinte para outra UF gera DIFAL (EC 87/2015).
+  // Alíquota interestadual saindo de SP (LC 87/96 art. 7º §2º): 7% para destinos
+  // Norte/Nordeste/Centro-Oeste/ES; 12% para demais destinos interestaduais (Sul/Sudeste exceto ES).
+  // Regra padrão solicitada: interestadual para contribuinte aplica ICMS interestadual (7% ou 12% conforme UF de destino)
+  // sem DIFAL; não contribuinte para outra UF gera DIFAL (EC 87/2015).
   let exigeDifal = false
   let aliquotaIcmsInterestadual = 0
   let cfopSugerido = isInterestadual ? '6102' : '5102'
@@ -122,9 +153,9 @@ export function determineFiscalOperationRules(
     } else {
       // Contribuinte do ICMS em outra UF
       exigeDifal = false
-      aliquotaIcmsInterestadual = 12
+      aliquotaIcmsInterestadual = SET_UF_ALIQUOTA_7[ufDest] ? 7 : 12
       cfopSugerido = '6102' // Venda de mercadoria adquirida ou recebida de terceiros para contribuinte
-      mensagemFiscalNfe = `Operação interestadual (${ufEmit} -> ${ufDest}) para Contribuinte do ICMS: alíquota interestadual 12% sem DIFAL consumidor final.`
+      mensagemFiscalNfe = `Operação interestadual (${ufEmit} -> ${ufDest}) para Contribuinte do ICMS: alíquota interestadual ${aliquotaIcmsInterestadual}% (LC 87/96 art. 7º §2º — 7% N/NE/CO/ES, 12% demais) sem DIFAL consumidor final.`
     }
   } else {
     mensagemFiscalNfe = `Operação interna (${ufEmit}): CFOP 5102 / tributação estadual normal sem DIFAL.`
