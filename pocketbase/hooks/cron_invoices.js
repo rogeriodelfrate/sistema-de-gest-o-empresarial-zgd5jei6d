@@ -1070,9 +1070,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
           cnae: (contract.getString('cnae') || '7739-0/99').trim(),
         }
+        // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
+        // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
         groupsToCreate.push({
-          tipo: 'servico',
-          tipoDoc: 'NFS-e',
+          tipo: 'produto',
+          tipoDoc: 'NF-e',
           items: [itemEnc],
           valor: valorRateioG,
         })
@@ -1107,9 +1109,14 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
               valor: vServManut,
             })
           }
+          // RODADA 2 v0.0.731 (regra Combinados ordem 18 + SV 31/STF): locação de bens
+          // móveis NÃO é serviço — grupo de locação sai como NF-e (tipo 'produto'),
+          // alinhado ao mapa canônico CONTRACT_FISCAL_MAP (Locação de Equipamentos → nfe).
+          // v0.0.617 cIndOp/010103 era do modelo NFS-e Nacional: NFS-e não existe mais
+          // para locação pura. -SRV (manutenção verdadeira) permanece NFS-e intocado.
           groupsToCreate.push({
-            tipo: 'servico',
-            tipoDoc: 'NFS-e',
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
             sufixo: '-PRD',
             items: [
               {
@@ -1117,9 +1124,6 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
                 quantidade: 1,
                 preco: vLocacao,
                 subtotal: vLocacao,
-                lc116: (contract.getString('lc116') || '3.05').trim(),
-                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
-                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
               },
             ],
             valor: vLocacao,
@@ -1127,8 +1131,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           })
         } else {
           groupsToCreate.push({
-            tipo: 'servico',
-            tipoDoc: 'NFS-e',
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
             sufixo: vLocacao > 0 ? '-PRD' : undefined,
             items: [
               {
@@ -1136,9 +1140,6 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
                 quantidade: 1,
                 preco: vMensal,
                 subtotal: vMensal,
-                lc116: (contract.getString('lc116') || '3.05').trim(),
-                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
-                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
               },
             ],
             valor: vMensal,
@@ -5256,9 +5257,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
           cnae: (contract.getString('cnae') || '7739-0/99').trim(),
         }
+        // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
+        // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
         groupsToCreate.push({
-          tipo: 'servico',
-          tipoDoc: 'NFS-e',
+          tipo: 'produto',
+          tipoDoc: 'NF-e',
           items: [itemEnc],
           valor: valorRateioG,
         })
@@ -5293,9 +5296,14 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
               valor: vServManut,
             })
           }
+          // RODADA 2 v0.0.731 (regra Combinados ordem 18 + SV 31/STF): locação de bens
+          // móveis NÃO é serviço — grupo de locação sai como NF-e (tipo 'produto'),
+          // alinhado ao mapa canônico CONTRACT_FISCAL_MAP (Locação de Equipamentos → nfe).
+          // v0.0.617 cIndOp/010103 era do modelo NFS-e Nacional: NFS-e não existe mais
+          // para locação pura. -SRV (manutenção verdadeira) permanece NFS-e intocado.
           groupsToCreate.push({
-            tipo: 'servico',
-            tipoDoc: 'NFS-e',
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
             sufixo: '-PRD',
             items: [
               {
@@ -5303,9 +5311,6 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
                 quantidade: 1,
                 preco: vLocacao,
                 subtotal: vLocacao,
-                lc116: (contract.getString('lc116') || '3.05').trim(),
-                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
-                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
               },
             ],
             valor: vLocacao,
@@ -5313,8 +5318,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           })
         } else {
           groupsToCreate.push({
-            tipo: 'servico',
-            tipoDoc: 'NFS-e',
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
             sufixo: vLocacao > 0 ? '-PRD' : undefined,
             items: [
               {
@@ -7810,9 +7815,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
           cnae: (contract.getString('cnae') || '7739-0/99').trim(),
         }
+        // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
+        // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
         groupsToCreate.push({
-          tipo: 'servico',
-          tipoDoc: 'NFS-e',
+          tipo: 'produto',
+          tipoDoc: 'NF-e',
           items: [itemEnc],
           valor: valorRateioG,
         })
@@ -7847,9 +7854,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               valor: vServManut,
             })
           }
+          // RODADA 2 v0.0.731 (regra Combinados ordem 18 + SV 31/STF): locação de bens
+          // móveis NÃO é serviço — grupo de locação sai como NF-e (tipo 'produto'),
+          // alinhado ao mapa canônico CONTRACT_FISCAL_MAP (Locação de Equipamentos → nfe).
+          // v0.0.617 cIndOp/010103 era do modelo NFS-e Nacional: NFS-e não existe mais
+          // para locação pura. -SRV (manutenção verdadeira) permanece NFS-e intocado.
           groupsToCreate.push({
-            tipo: 'servico',
-            tipoDoc: 'NFS-e',
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
             sufixo: '-PRD',
             items: [
               {
@@ -7857,9 +7869,6 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 quantidade: 1,
                 preco: vLocacao,
                 subtotal: vLocacao,
-                lc116: (contract.getString('lc116') || '3.05').trim(),
-                codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
-                cnae: (contract.getString('cnae') || '7739-0/99').trim(),
               },
             ],
             valor: vLocacao,
@@ -7867,8 +7876,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           })
         } else {
           groupsToCreate.push({
-            tipo: 'servico',
-            tipoDoc: 'NFS-e',
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
             sufixo: vLocacao > 0 ? '-PRD' : undefined,
             items: [
               {

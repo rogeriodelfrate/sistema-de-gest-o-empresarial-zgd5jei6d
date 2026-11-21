@@ -30,7 +30,7 @@ O banco já tem os dados: todos os contratos com `indice_reajuste: IGP-M` (CON-0
 ## Item 5 — Varredura de risco da virada do mês: DIVERGÊNCIA — 3 achados
 
 - **Base real (consulta ao banco):** ≥7 contratos, todos `Ativo` + `automatico: true` + `Mensal`, faturando dia 1, 5 ou 10 — **todos entram no ciclo de dezembro**. CON-002 a CON-005 têm `data_fim: 31/12/2026` (expiram na virada seguinte).
-- **1 (MÉDIA):** **CON-007 "Locação do Sistema de Acesso"** (`tipo_contrato: "Locação de Equipamentos"`, `tipo_locacao: true`) está com `documento_fiscal_tipo: "nfse"` — contradiz o mapa canônico `src/lib/contractFiscalMapping.ts` (Locação → **NF-e**, não incidência de ISS, SV 31/STF). Se sair NFS-e, é ISS onde não incide.
+- **1 (MÉDIA):** ~~CON-007 "Locação do Sistema de Acesso" (`tipo_contrato: "Locação de Equipamentos"`, `tipo_locacao: true`) está com `documento_fiscal_tipo: "nfse"`~~ — **CORRIGIDO na rodada 2 (v0.0.731):** migration `1786695118002_fix_con007_locacao_nfe.js` corrigiu o registro para `nfe` (prova de leitura de volta + simulação de decisão no banco real) e o caminho paralelo do cron de contratos também emite locação pura como NF-e (grupos `-PRD` tipo `produto`, `cron_invoices.js`) — CON-007 é o único contrato de locação no banco, sem faturas vinculadas (nada autorizado tocado). Regra canônica: painel Combinados ordem 18 + SV 31/STF.
 - **2 (baixa):** `dia_emissao` e `dia_referencia` coexistem sempre iguais nos registros — risco de campo de tela sem efeito; verificar qual o formulário grava.
 - **3:** mecanismo de idempotência do cron existe (flag de ciclo + rota manual `POST /contract-recurring-invoices/run`), mas não foi disparado nesta rodada (rodada só de leitura). Contagem de faturas-mãe "Aguardando Emissão" não coube no orçamento de consultas — conferir manualmente antes da virada.
 
@@ -39,7 +39,7 @@ O banco já tem os dados: todos os contratos com `indice_reajuste: IGP-M` (CON-0
 ## Priorização (o usuário decide, uma correção por rodada)
 
 1. **Reajuste — NÃO IMPLEMENTADO** (bloqueia o processo do mês+1; requer definição de data-base/índice/arredondamento).
-2. **CON-007 com tipo de documento errado** (risco tributário real na virada).
+2. ~~**CON-007 com tipo de documento errado**~~ — **CORRIGIDO na rodada 2 (v0.0.731).**
 3. **Alíquota interestadual 7% ausente** (fixa 12% no código).
 4. **Caminho de emissão paralelo no cron** (confirmar agrupamento LC 116 no caminho do cron).
 5. **"À vista" = 7 dias** em contratos (não comprovado).
