@@ -31,7 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
-import FiscalModule from '@/pages/fiscal/FiscalModule'
+
 import { PwaSettingsCard } from '@/components/pwa/PwaSettingsCard'
 import { EmailSmtpSettingsCard } from '@/components/settings/EmailSmtpSettingsCard'
 import { PricingSettingsTab } from '@/components/settings/PricingSettingsTab'
@@ -2146,9 +2146,22 @@ export default function SettingsPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 3: CONFIGURAÇÃO FISCAL (REUSO DO COMPONENTE FISCAL) */}
+        {/* TAB 3: CONFIGURAÇÃO FISCAL — agora vive no hub Fiscal (/fiscal?secao=configuracao) */}
         <TabsContent value="fiscal" className="space-y-6">
-          <FiscalModule />
+          <Card className="border-slate-200 shadow-sm bg-white">
+            <CardContent className="pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                A configuração do provedor fiscal (tokens, dados da empresa e numeração) está no
+                módulo Fiscal.
+              </p>
+              <Link to="/fiscal?secao=configuracao">
+                <Button type="button" size="sm" className="text-xs gap-1.5">
+                  <Receipt className="h-3.5 w-3.5" />
+                  Abrir Configuração Fiscal
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* TAB 4: E-MAIL (SMTP) */}

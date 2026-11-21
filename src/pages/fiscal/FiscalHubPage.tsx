@@ -4,11 +4,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import InvoicesList from '@/pages/financial/InvoicesList'
 import { ReceivedInvoicesPage } from '@/pages/fiscal/ReceivedInvoicesPage'
 import { FiscalRastreioSection } from '@/pages/fiscal/FiscalRastreioSection'
+import FiscalModule from '@/pages/fiscal/FiscalModule'
 
-const SECOES = ['emitidas', 'recebidas', 'rastreio'] as const
+const SECOES = ['emitidas', 'recebidas', 'rastreio', 'configuracao'] as const
 type SecaoFiscal = (typeof SECOES)[number]
 
-// Hub do módulo Fiscal: 3 seções. Reaproveita as telas existentes
+// Hub do módulo Fiscal: 4 seções (a última é a configuração do provedor, FiscalModule).
+// Reaproveita as telas existentes
 // (listagem de notas emitidas do Financeiro e a tela de DF-e), sem duplicá-las.
 export default function FiscalHubPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -24,7 +26,7 @@ export default function FiscalHubPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Fiscal</h1>
         <p className="text-sm text-muted-foreground">
-          Notas emitidas, notas recebidas (DF-e) e rastreio de situação das notas.
+          Notas emitidas, notas recebidas (DF-e), rastreio de situação e configuração do provedor.
         </p>
       </div>
 
@@ -33,6 +35,7 @@ export default function FiscalHubPage() {
           <TabsTrigger value="emitidas">Notas Emitidas</TabsTrigger>
           <TabsTrigger value="recebidas">Notas Recebidas (DF-e)</TabsTrigger>
           <TabsTrigger value="rastreio">Rastreio de Notas</TabsTrigger>
+          <TabsTrigger value="configuracao">Configuração</TabsTrigger>
         </TabsList>
 
         <TabsContent value="emitidas">
@@ -43,6 +46,9 @@ export default function FiscalHubPage() {
         </TabsContent>
         <TabsContent value="rastreio">
           <FiscalRastreioSection />
+        </TabsContent>
+        <TabsContent value="configuracao">
+          <FiscalModule />
         </TabsContent>
       </Tabs>
     </div>
