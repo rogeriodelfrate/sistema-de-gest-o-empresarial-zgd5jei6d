@@ -1341,10 +1341,52 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         inv.set('tipo', grp.tipo)
         inv.set('data_emissao', todayYmd)
 
-        const diaVenc = contract.getInt('dia_vencimento') || 10
-        let vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
-        if (vencDate <= today) {
-          vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+        // RODADA 5 — Regra "à vista = 7 dias" (painel Combinados, Financeiro/
+        // Contratos): fatura de contrato com condição de pagamento "à vista"
+        // nasce com vencimento = emissão + 7 dias. Estrutural: vale para TODO
+        // contrato; contratos com parcelamento seguem dia_vencimento
+        // (regressão: parcelamento do documento gerador inalterado).
+        // Espelho do detector canônico de proposta (contractReajuste.ts
+        // ehCondicaoAvista): também considera dia_vencimento gravado = 7
+        // (contratos antigos sem forma_pagamento_tipo, criados como à vista).
+        let ehAvistaContrato = false
+        try {
+          let fpTipo = String(contract.getString('forma_pagamento_tipo') || '')
+            .toLowerCase()
+            .trim()
+          if (!fpTipo) {
+            const pidAv = (contract.getString('proposta_id') || '').trim()
+            if (pidAv) {
+              try {
+                const propAv = $app.findFirstRecordByData('proposals', 'id', pidAv)
+                if (propAv) {
+                  fpTipo = String(propAv.getString('forma_pagamento_tipo') || '')
+                    .toLowerCase()
+                    .trim()
+                }
+              } catch (_) {}
+            }
+          }
+          if (fpTipo) {
+            ehAvistaContrato =
+              fpTipo === 'avista' ||
+              fpTipo === 'a_vista' ||
+              fpTipo === 'a-vista' ||
+              fpTipo.indexOf('vista') !== -1
+          } else if (contract.getInt('dia_vencimento') === 7) {
+            // contrato antigo sem forma_pagamento_tipo, criado como à vista
+            ehAvistaContrato = true
+          }
+        } catch (_) {}
+        let vencDate
+        if (ehAvistaContrato) {
+          vencDate = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000)
+        } else {
+          const diaVenc = contract.getInt('dia_vencimento') || 10
+          vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
+          if (vencDate <= today) {
+            vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+          }
         }
         inv.set('data_vencimento', vencDate.toISOString().slice(0, 10))
         inv.set('status', 'Rascunho')
@@ -5595,10 +5637,49 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         inv.set('tipo', grp.tipo)
         inv.set('data_emissao', todayYmd)
 
-        const diaVenc = contract.getInt('dia_vencimento') || 10
-        let vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
-        if (vencDate <= today) {
-          vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+        // RODADA 5 — Regra "à vista = 7 dias" (painel Combinados, Financeiro/
+        // Contratos): fatura de contrato com condição de pagamento "à vista"
+        // nasce com vencimento = emissão + 7 dias. Estrutural: vale para TODO
+        // contrato; contratos com parcelamento seguem dia_vencimento
+        // (regressão: parcelamento do documento gerador inalterado).
+        let ehAvistaContrato = false
+        try {
+          let fpTipo = String(contract.getString('forma_pagamento_tipo') || '')
+            .toLowerCase()
+            .trim()
+          if (!fpTipo) {
+            const pidAv = (contract.getString('proposta_id') || '').trim()
+            if (pidAv) {
+              try {
+                const propAv = $app.findFirstRecordByData('proposals', 'id', pidAv)
+                if (propAv) {
+                  fpTipo = String(propAv.getString('forma_pagamento_tipo') || '')
+                    .toLowerCase()
+                    .trim()
+                }
+              } catch (_) {}
+            }
+          }
+          if (fpTipo) {
+            ehAvistaContrato =
+              fpTipo === 'avista' ||
+              fpTipo === 'a_vista' ||
+              fpTipo === 'a-vista' ||
+              fpTipo.indexOf('vista') !== -1
+          } else if (contract.getInt('dia_vencimento') === 7) {
+            // contrato antigo sem forma_pagamento_tipo, criado como à vista
+            ehAvistaContrato = true
+          }
+        } catch (_) {}
+        let vencDate
+        if (ehAvistaContrato) {
+          vencDate = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000)
+        } else {
+          const diaVenc = contract.getInt('dia_vencimento') || 10
+          vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
+          if (vencDate <= today) {
+            vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+          }
         }
         inv.set('data_vencimento', vencDate.toISOString().slice(0, 10))
         inv.set('status', 'Rascunho')
@@ -8208,10 +8289,49 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         inv.set('tipo', grp.tipo)
         inv.set('data_emissao', todayYmd)
 
-        const diaVenc = contract.getInt('dia_vencimento') || 10
-        let vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
-        if (vencDate <= today) {
-          vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+        // RODADA 5 — Regra "à vista = 7 dias" (painel Combinados, Financeiro/
+        // Contratos): fatura de contrato com condição de pagamento "à vista"
+        // nasce com vencimento = emissão + 7 dias. Estrutural: vale para TODO
+        // contrato; contratos com parcelamento seguem dia_vencimento
+        // (regressão: parcelamento do documento gerador inalterado).
+        let ehAvistaContrato = false
+        try {
+          let fpTipo = String(contract.getString('forma_pagamento_tipo') || '')
+            .toLowerCase()
+            .trim()
+          if (!fpTipo) {
+            const pidAv = (contract.getString('proposta_id') || '').trim()
+            if (pidAv) {
+              try {
+                const propAv = $app.findFirstRecordByData('proposals', 'id', pidAv)
+                if (propAv) {
+                  fpTipo = String(propAv.getString('forma_pagamento_tipo') || '')
+                    .toLowerCase()
+                    .trim()
+                }
+              } catch (_) {}
+            }
+          }
+          if (fpTipo) {
+            ehAvistaContrato =
+              fpTipo === 'avista' ||
+              fpTipo === 'a_vista' ||
+              fpTipo === 'a-vista' ||
+              fpTipo.indexOf('vista') !== -1
+          } else if (contract.getInt('dia_vencimento') === 7) {
+            // contrato antigo sem forma_pagamento_tipo, criado como à vista
+            ehAvistaContrato = true
+          }
+        } catch (_) {}
+        let vencDate
+        if (ehAvistaContrato) {
+          vencDate = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000)
+        } else {
+          const diaVenc = contract.getInt('dia_vencimento') || 10
+          vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
+          if (vencDate <= today) {
+            vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+          }
         }
         inv.set('data_vencimento', vencDate.toISOString().slice(0, 10))
         inv.set('status', 'Rascunho')
