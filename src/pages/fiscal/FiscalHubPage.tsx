@@ -9,6 +9,10 @@ import FiscalModule from '@/pages/fiscal/FiscalModule'
 const SECOES = ['emitidas', 'recebidas', 'rastreio', 'configuracao'] as const
 type SecaoFiscal = (typeof SECOES)[number]
 
+// Fase 3 (atalhos cruzados): deep-link opcional ?fatura=<id> para destacar/localizar
+// uma fatura específica na aba "Notas Emitidas" (usado pelo atalho vindo do Financeiro).
+export type FiscalHubDeepLink = { faturaId: string | null }
+
 // Hub do módulo Fiscal: 4 seções (a última é a configuração do provedor, FiscalModule).
 // Reaproveita as telas existentes
 // (listagem de notas emitidas do Financeiro e a tela de DF-e), sem duplicá-las.
@@ -16,6 +20,10 @@ export default function FiscalHubPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const param = searchParams.get('secao') as SecaoFiscal | null
   const secao: SecaoFiscal = param && SECOES.includes(param) ? param : 'emitidas'
+  const faturaParam = searchParams.get('fatura')
+  const deepLink: FiscalHubDeepLink = {
+    faturaId: faturaParam && faturaParam.trim() ? faturaParam.trim() : null,
+  }
 
   const handleChange = (value: string) => {
     setSearchParams({ secao: value }, { replace: true })
@@ -41,7 +49,7 @@ export default function FiscalHubPage() {
         <TabsContent value="emitidas">
           {/* Fase 2: no módulo Fiscal a emissão continua disponível (modo="fiscal");
               o Financeiro renderiza o mesmo componente em modo="financeiro", sem botões de emissão. */}
-          <InvoicesList modo="fiscal" />
+          <InvoicesList modo="fiscal" deepLinkFaturaId={deepLink.faturaId} />
         </TabsContent>
         <TabsContent value="recebidas">
           <ReceivedInvoicesPage />

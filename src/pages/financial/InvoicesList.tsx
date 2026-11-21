@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { InvoiceModel, FiscalSettingsModel, FinancialWalletModel } from '@/types/erp'
@@ -58,6 +58,7 @@ import { carregarCompanySettings } from '@/services/companySettingsLoader'
 import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import { extractCancelamentoInfo } from '@/services/invoiceCancelInfoService'
+import { LinkVerNotaNoFiscal } from '@/components/financial/LinkVerNotaNoFiscal'
 
 export type InvoicesListModo = 'fiscal' | 'financeiro'
 
@@ -65,9 +66,26 @@ export type InvoicesListModo = 'fiscal' | 'financeiro'
 // Financeiro (fica no módulo Fiscal) — os botões de emissão/reemissão ficam ocultos e
 // permanece apenas a CONSULTA (DANFE, XML, situação, Notas da Fatura). No modo "fiscal"
 // o comportamento é exatamente o de hoje.
-export default function InvoicesList({ modo = 'financeiro' }: { modo?: InvoicesListModo }) {
+// Fase 3: no modo "financeiro", faturas com nota vinculada ganham o atalho discreto
+// "Ver nota no Fiscal" (deep-link /fiscal?secao=emitidas&fatura=<id>); no modo "fiscal",
+// quando o hub repassa ?fatura=<id>, a linha correspondente é destacada e rolada à vista.
+export default function InvoicesList({
+  modo = 'financeiro',
+  deepLinkFaturaId = null,
+}: {
+  modo?: InvoicesListModo
+  /** Id da fatura vindo do deep-link do hub (/fiscal?secao=emitidas&fatura=<id>) para destaque. */
+  deepLinkFaturaId?: string | null
+}) {
   const podeEmitir = modo === 'fiscal'
+  const destaqueFaturaId = podeEmitir && deepLinkFaturaId ? deepLinkFaturaId : null
+  const linhaDestaqueRef = useRef<HTMLTableRowElement | null>(null)
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
+
+  useEffect(() => {
+    if (!destaqueFaturaId || !linhaDestaqueRef.current) return
+    linhaDestaqueRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [destaqueFaturaId, invoices.length])
   const [fiscalSettings, setFiscalSettings] = useState<FiscalSettingsModel | null>(null)
   const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
   const [search, setSearch] = useState('')
@@ -2009,14 +2027,19 @@ export default function InvoicesList({ modo = 'financeiro' }: { modo?: InvoicesL
                   const isFilha = isBipartidaFilha(inv)
                   const hasChildrenInList = invoices.some((c) => c.fatura_pai === inv.id)
                   const isExpanded = expandedBipartiteIds.has(inv.id)
+                  // Fase 3: deep-link /fiscal?secao=emitidas&fatura=<id> destaca a linha da fatura
+                  const emDestaque = Boolean(destaqueFaturaId && inv.id === destaqueFaturaId)
 
                   return (
                     <tr
                       key={inv.id}
+                      ref={emDestaque ? linhaDestaqueRef : undefined}
                       className={`transition-colors ${
-                        isFilha
-                          ? 'bg-slate-50/70 hover:bg-slate-100/70 border-l-4 border-l-teal-400 pl-2'
-                          : 'hover:bg-slate-50/80'
+                        emDestaque
+                          ? 'bg-violet-50/80 ring-2 ring-inset ring-violet-400'
+                          : isFilha
+                            ? 'bg-slate-50/70 hover:bg-slate-100/70 border-l-4 border-l-teal-400 pl-2'
+                            : 'hover:bg-slate-50/80'
                       }`}
                     >
                       <td className="px-2 sm:px-4 py-3.5">
@@ -2378,6 +2401,14 @@ export default function InvoicesList({ modo = 'financeiro' }: { modo?: InvoicesL
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-right space-x-1">
+                        {/* Fase 3 — atalho cruzado: no Financeiro, fatura com nota vinculada
+                            ganha link discreto "Ver nota no Fiscal" (só navegação; nenhuma
+                            ação de emissão volta ao Financeiro — gate da Fase 2 intacto). */}
+                        {!podeEmitir && hasNotasFiscaisVinculadas(inv) && (
+                          <div className="pb-1.5">
+                            <LinkVerNotaNoFiscal invoice={inv} />
+                          </div>
+                        )}
                         {/* GRUPO DE OPERAÇÕES FISCAIS: sempre que houver evidência de notas vinculadas */}
                         {hasNotasFiscaisVinculadas(inv) && (
                           <>
