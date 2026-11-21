@@ -2712,7 +2712,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
 
       const itemsNfe = listaProdComFrete.map((it, idx) => {
-        const finalCfop = getCfopForItem(it.cfop, isInterestadual, tipoContribuinteIcms)
+        // RODADA 4 — item de LOCAÇÃO de bens móveis (CFOP 5658 intra-UF / 6558 interestadual,
+        // nascido fixo na origem no cron): sai como NF-e com CST 40 (ICMS não incidente),
+        // SEM NCM, e NUNCA recebe alíquota interestadual — alíquota é só para venda de produto.
+        const cfopBrutoItemEmit = cleanDigits(it.cfop)
+        const ehItemLocacaoEmit =
+          it.is_locacao === true || cfopBrutoItemEmit === '5658' || cfopBrutoItemEmit === '6558'
+        let finalCfop = getCfopForItem(it.cfop, isInterestadual, tipoContribuinteIcms)
+        if (ehItemLocacaoEmit) {
+          // locação NUNCA passa pelo resolvedor de venda (5658 viraria 6658)
+          finalCfop = isInterestadual ? '6558' : '5658'
+        }
         if (isInterestadual && !finalCfop.startsWith('6')) {
           throw new Error(
             `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${it.item}" com CFOP ${finalCfop}).`,
@@ -2737,17 +2747,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           unidade_tributavel: 'UN',
           valor_bruto: it.subtotal,
           valor_frete: Math.round((Number(it.valor_frete) || 0) * 100) / 100,
-          codigo_ncm: cleanDigits(it.ncm) || '85258019',
+          codigo_ncm: ehItemLocacaoEmit ? '' : cleanDigits(it.ncm) || '85258019',
           inclui_no_total: 1,
           icms_origem: 0,
-          icms_situacao_tributaria: '102', // Simples Nacional sem crédito
+          // locação de bens móveis: CST 40 (ICMS não incidente); venda: Simples s/ crédito
+          icms_situacao_tributaria: ehItemLocacaoEmit ? '40' : '102',
           pis_situacao_tributaria: '07',
           cofins_situacao_tributaria: '07',
         }
 
         // Se interestadual com contribuinte, alíquota conforme LC 87/96 art. 7º §2º:
         // 7% para destinos Norte/Nordeste/Centro-Oeste/ES; 12% demais destinos interestaduais.
-        if (isInterestadual && tipoContribuinteIcms === 'contribuinte') {
+        // RODADA 4: NUNCA incide sobre item de locação (CST 40) — só venda de produto.
+        if (isInterestadual && tipoContribuinteIcms === 'contribuinte' && !ehItemLocacaoEmit) {
           itemObj.aliquota_icms = UFS_ALIQUOTA_INTERESTADUAL_7.includes(
             String(ufDestinatario).trim().toUpperCase(),
           )

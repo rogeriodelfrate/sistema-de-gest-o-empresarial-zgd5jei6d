@@ -629,6 +629,72 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       )
     }
 
+    // =========================================================================
+    // RODADA 4 — HELPERS INLINE no callback (função/constante top-level é
+    // INVISÍVEL dentro do callback na JSVM — prova v0.0.585):
+    // 1) Agrupamento LC 116: espelho ESTRITO de __agruparServicosPorLc116Local
+    //    (route_provider_emit.js, regra combined_rules
+    //    notas-servico-agrupadas-por-codigo-lc116) — UMA NFS-e POR CÓDIGO LC 116
+    //    EXATO (14.01 ≠ 14.06 ≠ 14.06.01); itens SEM código não quebram grupo.
+    // 2) CFOP de locação de bens móveis na ORIGEM: todo item de locação gerado
+    //    aqui NASCE com CFOP 5658 (intra-SP) ou 6558 (interestadual, UF cliente
+    //    ≠ SP) e SEM NCM (locação não é mercadoria — SV 31/STF). Estrutural:
+    //    vale para TODOS os contratos com locação, não só CON-006/CON-007.
+    // =========================================================================
+    const cronChaveLc116Servico = function (it) {
+      if (!it) return ''
+      const raw = String(it.lc116 || '').trim()
+      if (!raw) return ''
+      return raw
+        .replace(/\s+/g, '')
+        .replace(/\.+/g, '.')
+        .replace(/^\.+|\.+$/g, '')
+    }
+    const cronAgruparServicosPorLc116 = function (itensSrv) {
+      const itens = Array.isArray(itensSrv) ? itensSrv : []
+      if (itens.length === 0) {
+        return [{ chave: '__PRINCIPAL__', lc116: '', itens: [], total: 0 }]
+      }
+      const ordemChaves = []
+      const porChave = {}
+      for (let iA = 0; iA < itens.length; iA++) {
+        const chaveA = cronChaveLc116Servico(itens[iA]) || '__PRINCIPAL__'
+        if (!porChave[chaveA]) {
+          porChave[chaveA] = {
+            chave: chaveA,
+            lc116: chaveA === '__PRINCIPAL__' ? '' : chaveA,
+            itens: [],
+            total: 0,
+          }
+          ordemChaves.push(chaveA)
+        }
+        porChave[chaveA].itens.push(itens[iA])
+        porChave[chaveA].total += Number(itens[iA] && itens[iA].subtotal) || 0
+      }
+      const gruposA = []
+      for (let gA = 0; gA < ordemChaves.length; gA++) {
+        const grupoA = porChave[ordemChaves[gA]]
+        grupoA.total = Math.round(grupoA.total * 100) / 100
+        gruposA.push(grupoA)
+      }
+      return gruposA
+    }
+    const cronClienteDoContrato = function (contract) {
+      try {
+        const cid = contract.getString('cliente')
+        if (cid) return $app.findFirstRecordByData('customers', 'id', cid)
+      } catch (_) {}
+      return null
+    }
+    const cronResolverCfopLocacao = function (cliente) {
+      let ufCli = ''
+      try {
+        ufCli = (cliente && cliente.getString ? cliente.getString('uf') : '') || ''
+      } catch (_) {}
+      ufCli = String(ufCli).trim().substring(0, 2).toUpperCase()
+      return ufCli && ufCli !== 'SP' ? '6558' : '5658'
+    }
+
     // v0.0.616 — separação manutenção × locação em contratos mistos:
     // -SRV = serviço/manutenção (NFS-e), -PRD = locação (NFS-e com cIndOp 010103
     // e, na confirmação, NF-e de REMESSA se equipamentos_ja_instalados=false).
@@ -1044,6 +1110,9 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       }
 
       const isLocacao = validation.isLocacao || isContratoDeLocacao(contract)
+      const cfopLocacao = cronResolverCfopLocacao(
+        validation.cliente || cronClienteDoContrato(contract),
+      )
       const groupsToCreate = []
 
       if (dataFimEnc) {
@@ -1069,6 +1138,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           lc116: (contract.getString('lc116') || '3.05').trim(),
           codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
           cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+          // RODADA 4: encerramento de locação sai como NF-e COM CFOP na origem
+          cfop: vLocG > 0 || isContratoDeLocacao(contract) ? cfopLocacao : '',
         }
         // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
         // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
@@ -1124,6 +1195,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
                 quantidade: 1,
                 preco: vLocacao,
                 subtotal: vLocacao,
+                cfop: cfopLocacao,
               },
             ],
             valor: vLocacao,
@@ -1140,6 +1212,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
                 quantidade: 1,
                 preco: vMensal,
                 subtotal: vMensal,
+                cfop: cfopLocacao,
               },
             ],
             valor: vMensal,
@@ -1166,17 +1239,41 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         }
 
         if (serviceItems.length > 0) {
-          const valServ = serviceItems.reduce(
-            (acc, it) =>
-              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
-            0,
-          )
-          groupsToCreate.push({
-            tipo: 'servico',
-            tipoDoc: 'NFS-e',
-            items: serviceItems,
-            valor: Math.round(valServ * 100) / 100,
-          })
+          // RODADA 4: agrupamento LC 116 no cron — UMA NFS-e POR CÓDIGO LC 116
+          // EXATO (espelho estrito de route_provider_emit). Com um único grupo o
+          // comportamento é EXATAMENTE o de antes (1 fatura, mesmos itens/total).
+          let gruposSrvCron = []
+          try {
+            gruposSrvCron = cronAgruparServicosPorLc116(serviceItems)
+          } catch (errAgrupaCron) {
+            console.warn(
+              '[cron_invoices] Falha não bloqueante no agrupamento LC 116:',
+              errAgrupaCron,
+            )
+            gruposSrvCron = [
+              {
+                chave: '__PRINCIPAL__',
+                lc116: '',
+                itens: serviceItems,
+                total: serviceItems.reduce(
+                  (acc, it) =>
+                    acc +
+                    (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+                  0,
+                ),
+              },
+            ]
+          }
+          for (let giC = 0; giC < gruposSrvCron.length; giC++) {
+            const gCron = gruposSrvCron[giC]
+            if (!gCron.itens || gCron.itens.length === 0) continue
+            groupsToCreate.push({
+              tipo: 'servico',
+              tipoDoc: 'NFS-e',
+              items: gCron.itens,
+              valor: gCron.total,
+            })
+          }
         }
         if (productItems.length > 0) {
           const valProd = productItems.reduce(
@@ -1189,6 +1286,38 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
             tipoDoc: 'NF-e',
             items: productItems,
             valor: Math.round(valProd * 100) / 100,
+          })
+        }
+
+        // RODADA 4 (caso misto CON-006, ESTRUTURAL — vale para todos os contratos):
+        // contrato de manutenção (NFS-e) com valor_locacao_mensal > 0 e
+        // incluir_servicos_locacao também gera a NF-e de LOCAÇÃO na mesma
+        // competência — DOIS documentos: NFS-e (só o valor de serviço; ISS somente
+        // na base de serviço — regra no painel Combinados) + NF-e de locação
+        // (CFOP 5658/6558 na origem, sem NCM).
+        let vLocExtra = 0
+        let incluirLocExtra = false
+        try {
+          vLocExtra = valorLocacaoDoContrato(contract)
+          incluirLocExtra = contract.getBool('incluir_servicos_locacao') === true
+        } catch (_) {}
+        if (vLocExtra > 0 && incluirLocExtra) {
+          const compAnoMesExtra = currentMonth.slice(5, 7) + '/' + currentMonth.slice(0, 4)
+          groupsToCreate.push({
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
+            sufixo: '-PRD',
+            items: [
+              {
+                nome: `Locação de equipamentos - Ref. ${compAnoMesExtra}`,
+                quantidade: 1,
+                preco: vLocExtra,
+                subtotal: vLocExtra,
+                cfop: cfopLocacao,
+              },
+            ],
+            valor: vLocExtra,
+            isLocacaoPura: true,
           })
         }
       }
@@ -5233,6 +5362,65 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       const isLocacao = validation.isLocacao || isContratoDeLocacao(contract)
       const groupsToCreate = []
 
+      // RODADA 4 — HELPERS INLINE no callback (função/constante top-level é
+      // INVISÍVEL dentro do callback na JSVM — prova v0.0.585). Espelhos estritos
+      // dos helpers já implantados no callback do cron (L633-696) e no
+      // emit-hook (route_provider_emit rodada 3). Nenhuma função validada alterada.
+      const cronChaveLc116ServicoRR = function (it) {
+        if (!it) return ''
+        const raw = String(it.lc116 || '').trim()
+        if (!raw) return ''
+        return raw.replace(/\s+/g, '').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')
+      }
+      const cronAgruparServicosPorLc116RR = function (itensSrv) {
+        const itens = Array.isArray(itensSrv) ? itensSrv : []
+        if (itens.length === 0) {
+          return [{ chave: '__PRINCIPAL__', lc116: '', itens: [], total: 0 }]
+        }
+        const ordemChaves = []
+        const porChave = {}
+        for (let iA = 0; iA < itens.length; iA++) {
+          const chaveA = cronChaveLc116ServicoRR(itens[iA]) || '__PRINCIPAL__'
+          if (!porChave[chaveA]) {
+            porChave[chaveA] = {
+              chave: chaveA,
+              lc116: chaveA === '__PRINCIPAL__' ? '' : chaveA,
+              itens: [],
+              total: 0,
+            }
+            ordemChaves.push(chaveA)
+          }
+          porChave[chaveA].itens.push(itens[iA])
+          porChave[chaveA].total += Number(itens[iA] && itens[iA].subtotal) || 0
+        }
+        const gruposA = []
+        for (let gA = 0; gA < ordemChaves.length; gA++) {
+          const grupoA = porChave[ordemChaves[gA]]
+          grupoA.total = Math.round(grupoA.total * 100) / 100
+          gruposA.push(grupoA)
+        }
+        return gruposA
+      }
+      const cronResolverCfopLocacaoRR = function (cliente) {
+        let ufCli = ''
+        try {
+          ufCli = (cliente && cliente.getString ? cliente.getString('uf') : '') || ''
+        } catch (_) {}
+        ufCli = String(ufCli).trim().substring(0, 2).toUpperCase()
+        return ufCli && ufCli !== 'SP' ? '6558' : '5658'
+      }
+      // Mesma fonte de UF que a emissão (tomadorPayload.endereco.uf ← cliente.getString('uf'))
+      const clienteCronRR =
+        validation.cliente ||
+        (function () {
+          try {
+            const cid = contract.getString('cliente')
+            if (cid) return $app.findFirstRecordByData('customers', 'id', cid)
+          } catch (_) {}
+          return null
+        })()
+      const cfopLocacaoRR = cronResolverCfopLocacaoRR(clienteCronRR)
+
       if (dataFimEncRR) {
         // v0.0.657: contrato encerrado — UMA fatura proporcional (dia 1º → data_fim),
         // na sequência NORMAL de REC SEM sufixo; valor = (mensal / dias do mês) × dia final.
@@ -5256,6 +5444,9 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           lc116: (contract.getString('lc116') || '3.05').trim(),
           codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
           cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+          // RODADA 4: encerramento de locação sai como NF-e COM CFOP na origem
+          cfop:
+            vLocG > 0 || isContratoDeLocacao(contract) ? cfopLocacaoRR : '',
         }
         // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
         // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
@@ -7275,6 +7466,34 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const tipoContrCron =
           cliente.getString('tipo_contribuinte_icms') ||
           (cliente.getString('inscricao_estadual') ? 'contribuinte' : 'nao_contribuinte')
+        // RODADA 4 — esta NF-e do cron é a filha de locação (-PRD) de contrato misto?
+        const faturaLocacao =
+          typeof invoice.getBool === 'function' && invoice.getBool('is_locacao') === true
+        // Constante INLINE no escopo do callback (JSVM: constante top-level do hook é
+        // invisível dentro do callback — padrão prova v0.0.734). Espelho de
+        // UFS_ALIQUOTA_INTERESTADUAL_7 (route_provider_emit.js / classifyFiscal.ts).
+        const UFS_ALIQUOTA_INTERESTADUAL_7_CRON = [
+          'AC',
+          'AL',
+          'AP',
+          'AM',
+          'BA',
+          'CE',
+          'DF',
+          'ES',
+          'GO',
+          'MA',
+          'MT',
+          'MS',
+          'PA',
+          'PB',
+          'PE',
+          'PI',
+          'RN',
+          'RO',
+          'RR',
+          'SE',
+        ]
 
         // Rateio canônico de frete da fatura recorrente nos itens da NF-e (NT 2013/005 / Rejeição 535)
         const freteTotalCron = Number(invoice.getFloat('valor_frete')) || 0
@@ -7398,8 +7617,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         }
 
         const itemsNfe = itensMateriaisComFrete.map((it, idx) => {
+          // RODADA 4 — item de LOCAÇÃO de bens móveis nasce com CFOP fixo na origem:
+          // 5658 (intra-SP) / 6558 (interestadual). Locação NUNCA passa pelo resolvedor
+          // de venda (5658 viraria 6658) e sai com CST 40, SEM NCM e SEM aliquota_icms
+          // (alíquota interestadual é só para venda de produto — rodada 3).
+          const ehItemLocacaoCron =
+            it.is_locacao === true ||
+            faturaLocacao === true ||
+            invoice.getBool('is_locacao') === true
           let itemCfop = it.cfop
-          if (typeof globalThis.__resolveCfopForOperation === 'function') {
+          if (ehItemLocacaoCron) {
+            itemCfop = isInterCron ? '6558' : '5658'
+          } else if (typeof globalThis.__resolveCfopForOperation === 'function') {
             itemCfop = globalThis.__resolveCfopForOperation({
               cfopBase: itemCfop,
               isInterestadual: isInterCron,
@@ -7409,7 +7638,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             itemCfop = isInterCron ? (tipoContrCron === 'contribuinte' ? '6102' : '6108') : '5102'
           }
 
-          return {
+          const itemNfeObj = {
             numero_item: idx + 1,
             codigo_produto: 'PROD-' + (idx + 1),
             descricao: it.nome_item.substring(0, 120),
@@ -7422,15 +7651,31 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             unidade_tributavel: 'UN',
             valor_bruto: it.subtotal,
             valor_frete: Math.round((Number(it.valor_frete) || 0) * 100) / 100,
-            codigo_ncm: it.ncm,
+            codigo_ncm: ehItemLocacaoCron ? '' : it.ncm,
             inclui_no_total: 1,
             icms_origem: 0,
-            icms_situacao_tributaria: '102',
+            // locação de bens móveis: CST 40 (ICMS não incidente); venda: Simples s/ crédito
+            icms_situacao_tributaria: ehItemLocacaoCron ? '40' : '102',
             pis_situacao_tributaria: '07',
             cofins_situacao_tributaria: '07',
-            sujeito_a_st: it.sujeito_a_st,
-            estados_st: it.estados_st,
+            sujeito_a_st: ehItemLocacaoCron ? false : it.sujeito_a_st,
+            estados_st: ehItemLocacaoCron ? [] : it.estados_st,
           }
+
+          // Alíquota interestadual (LC 87/96 art. 7º §2º) — só venda de produto,
+          // contribuinte, interestadual. NUNCA em item de locação (CST 40).
+          if (
+            isInterCron &&
+            tipoContrCron === 'contribuinte' &&
+            !ehItemLocacaoCron &&
+            !faturaLocacao
+          ) {
+            itemNfeObj.aliquota_icms = UFS_ALIQUOTA_INTERESTADUAL_7_CRON.includes(ufDestCron)
+              ? 7
+              : 12
+          }
+
+          return itemNfeObj
         })
 
         // REGRA 2: TRAVA DE ICMS-ST INTERESTADUAL (NF-e Materiais Cron)
