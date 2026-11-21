@@ -414,6 +414,27 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
     createdTotal = Math.round((createdTotal + pVal) * 100) / 100
   }
 
+  // RODADA 7 (decisão do usuário): a nota fiscal PARCELADA deve levar TODAS as
+  // datas de vencimento no campo de vencimento da nota — gravar duplicatas_json
+  // com TODAS as parcelas geradas (o emissor NF-e, route_provider_emit.js, lê
+  // este campo e injeta as duplicatas reais no payload). Mantém o 1º vencimento
+  // como está (data_vencimento_produto/servico = dueDates[0]).
+  try {
+    const duplicatasParaGravar = []
+    for (let dgi = 0; dgi < dueDates.length; dgi++) {
+      duplicatasParaGravar.push({
+        numero: String(dgi + 1).padStart(3, '0'),
+        data_vencimento: String(dueDates[dgi] || '').slice(0, 10),
+        valor: Math.round((Number(parcelValues[dgi]) || 0) * 100) / 100,
+      })
+    }
+    if (duplicatasParaGravar.length > 0) {
+      // RODADA 8: duplicatas_json é campo json — grava o VALOR direto (o array);
+      // JSON.stringify gravaria uma string que o PocketBase explode em array de caracteres.
+      mother.set('duplicatas_json', duplicatasParaGravar)
+    }
+  } catch (_) {}
+
   // 6. Atualizar a fatura-mãe com status e vencimentos correspondentes
   if (isProd) {
     mother.set('status_produto', 'Pendente')

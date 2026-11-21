@@ -641,7 +641,7 @@ export async function generateInstallmentsAfterEmission(params: {
 
     // Atualizar data de vencimento correspondente na fatura-mãe
     const firstDue = plans[0]?.dueDate
-    const updatePayload: Record<string, any> = {}
+    const updatePayload: Record<string, unknown> = {}
     if (comp === 'produto') {
       updatePayload.data_vencimento_produto = firstDue
       updatePayload.status_produto = 'Pendente'
@@ -651,6 +651,20 @@ export async function generateInstallmentsAfterEmission(params: {
     }
     if (!invoice.data_vencimento && firstDue) {
       updatePayload.data_vencimento = firstDue
+    }
+
+    // RODADA 7 (decisão do usuário): a nota fiscal PARCELADA deve levar TODAS as
+    // datas de vencimento no campo de vencimento da nota — gravar duplicatas_json
+    // na fatura-mãe com TODAS as parcelas geradas (o emissor NF-e/NFS-e,
+    // route_provider_emit.js, lê este campo e injeta as duplicatas reais).
+    // Mantém o 1º vencimento como está. Em fatura bipartida, o primeiro
+    // componente a gravar vence (datas são pareadas; evita sobrescrever o par).
+    if (plans.length > 0 && !invoice.duplicatas_json) {
+      updatePayload.duplicatas_json = plans.map((pl, idx) => ({
+        numero: String(idx + 1).padStart(3, '0'),
+        data_vencimento: pl.dueDate,
+        valor: Math.round((Number(pl.value) || 0) * 100) / 100,
+      }))
     }
 
     await pb
