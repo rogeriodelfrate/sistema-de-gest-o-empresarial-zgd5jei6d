@@ -245,3 +245,19 @@ var criarFaturaRateioEncerramento = function (app, contract, dataFim) {
   )
   return { fatura: fatura, criada: true }
 }
+
+// EXPORTS (padrão JSVM validado — lib_rateio_frete.js): a lógica vive no
+// top-level do arquivo e o loader do Skip Cloud executa os top-levels das
+// libs no mesmo escopo das VMs; os callbacks (cron_invoices.js) leem o
+// export via globalThis no momento da execução. Nada é exportado por
+// variável solta — SEMPRE pelo namespace globalThis.
+if (typeof globalThis !== 'undefined') {
+  globalThis.__rateioEncerramento = {
+    observacaoRateioEncerramento: observacaoRateioEncerramento,
+    buscarFaturaRateioExistente: buscarFaturaRateioExistente,
+    criarFaturaRateioEncerramento: criarFaturaRateioEncerramento,
+  }
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = globalThis.__rateioEncerramento
+}

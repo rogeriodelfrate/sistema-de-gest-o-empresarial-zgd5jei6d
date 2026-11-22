@@ -785,8 +785,41 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         }
       }
 
-      const valorMensal = contract.getFloat('valor_mensal') || 0
-      if (valorMensal <= 0) {
+      // v0.0.762 — VALOR PROPORCIONAL DO RATEIO: quando o contrato está encerrado
+      // com período parcial no mês e JÁ EXISTE a fatura-mãe de rateio
+      // (contrato_id + observação canônica), a validação de emissão considera o
+      // VALOR PROPORCIONAL da fatura (ex.: 870,00), nunca o mensal integral
+      // (ex.: 1.305,00). Regra no Combinados (Fiscal, ordem 43).
+      const RATEIO_VAL = globalThis.__rateioEncerramento
+      let valorBase = contract.getFloat('valor_mensal') || 0
+      let faturaRateioVal = null
+      if (RATEIO_VAL && typeof RATEIO_VAL.buscarFaturaRateioExistente === 'function') {
+        try {
+          const obsEnc = (contract.getString('observacao_encerramento') || '').trim()
+          const df = (contract.getString('data_fim') || '').slice(0, 10)
+          if (obsEnc && df && obsEnc.indexOf('encerramento do contrato') !== -1) {
+            const mF = /^(\d{4})-(\d{2})-(\d{2})$/.exec(df)
+            const obsRateio = RATEIO_VAL.observacaoRateioEncerramento(
+              parseInt(mF[1], 10),
+              parseInt(mF[2], 10),
+              parseInt(mF[3], 10),
+            )
+            const fatRateio = RATEIO_VAL.buscarFaturaRateioExistente($app, contract.id, obsRateio)
+            if (fatRateio && fatRateio.getFloat('valor') > 0) {
+              faturaRateioVal = fatRateio
+              valorBase = fatRateio.getFloat('valor')
+            }
+          }
+        } catch (errRateioVal) {
+          console.error(
+            '[validate-routine] Falha ao ler fatura de rateio (contrato ' +
+              (contract.getString('numero') || contract.id) +
+              '): ' +
+              String(errRateioVal),
+          )
+        }
+      }
+      if (valorBase <= 0) {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
@@ -12005,13 +12038,46 @@ routerAdd('POST', '/backend/v1/contracts/terminate', (e) => {
         '.',
     )
 
-    // ÚLTIMA NOTA: nada é transmitido nem criado aqui, nem na hora do
-    // encerramento (v0.0.657: sem disparo de rotina). A fatura de rateio na
-    // sequência NORMAL de REC (sem sufixo) é gerada pela rotina validada
-    // (run-routine / cron) SOMENTE quando a data atual chega à data_fim
-    // (filtro temporal), e emite pelo fluxo canônico
-    // (validateContractForInvoice + emitInvoiceThroughFocus + reserva atômica
-    // de RPS). Antes disso, a emissão é manual pela fatura no Financeiro.
+    // ÚLTIMA NOTA (v0.0.762): a fatura de rateio proporcional NÃO é mais
+    // delegada à rotina/cron (podia nunca rodar — caso CON-023). É criada
+    // AQUI, na hora do encerramento, pelo helper canônico
+    // pocketbase/hooks/contracts_rateio.js (globalThis.__rateioEncerramento,
+    // exportado no top-level do arquivo — padrão JSVM validado). O helper é
+    // IDEMPOTENTE (contrato_id + observação canônica) e devolve a fatura
+    // EXISTENTE quando a rotina/cron já a tiver criado. Falha do helper NUNCA
+    // quebra o encerramento (já gravado): registra e devolve fatura_rateio
+    // null + fatura_rateio_erro para o frontend/log.
+    const RATEIO = globalThis.__rateioEncerramento
+    let faturaRateio = null
+    let faturaRateioErro = ''
+    if (RATEIO && typeof RATEIO.criarFaturaRateioEncerramento === 'function') {
+      try {
+        const r = RATEIO.criarFaturaRateioEncerramento($app, contract, dataFim)
+        if (r && r.fatura) {
+          faturaRateio = {
+            id: r.fatura.id,
+            numero: r.fatura.getString('numero') || '',
+            valor: r.fatura.getFloat('valor') || 0,
+            status: r.fatura.getString('status') || 'Rascunho',
+            observacoes: r.fatura.getString('observacoes') || '',
+            criada_agora: Boolean(r.criada),
+          }
+        }
+      } catch (errRateio) {
+        faturaRateioErro =
+          'Encerramento gravado, mas a fatura de rateio NÃO foi criada: ' + String(errRateio)
+        console.error(
+          '[encerrar-contrato] FALHA no helper de rateio (contrato ' +
+            numeroContrato +
+            ', encerramento JÁ GRAVADO): ' +
+            String(errRateio),
+        )
+      }
+    } else {
+      faturaRateioErro =
+        'Encerramento gravado, mas o helper de rateio (__rateioEncerramento) não está carregado na VM — fatura de rateio NÃO criada.'
+      console.error('[encerrar-contrato] ' + faturaRateioErro)
+    }
 
     return e.json(200, {
       ok: true,
@@ -12030,7 +12096,8 @@ routerAdd('POST', '/backend/v1/contracts/terminate', (e) => {
       valor_diario: valorDiario,
       valor_rateio: valorRateio,
       observacao_encerramento: observacaoPadrao,
-      fatura_rateio: null,
+      fatura_rateio: faturaRateio,
+      fatura_rateio_erro: faturaRateioErro || null,
       faturas_futuras_pendentes: faturasFuturas.length,
       faturas_futuras_numeros: faturasFuturas,
       nota_gerada: false,
