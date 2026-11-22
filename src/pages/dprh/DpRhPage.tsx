@@ -43,6 +43,10 @@ import {
 import { DpSancoesTab } from './DpSancoesTab'
 import { DpContratosManuaisTab } from './DpContratosManuaisTab'
 
+// Sub-abas de Folha (Fase 2 do DP)
+import ApuracaoFolhaTab from '@/components/settings/ApuracaoFolhaTab'
+import TabelasLegaisTab from '@/components/settings/TabelasLegaisTab'
+
 // Sub-abas do RH
 import { RhCargosSalariosTab } from './RhCargosSalariosTab'
 import { RhTalentosTab } from './RhTalentosTab'
@@ -444,6 +448,22 @@ export default function DpRhPage() {
                   <FileCheck2 className="h-3.5 w-3.5 mr-1.5 text-blue-800" />
                   Contratos &amp; Manuais
                 </TabsTrigger>
+
+                <TabsTrigger
+                  value="folha-apuracao"
+                  className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs rounded-lg py-2 px-3"
+                >
+                  <FileCheck2 className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
+                  Apuração da Folha
+                </TabsTrigger>
+
+                <TabsTrigger
+                  value="folha-tabelas"
+                  className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs rounded-lg py-2 px-3"
+                >
+                  <FileCheck2 className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
+                  Tabelas Legais
+                </TabsTrigger>
               </TabsList>
             </div>
 
@@ -616,6 +636,16 @@ export default function DpRhPage() {
                 canManage={canManage}
                 onUpdated={loadData}
               />
+            </TabsContent>
+
+            {/* Sub-aba 10: Apuração da Folha (Fase 2 do DP) */}
+            <TabsContent value="folha-apuracao" className="pt-2">
+              <ApuracaoFolhaTab />
+            </TabsContent>
+
+            {/* Sub-aba 11: Tabelas Legais da Folha (Fase 2 do DP) */}
+            <TabsContent value="folha-tabelas" className="pt-2">
+              <TabelasLegaisTab />
             </TabsContent>
           </Tabs>
         </div>

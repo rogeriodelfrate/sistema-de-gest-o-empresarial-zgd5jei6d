@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T16:35:25.210Z",
+  "generatedAt": "2026-11-22T17:12:26.717Z",
   "collections": [
     {
       "name": "users",
@@ -12433,6 +12433,285 @@
         },
         {
           "name": "snapshot_json",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "folha_calculo",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "colaborador",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome_colaborador",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ano",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "mes",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo_contratacao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["CLT", "PJ", "Estágio", "Terceirizado", "Contratado"]
+        },
+        {
+          "name": "salario_base",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "minutos_extras_pagar",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "minutos_extras_banco",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_horas_extras",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "minutos_faltas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "desconto_faltas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_beneficios",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_descontos_beneficios",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "base_inss",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "inss",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "base_irrf",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "irrf",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fgts",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_bruto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_descontos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_liquido",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["rascunho", "calculada"]
+        },
+        {
+          "name": "tabelas_vigentes_json",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "composicao_json",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "calculado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_calculo",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "folha_tabela_legal",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "tabela",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["inss", "irrf", "fgts", "parametros"]
+        },
+        {
+          "name": "vigencia_inicio",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vigencia_fim",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "faixas_json",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "folha_parametros",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "singleton_key",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "fator_extra_50",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fator_extra_100",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "horas_mes_padrao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arredondar_centavos",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atualizado_em",
           "type": "text",
           "required": false,
           "system": false
