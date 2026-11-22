@@ -785,41 +785,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         }
       }
 
-      // v0.0.762 — VALOR PROPORCIONAL DO RATEIO: quando o contrato está encerrado
-      // com período parcial no mês e JÁ EXISTE a fatura-mãe de rateio
-      // (contrato_id + observação canônica), a validação de emissão considera o
-      // VALOR PROPORCIONAL da fatura (ex.: 870,00), nunca o mensal integral
-      // (ex.: 1.305,00). Regra no Combinados (Fiscal, ordem 43).
-      const RATEIO_VAL = globalThis.__rateioEncerramento
-      let valorBase = contract.getFloat('valor_mensal') || 0
-      let faturaRateioVal = null
-      if (RATEIO_VAL && typeof RATEIO_VAL.buscarFaturaRateioExistente === 'function') {
-        try {
-          const obsEnc = (contract.getString('observacao_encerramento') || '').trim()
-          const df = (contract.getString('data_fim') || '').slice(0, 10)
-          if (obsEnc && df && obsEnc.indexOf('encerramento do contrato') !== -1) {
-            const mF = /^(\d{4})-(\d{2})-(\d{2})$/.exec(df)
-            const obsRateio = RATEIO_VAL.observacaoRateioEncerramento(
-              parseInt(mF[1], 10),
-              parseInt(mF[2], 10),
-              parseInt(mF[3], 10),
-            )
-            const fatRateio = RATEIO_VAL.buscarFaturaRateioExistente($app, contract.id, obsRateio)
-            if (fatRateio && fatRateio.getFloat('valor') > 0) {
-              faturaRateioVal = fatRateio
-              valorBase = fatRateio.getFloat('valor')
-            }
-          }
-        } catch (errRateioVal) {
-          console.error(
-            '[validate-routine] Falha ao ler fatura de rateio (contrato ' +
-              (contract.getString('numero') || contract.id) +
-              '): ' +
-              String(errRateioVal),
-          )
-        }
-      }
-      if (valorBase <= 0) {
+      if ((contract.getFloat('valor_mensal') || 0) <= 0) {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
