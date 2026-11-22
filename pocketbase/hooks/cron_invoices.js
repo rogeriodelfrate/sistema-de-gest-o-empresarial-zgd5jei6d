@@ -821,7 +821,6 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           cliente: cliente,
           items: contractItems,
           isLocacao: true,
-          rateio: rateioInfo,
         }
       }
 
@@ -954,7 +953,6 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         pendencias: issues,
         cliente: cliente,
         items: contractItems,
-        rateio: rateioInfo,
       }
     }
 
@@ -9299,7 +9297,6 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         cliente: cliente,
         items: contractItems,
         isLocacao: false,
-        rateio: rateioInfo,
         retencao_iss: analiseRetencao
           ? {
               deveReter: analiseRetencao.deveReterIss,
