@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T02:27:15.842Z",
+  "generatedAt": "2026-11-22T09:55:14.832Z",
   "collections": [
     {
       "name": "users",
@@ -12256,6 +12256,88 @@
       "indexes": [
         "CREATE UNIQUE INDEX idx_parceiro_perfis_rotulo ON parceiro_perfis (rotulo COLLATE NOCASE)"
       ]
+    },
+    {
+      "name": "fiscal_nota_envios",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "invoice_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "numero_fatura",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_provedor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_nota",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["servico", "produto"]
+        },
+        {
+          "name": "canal",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["email", "whatsapp"]
+        },
+        {
+          "name": "destinatario",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome_arquivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tamanho_pdf",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sucesso",
+          "type": "bool",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "erro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "enviado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
     }
   ]
 }

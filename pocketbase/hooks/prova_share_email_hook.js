@@ -13,11 +13,16 @@ cronAdd('prova_share_email_uma_vez', '* * * * *', () => {
 
   var HOSTS_DRIVE_PERMITIDOS = ['drive.google.com', 'docs.google.com']
   function fnHostPermitido(url) {
-    var m = String(url || '').trim().match(/^https:\/\/([^\/?#]+)/i)
+    var m = String(url || '')
+      .trim()
+      .match(/^https:\/\/([^\/?#]+)/i)
     if (!m) return false
     var host = m[1].toLowerCase()
     for (var i = 0; i < HOSTS_DRIVE_PERMITIDOS.length; i++) {
-      if (host === HOSTS_DRIVE_PERMITIDOS[i] || host.indexOf('.' + HOSTS_DRIVE_PERMITIDOS[i]) >= 0) {
+      if (
+        host === HOSTS_DRIVE_PERMITIDOS[i] ||
+        host.indexOf('.' + HOSTS_DRIVE_PERMITIDOS[i]) >= 0
+      ) {
         return true
       }
     }
@@ -33,8 +38,7 @@ cronAdd('prova_share_email_uma_vez', '* * * * *', () => {
   }
 
   var titulo = 'Certidão Registro CREA.pdf'
-  var link =
-    'https://drive.google.com/file/d/1GcSifF4eQnPnUEPyGSZEucDsHAWvEaap/view?usp=drivesdk'
+  var link = 'https://drive.google.com/file/d/1GcSifF4eQnPnUEPyGSZEucDsHAWvEaap/view?usp=drivesdk'
   var destinatario = 'rogerio.delfrate@rd-engseg.com'
   var mensagem = 'Prova real do compartilhamento de documentos (Administrativo > Documentos).'
   var assuntoFinal = 'Documento: ' + titulo
