@@ -42,3 +42,50 @@ export async function listDriveCorporateDocs(
     )
   }
 }
+
+/** DTO rígido do corpo da rota de envio por e-mail (POST share-email). */
+export interface ShareDocEmailPayload {
+  titulo: string
+  link: string
+  destinatario: string
+  assunto?: string
+  mensagem?: string
+}
+
+export interface ShareDocEmailResponse {
+  ok: boolean
+  sent?: boolean
+  destinatario?: string
+  error?: string | null
+  message?: string
+}
+
+/**
+ * Envia por E-MAIL (SMTP corporativo, via backend) o link de visualização
+ * do documento do Drive. Retorna a resposta da rota; erro de SMTP vem em
+ * `error` com sent=false (exibido em modal pela tela).
+ */
+export async function shareCorporateDocByEmail(
+  payload: ShareDocEmailPayload,
+): Promise<ShareDocEmailResponse> {
+  try {
+    return await pb.send<ShareDocEmailResponse>('/backend/v1/corporate/share-email', {
+      method: 'POST',
+      body: {
+        titulo: payload.titulo,
+        link: payload.link,
+        destinatario: payload.destinatario,
+        assunto: payload.assunto,
+        mensagem: payload.mensagem,
+      },
+    })
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      sent: false,
+      error:
+        (err as Error)?.message ||
+        'Falha de comunicação com o servidor ao enviar o e-mail do documento.',
+    }
+  }
+}

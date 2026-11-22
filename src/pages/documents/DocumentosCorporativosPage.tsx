@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   FileImage,
   FileType,
+  Share2,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -26,6 +27,9 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
 import { DriveCorporateDoc, listDriveCorporateDocs } from '@/services/driveCorporateDocsService'
 import { formatDate } from '@/lib/formatters'
+import CompartilharDocumentosDialog, {
+  CompartilharDoc,
+} from '@/components/documents/CompartilharDocumentosDialog'
 
 type Aba = 'crea' | 'empresa' | 'seguranca_trabalho' | 'certidoes'
 
@@ -117,6 +121,10 @@ export default function DocumentosCorporativosPage() {
     certidoes: '',
   })
   const [searchTerm, setSearchTerm] = useState('')
+
+  // Compartilhar (WhatsApp link pronto / E-mail via SMTP no backend)
+  const [docCompartilhar, setDocCompartilhar] = useState<CompartilharDoc | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
 
   const carregarAba = useCallback(
     async (aba: Aba, silencioso = false) => {
@@ -274,6 +282,21 @@ export default function DocumentosCorporativosPage() {
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Ver no Drive</span>
                 </a>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setDocCompartilhar({ titulo: doc.titulo, link: doc.link_visualizacao })
+                    setShareOpen(true)
+                  }}
+                  className="h-9 px-3 rounded-lg border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs shrink-0"
+                  title="Compartilhar por WhatsApp ou E-mail"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Compartilhar</span>
+                </Button>
               </div>
             </CardContent>
           </Card>
@@ -380,6 +403,19 @@ export default function DocumentosCorporativosPage() {
           </TabsContent>
         ))}
       </Tabs>
+
+      {/* Diálogo Compartilhar (WhatsApp link pronto + E-mail real via SMTP) */}
+      <CompartilharDocumentosDialog
+        doc={docCompartilhar}
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        onEnviado={(dest) => {
+          toast({
+            title: 'E-mail enviado',
+            description: `Documento "${docCompartilhar?.titulo ?? ''}" enviado para ${dest}.`,
+          })
+        }}
+      />
 
       {/* Rodapé explicativo */}
       <p className="text-[11px] text-slate-400 text-center max-w-lg mx-auto leading-relaxed">
