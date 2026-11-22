@@ -89,6 +89,7 @@ import {
   TimeBankConfig,
 } from '@/services/timeClockService'
 import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
+import { FolhaAprovacaoPanel } from '@/components/ponto/FolhaAprovacaoPanel'
 import { formatDate, formatDateTime } from '@/lib/formatters'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
@@ -1069,6 +1070,24 @@ export function ManagerTimeMirrorView() {
           </Card>
         </div>
       </div>
+
+      {/* FASE 1 DO DP (FOLHA): APROVAÇÃO DE HORAS / AJUSTE DE PONTO — PAINEL DO GESTOR */}
+      {user && selectedEmployeeId && (
+        <FolhaAprovacaoPanel
+          employees={employees}
+          selectedEmployeeId={selectedEmployeeId}
+          currentYear={currentYear}
+          currentMonth={currentMonth}
+          totalExtraMinutes={mirrorData.totalExtraMinutes}
+          totalMissingMinutes={mirrorData.totalMissingMinutes}
+          totalWorkedMinutes={mirrorData.totalWorkedMinutes}
+          totalExpectedMinutes={mirrorData.totalExpectedMinutes}
+          totalMinutosNoturnosClt={mirrorData.totalMinutosNoturnosClt}
+          saldoBancoMinutos={bankSummary?.saldoAtualMinutos || 0}
+          bankConfig={bankConfig}
+          onAdjustmentSaved={fetchMonthData}
+        />
+      )}
 
       {/* DOCUMENTO FORMAL ESPELHO DE PONTO (OTIMIZADO PARA TELA E IMPRESSÃO EM PDF) */}
       <div

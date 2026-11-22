@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T16:08:06.187Z",
+  "generatedAt": "2026-11-22T16:35:25.210Z",
   "collections": [
     {
       "name": "users",
@@ -12332,6 +12332,107 @@
         },
         {
           "name": "enviado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "folha_aprovacoes",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "colaborador",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome_colaborador",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ano",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "mes",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_referencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_lancamento",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["hora_extra", "falta", "aprovacao_mensal"]
+        },
+        {
+          "name": "minutos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "decisao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pagar", "banco", "sem_decisao"]
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["validado", "pendente"]
+        },
+        {
+          "name": "justificativa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_aprovacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "snapshot_json",
           "type": "text",
           "required": false,
           "system": false

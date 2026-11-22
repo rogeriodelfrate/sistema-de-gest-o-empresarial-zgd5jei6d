@@ -2402,6 +2402,28 @@ export interface TimeClockEntryModel extends RecordModel {
 export type TimeAdjustmentType = 'inclusao_manual' | 'estorno' | 'correcao_horario'
 export type TimeAdjustmentStatus = 'pendente' | 'aprovado' | 'rejeitado'
 
+// Fase 1 do DP (folha): tipos da coleção folha_aprovacoes (migration 1786695118021).
+export type DecisaoHoraExtra = 'pagar' | 'banco' | 'sem_decisao'
+export type FolhaAprovacaoTipoLancamento = 'hora_extra' | 'falta' | 'aprovacao_mensal'
+export type FolhaAprovacaoStatus = 'validado' | 'pendente'
+
+export interface FolhaAprovacaoModel extends RecordModel {
+  colaborador: string
+  nome_colaborador?: string
+  ano: number
+  mes: number
+  data_referencia?: string
+  tipo_lancamento: FolhaAprovacaoTipoLancamento
+  minutos?: number
+  decisao: DecisaoHoraExtra
+  status: FolhaAprovacaoStatus
+  justificativa?: string
+  observacao?: string
+  aprovado_por?: string
+  data_aprovacao?: string
+  snapshot_json?: string
+}
+
 export interface TimeAdjustmentModel extends RecordModel {
   funcionario: string
   registro_original?: string
