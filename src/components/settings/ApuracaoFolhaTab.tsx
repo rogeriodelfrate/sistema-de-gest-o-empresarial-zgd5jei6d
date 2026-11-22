@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
+import { buscarFechamento } from '@/services/folhaFechamentoService'
 import { cn } from '@/lib/utils'
 
 const brl = (v: number): string => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -84,14 +85,17 @@ const ApuracaoFolhaTab = () => {
   const [calculando, setCalculando] = useState<string | null>(null)
   const [detalhe, setDetalhe] = useState<FolhaComposicao | null>(null)
   const [nomeDetalhe, setNomeDetalhe] = useState('')
+  const [competenciaFechada, setCompetenciaFechada] = useState(false)
 
   const carregar = useCallback(async () => {
     setCarregando(true)
     try {
-      const [pends, calcs] = await Promise.all([
+      const [pends, calcs, fech] = await Promise.all([
         listarPendenciasMes(ano, mes),
         listarFolhasCalculadas(ano, mes),
+        buscarFechamento(ano, mes),
       ])
+      setCompetenciaFechada(!!fech)
       setPendencias(pends)
       setCalculadas(calcs)
       if (colaboradores.length === 0)
@@ -115,6 +119,14 @@ const ApuracaoFolhaTab = () => {
   }, [carregar])
 
   const calcular = async (p: PendenciaFolha) => {
+    if (competenciaFechada) {
+      toast({
+        title: 'Competência fechada',
+        description: 'A folha desta competência já foi fechada e não pode ser recalculada.',
+        variant: 'destructive',
+      })
+      return
+    }
     setCalculando(p.colaboradorId)
     try {
       const refYyyymmdd = `${ano}-${String(mes).padStart(2, '0')}-28`
@@ -188,7 +200,12 @@ const ApuracaoFolhaTab = () => {
     <div className="space-y-4">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Competência</CardTitle>
+          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+            Competência
+            {competenciaFechada && (
+              <Badge className="bg-emerald-100 text-emerald-800">FECHADA — travada</Badge>
+            )}
+          </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
@@ -275,7 +292,12 @@ const ApuracaoFolhaTab = () => {
                     <Button
                       size="sm"
                       onClick={() => void calcular(p)}
-                      disabled={calculando !== null}
+                      disabled={calculando !== null || competenciaFechada}
+                      title={
+                        competenciaFechada
+                          ? 'Competência fechada — folha travada contra recálculo'
+                          : undefined
+                      }
                     >
                       {calculando === p.colaboradorId
                         ? 'Calculando…'

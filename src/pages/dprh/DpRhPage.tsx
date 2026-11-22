@@ -43,9 +43,11 @@ import {
 import { DpSancoesTab } from './DpSancoesTab'
 import { DpContratosManuaisTab } from './DpContratosManuaisTab'
 
-// Sub-abas de Folha (Fase 2 do DP)
+// Sub-abas de Folha (Fase 2 do DP) + Fechamento/Holerite (Fase 3)
 import ApuracaoFolhaTab from '@/components/settings/ApuracaoFolhaTab'
 import TabelasLegaisTab from '@/components/settings/TabelasLegaisTab'
+import FechamentoFolhaTab from '@/components/dprh/FechamentoFolhaTab'
+import MeusHoleritesTab from '@/components/dprh/MeusHoleritesTab'
 
 // Sub-abas do RH
 import { RhCargosSalariosTab } from './RhCargosSalariosTab'
@@ -464,6 +466,22 @@ export default function DpRhPage() {
                   <FileCheck2 className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
                   Tabelas Legais
                 </TabsTrigger>
+
+                <TabsTrigger
+                  value="folha-fechamento"
+                  className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs rounded-lg py-2 px-3"
+                >
+                  <Lock className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
+                  Fechamento da Folha
+                </TabsTrigger>
+
+                <TabsTrigger
+                  value="meus-holerites"
+                  className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs rounded-lg py-2 px-3"
+                >
+                  <FileText className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
+                  Meus Holerites
+                </TabsTrigger>
               </TabsList>
             </div>
 
@@ -646,6 +664,18 @@ export default function DpRhPage() {
             {/* Sub-aba 11: Tabelas Legais da Folha (Fase 2 do DP) */}
             <TabsContent value="folha-tabelas" className="pt-2">
               <TabelasLegaisTab />
+            </TabsContent>
+
+            {/* Sub-aba 12: Fechamento da Folha + Holerites (Fase 3 do DP) — gestor */}
+            {canManage && (
+              <TabsContent value="folha-fechamento" className="pt-2">
+                <FechamentoFolhaTab />
+              </TabsContent>
+            )}
+
+            {/* Sub-aba 13: Meus Holerites — colaborador (só os dele) ou gestor */}
+            <TabsContent value="meus-holerites" className="pt-2">
+              <MeusHoleritesTab />
             </TabsContent>
           </Tabs>
         </div>
