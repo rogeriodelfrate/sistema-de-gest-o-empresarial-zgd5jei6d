@@ -44,6 +44,7 @@ import {
   AlertCircle,
   FileSpreadsheet,
   MessageSquare,
+  Send,
 } from 'lucide-react'
 import { Textarea } from '@/components/ui/textarea'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
@@ -221,6 +222,19 @@ export default function InvoicesList({
   // Painel "Notas da Fatura" (Item 1)
   const [notesModalOpen, setNotesModalOpen] = useState(false)
   const [selectedInvoiceForNotes, setSelectedInvoiceForNotes] = useState<InvoiceModel | null>(null)
+
+  // Envio MANUAL da nota (PDF anexo): fatura selecionada no diálogo (só modo fiscal)
+  const [invoiceForSend, setInvoiceForSend] = useState<EnviarNotaDialogInvoice | null>(null)
+  const [sendModalOpen, setSendModalOpen] = useState(false)
+
+  const handleOpenSendNota = (inv: InvoiceModel) => {
+    setInvoiceForSend({
+      id: inv.id,
+      numero: inv.numero || '',
+      clienteNome: inv.expand?.cliente?.nome_razao || '',
+    })
+    setSendModalOpen(true)
+  }
 
   const handleOpenNotes = (inv: InvoiceModel) => {
     setSelectedInvoiceForNotes(inv)
@@ -2751,6 +2765,20 @@ export default function InvoicesList({
                               <span>Notas da Fatura</span>
                             </Button>
 
+                            {/* 3.1.0 Enviar Nota (PDF anexo por e-mail / WhatsApp users' own) — só modo fiscal */}
+                            {podeEmitir && hasNotasFiscaisVinculadas(inv) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleOpenSendNota(inv)}
+                                className="h-7 px-2 text-xs border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100"
+                                title="Enviar o PDF oficial da nota anexo por e-mail ou WhatsApp"
+                              >
+                                <Send className="h-3 w-3 mr-1 text-teal-700" />
+                                <span>Enviar</span>
+                              </Button>
+                            )}
+
                             {/* 3.1.1 Carta de Isenção (Órgão Público sem Retenção para NFS-e / Serviços) */}
                             {isCartaIsencaoApplicable(inv) && (
                               <Button
@@ -4209,6 +4237,19 @@ export default function InvoicesList({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Envio MANUAL da nota (PDF anexo por e-mail / WhatsApp users' own) */}
+      {invoiceForSend && (
+        <EnviarNotaDialog
+          open={sendModalOpen}
+          onOpenChange={(open) => {
+            setSendModalOpen(open)
+            if (!open) setInvoiceForSend(null)
+          }}
+          invoice={invoiceForSend}
+          onEnviado={loadData}
+        />
+      )}
 
       {/* Bulk Delete Dialog */}
       <Dialog
