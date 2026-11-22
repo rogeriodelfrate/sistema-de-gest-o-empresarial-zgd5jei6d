@@ -59,6 +59,7 @@ import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import { extractCancelamentoInfo } from '@/services/invoiceCancelInfoService'
 import { LinkVerNotaNoFiscal } from '@/components/financial/LinkVerNotaNoFiscal'
+import { EnviarNotaDialog, EnviarNotaDialogInvoice } from '@/components/fiscal/EnviarNotaDialog'
 
 export type InvoicesListModo = 'fiscal' | 'financeiro'
 
