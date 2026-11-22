@@ -34,6 +34,11 @@ import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import HoleriteVisual from '@/components/dprh/HoleriteVisual'
 import type { HoleriteData } from '@/services/folhaFechamentoService'
+import {
+  buscarDespesaFechamento,
+  gerarDespesaFechamento,
+  type DespesaGeradaResultado,
+} from '@/services/folhaDespesaService'
 import { cn } from '@/lib/utils'
 
 const brl = formatBrl
@@ -66,6 +71,7 @@ const FechamentoFolhaTab = () => {
   const [fechando, setFechando] = useState(false)
   const [holerite, setHolerite] = useState<HoleriteData | null>(null)
   const [empresa, setEmpresa] = useState<{ nome: string; cnpj: string } | undefined>(undefined)
+  const [despesaGerada, setDespesaGerada] = useState<DespesaGeradaResultado | null>(null)
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -78,6 +84,14 @@ const FechamentoFolhaTab = () => {
       setRevisao(rev)
       setFechamento(fech)
       setBloqueio(bloq)
+      // Fase 4: despesa já gerada para esta competência? (idempotente)
+      setDespesaGerada(
+        fech
+          ? await buscarDespesaFechamento(fech.id).then((d) =>
+              d ? { despesaId: d.id, criada: false } : null,
+            )
+          : null,
+      )
     } catch (err) {
       console.error('Erro ao carregar fechamento da folha:', err)
       toast({ title: 'Erro ao carregar fechamento', variant: 'destructive' })
@@ -146,9 +160,27 @@ const FechamentoFolhaTab = () => {
   const fechar = async () => {
     setFechando(true)
     try {
+      // Fase 4: após gravar o fechamento, gera a despesa no Financeiro
+      // (idempotente — reprocessamento não duplica).
       const f = await fecharCompetencia(ano, mes, user?.name || user?.email || 'gestor')
       setFechamento(f)
-      toast({ title: `Competência ${labelCompetencia(ano, mes)} fechada com sucesso` })
+      let despesa: DespesaGeradaResultado | null = null
+      let erroDespesa: string | null = null
+      try {
+        despesa = await gerarDespesaFechamento(f)
+        setDespesaGerada(despesa)
+      } catch (e) {
+        erroDespesa = e instanceof Error ? e.message : 'erro ao gerar despesa'
+        console.error('Erro ao gerar despesa da folha:', e)
+      }
+      toast({
+        title: `Competência ${labelCompetencia(ano, mes)} fechada com sucesso`,
+        description: despesa?.criada
+          ? `Despesa gerada no Financeiro (categoria Salários).${erroDespesa ? ` Aviso: ${erroDespesa}` : ''}`
+          : erroDespesa
+            ? `Atenção: despesa não gerada — ${erroDespesa}`
+            : undefined,
+      })
       await carregar()
     } catch (err) {
       console.error('Erro ao fechar competência:', err)
@@ -223,6 +255,11 @@ const FechamentoFolhaTab = () => {
               <div className="ml-auto text-xs text-muted-foreground">
                 Fechada em {new Date(fechamento.data_fechamento).toLocaleString('pt-BR')} por{' '}
                 {fechamento.fechado_por}
+                {despesaGerada && (
+                  <span className="mt-1 block text-emerald-700">
+                    Despesa gerada no Financeiro (Salários)
+                  </span>
+                )}
               </div>
             ) : (
               <Button
