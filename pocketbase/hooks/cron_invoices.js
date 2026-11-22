@@ -6696,6 +6696,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
+      // v0.0.766 — BASE PROPORCIONAL DE EMISSÃO/VALIDAÇÃO (regra Combinados Fiscal/46):
+      // contrato encerrado com data_fim valida a EMISSÃO na base proporcional pela
+      // MESMA fórmula do helper contracts_rateio.js (globalThis.__rateioEncerramento,
+      // fonte única — ex. CON-023: 20/30 de R$ 1.305,00 = R$ 870,00). Sem
+      // encerramento: valor_mensal integral (comportamento inalterado).
+      const RATEIO_VAL = globalThis.__rateioEncerramento
+      const rateioInfo =
+        RATEIO_VAL && typeof RATEIO_VAL.calcularBaseProporcionalEncerramento === 'function'
+          ? RATEIO_VAL.calcularBaseProporcionalEncerramento(contract)
+          : null
+      const baseUsada = rateioInfo ? rateioInfo.baseProporcional : valorMensal
+
       const isLocacao = isContratoDeLocacao(contract)
       const rawContractItems = getContractEffectiveItems(contract)
       // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
@@ -6728,6 +6740,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           cliente: cliente,
           items: contractItems,
           isLocacao: true,
+          baseUsada: baseUsada,
+          valorMensal: valorMensal,
+          rateioInfo: rateioInfo,
         }
       }
 
@@ -6855,6 +6870,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         pendencias: issues,
         cliente: cliente,
         items: contractItems,
+        baseUsada: baseUsada,
+        valorMensal: valorMensal,
+        rateioInfo: rateioInfo,
       }
     }
 
@@ -9115,6 +9133,18 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
+      // v0.0.766 — BASE PROPORCIONAL DE EMISSÃO/VALIDAÇÃO (regra Combinados Fiscal/46):
+      // contrato encerrado com data_fim valida a EMISSÃO na base proporcional pela
+      // MESMA fórmula do helper contracts_rateio.js (globalThis.__rateioEncerramento,
+      // fonte única — ex. CON-023: 20/30 de R$ 1.305,00 = R$ 870,00). Sem
+      // encerramento: valor_mensal integral (comportamento inalterado).
+      const RATEIO_VAL = globalThis.__rateioEncerramento
+      const rateioInfo =
+        RATEIO_VAL && typeof RATEIO_VAL.calcularBaseProporcionalEncerramento === 'function'
+          ? RATEIO_VAL.calcularBaseProporcionalEncerramento(contract)
+          : null
+      const baseUsada = rateioInfo ? rateioInfo.baseProporcional : valorMensal
+
       const isLocacao = isContratoDeLocacao(contract)
       const rawContractItems = getContractEffectiveItems(contract)
       // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
@@ -9147,6 +9177,9 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
           cliente: cliente,
           items: contractItems,
           isLocacao: true,
+          baseUsada: baseUsada,
+          valorMensal: valorMensal,
+          rateioInfo: rateioInfo,
         }
       }
 
@@ -9297,6 +9330,9 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         cliente: cliente,
         items: contractItems,
         isLocacao: false,
+        baseUsada: baseUsada,
+        valorMensal: valorMensal,
+        rateioInfo: rateioInfo,
         retencao_iss: analiseRetencao
           ? {
               deveReter: analiseRetencao.deveReterIss,
@@ -9352,6 +9388,17 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         automatico: c.getBool('automatico'),
         dia_referencia: c.getInt('dia_referencia') || c.getInt('dia_emissao') || 1,
         valor_mensal: c.getFloat('valor_mensal') || 0,
+        // v0.0.766 — base efetiva do validador (proporcional se encerrado) + info do
+        // rateio, no MESMO formato (camelCase) do DTO ContractValidationItem.
+        baseUsada: val.baseUsada !== undefined ? val.baseUsada : null,
+        valorMensal: val.valorMensal,
+        dataEncerramento: val.rateioInfo ? val.rateioInfo.dataFim : undefined,
+        periodoRateio: val.rateioInfo
+          ? val.rateioInfo.dataInicio.split('-').reverse().join('/') +
+            ' a ' +
+            val.rateioInfo.dataFim.split('-').reverse().join('/')
+          : undefined,
+        rateio_info: val.rateioInfo || null,
       })
     }
 

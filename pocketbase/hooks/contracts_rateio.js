@@ -246,6 +246,47 @@ var criarFaturaRateioEncerramento = function (app, contract, dataFim) {
   return { fatura: fatura, criada: true }
 }
 
+// v0.0.766 — BASE PROPORCIONAL DE EMISSÃO/VALIDAÇÃO (fonte única da fórmula).
+// Mesma matemática de criarFaturaRateioEncerramento: (mensal / dias do mês) × dia
+// da data_fim. Chamada pelos validadores ATIVOS do cron_invoices.js (rotas
+// run-routine e validate-routine) para alinhar validação, diálogo do frontend e
+// fatura de rateio em UM número só. Retorna null quando o contrato NÃO está
+// encerrado com data_fim (o validador usa então o valor mensal integral).
+var calcularBaseProporcionalEncerramento = function (contract) {
+  try {
+    if (!contract) return null
+    var status = (contract.getString('status') || '').trim()
+    var dataFimStr = String(contract.getString('data_fim') || '').trim()
+    if (status !== 'Encerrado' || dataFimStr === '') return null
+    var mBase = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dataFimStr.slice(0, 10))
+    if (!mBase) return null
+    var anoB = parseInt(mBase[1], 10)
+    var mesB = parseInt(mBase[2], 10)
+    var diaB = parseInt(mBase[3], 10)
+    if (diaB < 1) diaB = 1
+    var diasNoMesB = new Date(Date.UTC(anoB, mesB, 0)).getUTCDate()
+    var vLocB = round2Rateio(contract.getFloat('valor_locacao_mensal') || 0)
+    var vMensalB = vLocB > 0 ? vLocB : round2Rateio(contract.getFloat('valor_mensal') || 0)
+    if (vMensalB <= 0 || diasNoMesB <= 0) return null
+    var vDiarioB = round2Rateio(vMensalB / diasNoMesB)
+    var vRateioB = round2Rateio(vDiarioB * diaB)
+    return {
+      dataFim: dataFimStr.slice(0, 10),
+      dataInicio: mBase[1] + '-' + mBase[2] + '-01',
+      valorMensal: vMensalB,
+      diasPeriodo: diaB,
+      diasMes: diasNoMesB,
+      valorDiario: vDiarioB,
+      baseProporcional: vRateioB,
+    }
+  } catch (errBaseProp) {
+    console.warn(
+      '[rateio-encerramento] calcularBaseProporcionalEncerramento falhou: ' + String(errBaseProp),
+    )
+    return null
+  }
+}
+
 // EXPORTS (padrão JSVM validado — lib_rateio_frete.js): a lógica vive no
 // top-level do arquivo e o loader do Skip Cloud executa os top-levels das
 // libs no mesmo escopo das VMs; os callbacks (cron_invoices.js) leem o
@@ -256,6 +297,7 @@ if (typeof globalThis !== 'undefined') {
     observacaoRateioEncerramento: observacaoRateioEncerramento,
     buscarFaturaRateioExistente: buscarFaturaRateioExistente,
     criarFaturaRateioEncerramento: criarFaturaRateioEncerramento,
+    calcularBaseProporcionalEncerramento: calcularBaseProporcionalEncerramento,
   }
 }
 if (typeof module !== 'undefined' && module.exports) {

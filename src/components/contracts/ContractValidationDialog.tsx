@@ -220,12 +220,32 @@ export const ContractValidationDialog: React.FC<ContractValidationDialogProps> =
                   <span className="font-medium">{validationData.cliente_nome}</span>
                 </div>
                 <div>
-                  <span className="text-xs text-muted-foreground block">Valor Mensal:</span>
-                  <span className="font-medium">
+                  <span className="text-xs text-muted-foreground block">
+                    {validationData.baseUsada != null && validationData.valorMensal != null
+                      ? 'Base de cálculo da emissão:'
+                      : 'Valor Mensal:'}
+                  </span>
+                  <span
+                    className={
+                      validationData.baseUsada != null && validationData.valorMensal != null
+                        ? 'font-medium text-emerald-800'
+                        : 'font-medium'
+                    }
+                  >
                     {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-                      validationData.valor_mensal || 0,
+                      validationData.baseUsada ?? validationData.valor_mensal ?? 0,
                     )}
                   </span>
+                  {validationData.baseUsada != null && validationData.valorMensal != null && (
+                    <span className="text-[11px] text-muted-foreground block">
+                      Valor proporcional — encerrado em {validationData.dataEncerramento || '—'} (
+                      {validationData.periodoRateio}); mensal integral{' '}
+                      {new Intl.NumberFormat('pt-BR', {
+                        style: 'currency',
+                        currency: 'BRL',
+                      }).format(validationData.valorMensal)}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-xs text-muted-foreground block">

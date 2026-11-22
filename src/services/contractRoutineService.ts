@@ -9,6 +9,10 @@ export interface ContractValidationItem {
   valido: boolean
   pendencias: string[]
   itens_total: number
+  baseUsada?: number
+  valorMensal?: number
+  periodoRateio?: string
+  dataEncerramento?: string
   retencao_iss?: {
     deveReter: boolean
     tipoRetencao: number
