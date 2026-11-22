@@ -6696,16 +6696,39 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
-      // v0.0.766 — BASE PROPORCIONAL DE EMISSÃO/VALIDAÇÃO (regra Combinados Fiscal/46):
-      // contrato encerrado com data_fim valida a EMISSÃO na base proporcional pela
-      // MESMA fórmula do helper contracts_rateio.js (globalThis.__rateioEncerramento,
-      // fonte única — ex. CON-023: 20/30 de R$ 1.305,00 = R$ 870,00). Sem
-      // encerramento: valor_mensal integral (comportamento inalterado).
-      const RATEIO_VAL = globalThis.__rateioEncerramento
-      const rateioInfo =
-        RATEIO_VAL && typeof RATEIO_VAL.calcularBaseProporcionalEncerramento === 'function'
-          ? RATEIO_VAL.calcularBaseProporcionalEncerramento(contract)
-          : null
+      // v0.0.767 — BASE PROPORCIONAL DE EMISSÃO/VALIDAÇÃO (regra Combinados Fiscal/46):
+      // contrato encerrado com data_fim valida a EMISSÃO na base proporcional,
+      // cálculo INLINADO — globalThis.__rateioEncerramento NUNCA carrega na VM
+      // Goja das rotas (mesmo problema provado nas v0.0.582–585). Ex. CON-023:
+      // 20/30 de R$ 1.305,00 = R$ 870,00. Sem encerramento: valor_mensal integral.
+      let rateioInfo = null
+      if (
+        (contract.getString('status') || '') === 'Encerrado' &&
+        (contract.getString('data_fim') || '').trim() !== ''
+      ) {
+        const dfVal = (contract.getString('data_fim') || '').trim().slice(0, 10)
+        const mesFimVal = dfVal.slice(0, 7)
+        const diaFimVal = parseInt(dfVal.slice(8, 10), 10) || 1
+        if (mesFimVal.length === 7 && diaFimVal >= 1) {
+          const diasNoMesVal = new Date(
+            Date.UTC(parseInt(mesFimVal.slice(0, 4), 10), parseInt(mesFimVal.slice(5, 7), 10), 0),
+          ).getUTCDate()
+          const vLocVal = Math.round((contract.getFloat('valor_locacao_mensal') || 0) * 100) / 100
+          const vBaseVal =
+            vLocVal > 0 ? vLocVal : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+          if (vBaseVal > 0 && diasNoMesVal > 0) {
+            const vPropVal = Math.round((vBaseVal / diasNoMesVal) * diaFimVal * 100) / 100
+            rateioInfo = {
+              dataFim: dfVal,
+              dataInicio: mesFimVal + '-01',
+              baseProporcional: vPropVal,
+              valorMensal: vBaseVal,
+              diasPeriodo: diaFimVal,
+              diasMes: diasNoMesVal,
+            }
+          }
+        }
+      }
       const baseUsada = rateioInfo ? rateioInfo.baseProporcional : valorMensal
 
       const isLocacao = isContratoDeLocacao(contract)
@@ -9133,16 +9156,39 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
-      // v0.0.766 — BASE PROPORCIONAL DE EMISSÃO/VALIDAÇÃO (regra Combinados Fiscal/46):
-      // contrato encerrado com data_fim valida a EMISSÃO na base proporcional pela
-      // MESMA fórmula do helper contracts_rateio.js (globalThis.__rateioEncerramento,
-      // fonte única — ex. CON-023: 20/30 de R$ 1.305,00 = R$ 870,00). Sem
-      // encerramento: valor_mensal integral (comportamento inalterado).
-      const RATEIO_VAL = globalThis.__rateioEncerramento
-      const rateioInfo =
-        RATEIO_VAL && typeof RATEIO_VAL.calcularBaseProporcionalEncerramento === 'function'
-          ? RATEIO_VAL.calcularBaseProporcionalEncerramento(contract)
-          : null
+      // v0.0.767 — BASE PROPORCIONAL DE EMISSÃO/VALIDAÇÃO (regra Combinados Fiscal/46):
+      // contrato encerrado com data_fim valida a EMISSÃO na base proporcional,
+      // cálculo INLINADO — globalThis.__rateioEncerramento NUNCA carrega na VM
+      // Goja das rotas (mesmo problema provado nas v0.0.582–585). Ex. CON-023:
+      // 20/30 de R$ 1.305,00 = R$ 870,00. Sem encerramento: valor_mensal integral.
+      let rateioInfo = null
+      if (
+        (contract.getString('status') || '') === 'Encerrado' &&
+        (contract.getString('data_fim') || '').trim() !== ''
+      ) {
+        const dfVal = (contract.getString('data_fim') || '').trim().slice(0, 10)
+        const mesFimVal = dfVal.slice(0, 7)
+        const diaFimVal = parseInt(dfVal.slice(8, 10), 10) || 1
+        if (mesFimVal.length === 7 && diaFimVal >= 1) {
+          const diasNoMesVal = new Date(
+            Date.UTC(parseInt(mesFimVal.slice(0, 4), 10), parseInt(mesFimVal.slice(5, 7), 10), 0),
+          ).getUTCDate()
+          const vLocVal = Math.round((contract.getFloat('valor_locacao_mensal') || 0) * 100) / 100
+          const vBaseVal =
+            vLocVal > 0 ? vLocVal : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+          if (vBaseVal > 0 && diasNoMesVal > 0) {
+            const vPropVal = Math.round((vBaseVal / diasNoMesVal) * diaFimVal * 100) / 100
+            rateioInfo = {
+              dataFim: dfVal,
+              dataInicio: mesFimVal + '-01',
+              baseProporcional: vPropVal,
+              valorMensal: vBaseVal,
+              diasPeriodo: diaFimVal,
+              diasMes: diasNoMesVal,
+            }
+          }
+        }
+      }
       const baseUsada = rateioInfo ? rateioInfo.baseProporcional : valorMensal
 
       const isLocacao = isContratoDeLocacao(contract)
