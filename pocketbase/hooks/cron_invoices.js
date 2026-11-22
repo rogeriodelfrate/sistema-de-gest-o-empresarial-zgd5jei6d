@@ -821,6 +821,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           cliente: cliente,
           items: contractItems,
           isLocacao: true,
+          rateio: rateioInfo,
         }
       }
 
@@ -953,6 +954,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         pendencias: issues,
         cliente: cliente,
         items: contractItems,
+        rateio: rateioInfo,
       }
     }
 
@@ -5103,6 +5105,42 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       const valorMensal = contract.getFloat('valor_mensal') || 0
       if (valorMensal <= 0) {
         issues.push('Valor mensal do contrato zerado ou não informado.')
+      }
+
+      // v0.0.764 — RATEIO DO ENCERRAMENTO (regra Combinados Fiscal/ordem 46):
+      // contrato encerrado com data_fim valida a EMISSÃO na base proporcional
+      // (dias corridos do mês até data_fim), mesma fórmula do helper
+      // contracts_rateio.js (globalThis.__rateioEncerramento) — ex. CON-023:
+      // 20/30 de R$ 1.305,00 ≈ R$ 870,00. Sem encerramento: valor_mensal integral.
+      let rateioInfo = null
+      if (
+        (contract.getString('status') || '') === 'Encerrado' &&
+        (contract.getString('data_fim') || '').trim() !== ''
+      ) {
+        const dfVal = (contract.getString('data_fim') || '').trim().slice(0, 10)
+        const mesFimVal = dfVal.slice(0, 7)
+        const diaFimVal = parseInt(dfVal.slice(8, 10), 10) || 1
+        if (mesFimVal.length === 7 && diaFimVal >= 1) {
+          const diasNoMesVal = new Date(
+            Date.UTC(parseInt(mesFimVal.slice(0, 4), 10), parseInt(mesFimVal.slice(5, 7), 10), 0),
+          ).getUTCDate()
+          const vLocVal = Math.round(
+            (contract.getFloat('valor_locacao_mensal') || 0) * 100,
+          ) / 100
+          const vBaseVal =
+            vLocVal > 0 ? vLocVal : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+          if (vBaseVal > 0 && diasNoMesVal > 0) {
+            const vPropVal = Math.round((vBaseVal / diasNoMesVal) * diaFimVal * 100) / 100
+            rateioInfo = {
+              dataFim: dfVal,
+              dataInicio: mesFimVal + '-01',
+              baseProporcional: vPropVal,
+              valorMensal: vBaseVal,
+              diasPeriodo: diaFimVal,
+              diasMes: diasNoMesVal,
+            }
+          }
+        }
       }
 
       const isLocacao = isContratoDeLocacao(contract)
@@ -9261,6 +9299,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         cliente: cliente,
         items: contractItems,
         isLocacao: false,
+        rateio: rateioInfo,
         retencao_iss: analiseRetencao
           ? {
               deveReter: analiseRetencao.deveReterIss,
