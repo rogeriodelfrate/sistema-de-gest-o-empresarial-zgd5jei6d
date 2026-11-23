@@ -281,8 +281,29 @@ export default function VehicleRefuelingDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(val) => !saving && !val && onClose()}>
-        <DialogContent className="w-full sm:max-w-lg p-0 overflow-hidden rounded-t-2xl sm:rounded-2xl max-h-[95vh] sm:max-h-[92vh] flex flex-col">
+      <Dialog
+        open={open}
+        onOpenChange={(val) => {
+          if (!val && cameraModalOpen) return // câmera aberta: não fechar o diálogo pai
+          if (!val && !saving) onClose()
+        }}
+      >
+        <DialogContent
+          className="w-full sm:max-w-lg p-0 overflow-hidden rounded-t-2xl sm:rounded-2xl max-h-[95vh] sm:max-h-[92vh] flex flex-col"
+          onEscapeKeyDown={(e) => {
+            if (cameraModalOpen) e.preventDefault()
+          }}
+          onInteractOutside={(e) => {
+            // A câmera ao vivo renderiza via portal em document.body (fora deste
+            // DialogContent no DOM). Sem este bloqueio, qualquer toque na câmera é
+            // lido como interação externa e fecha este diálogo, descartando o
+            // formulário antes do submit. Mesma proteção para Escape.
+            if (cameraModalOpen) e.preventDefault()
+          }}
+          onFocusOutside={(e) => {
+            if (cameraModalOpen) e.preventDefault()
+          }}
+        >
           {/* Header */}
           <div className="bg-gradient-to-r from-amber-600 via-amber-700 to-amber-900 text-white p-4 shrink-0">
             <div className="flex items-center justify-between">
