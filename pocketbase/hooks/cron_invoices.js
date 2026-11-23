@@ -8137,11 +8137,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const vMensalG =
           vLocG > 0 ? vLocG : Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
         const valorRateioG = Math.round((vMensalG / diasNoMesG) * diaFimG * 100) / 100
+        const ehLocacaoEncG = vLocG > 0 || isContratoDeLocacao(contract)
         const itemEnc = {
           nome:
-            (vLocG > 0 || isContratoDeLocacao(contract)
-              ? 'Locação de equipamentos - '
-              : 'Serviços contratados - ') + obsEncRR,
+            (ehLocacaoEncG ? 'Locação de equipamentos - ' : 'Serviços contratados - ') + obsEncRR,
           quantidade: 1,
           preco: valorRateioG,
           subtotal: valorRateioG,
@@ -8149,14 +8148,28 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
           cnae: (contract.getString('cnae') || '7739-0/99').trim(),
         }
-        // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
-        // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
-        groupsToCreate.push({
-          tipo: 'produto',
-          tipoDoc: 'NF-e',
-          items: [itemEnc],
-          valor: valorRateioG,
-        })
+        // RODADA v0.0.768 (regra Combinados Fiscal "rateio-encerramento"): o TIPO do
+        // documento segue a NATUREZA DO ITEM, não a posição do branch. Encerramento
+        // de locação de bens móveis NÃO é serviço (SV 31/STF) → NF-e com CFOP na
+        // origem; rateio de item de SERVIÇO (LC 116 / código municipal / CNAE
+        // preenchidos, sem CFOP) → NFS-e. NF-e de produto nasce SEMPRE com CFOP
+        // aqui — a trava do loop de criação recusa produto sem NCM/CFOP.
+        if (ehLocacaoEncG) {
+          itemEnc.cfop = cfopLocacaoRR
+          groupsToCreate.push({
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
+            items: [itemEnc],
+            valor: valorRateioG,
+          })
+        } else {
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            items: [itemEnc],
+            valor: valorRateioG,
+          })
+        }
       } else if (isLocacao) {
         // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
         // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
@@ -8272,6 +8285,55 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             items: productItems,
             valor: Math.round(valProd * 100) / 100,
           })
+        }
+      }
+
+      // RODADA v0.0.768 — TRAVA DE SEGURANÇA (regra Combinados Fiscal): fatura de
+      // PRODUTO (NF-e) não pode nascer com item SEM NCM/CFOP — ela nunca transmite
+      // e o usuário acha que saiu (caso REC-0075/CON-023: item de serviço nasceu
+      // com capa de produto). Grupo recusado é reportado no resultado da rotina
+      // com motivo claro; nada é criado para o grupo reprovado.
+      const travadosRateio = []
+      for (let gPre = 0; gPre < groupsToCreate.length; gPre++) {
+        const gPreGrp = groupsToCreate[gPre]
+        if (gPreGrp && gPreGrp.tipo !== 'servico') {
+          const itensPre = Array.isArray(gPreGrp.items) ? gPreGrp.items : []
+          let semFiscalPre = false
+          const faltandoPre = []
+          for (let iP = 0; iP < itensPre.length; iP++) {
+            const itP = itensPre[iP] || {}
+            const ncmP = String(itP.ncm || '').trim()
+            const cfopP = String(itP.cfop || '').trim()
+            const isLocPuraP = gPreGrp.isLocacaoPura === true
+            if (!isLocPuraP && !ncmP && !cfopP) {
+              semFiscalPre = true
+              faltandoPre.push(String(itP.nome || 'Item ' + (iP + 1)))
+            }
+          }
+          if (semFiscalPre) {
+            const motivoTravaPre =
+              'Fatura de produto (NF-e) RECUSADA pela trava fiscal: item(ns) sem NCM/CFOP ' +
+              '[' +
+              faltandoPre.join('; ') +
+              '] — nunca transmitiria no Focus NFe. Corrija o cadastro fiscal do contrato/itens e reexecute a rotina.'
+            console.warn('[run-routine] Contrato ' + cNum + ': ' + motivoTravaPre)
+            notifyRoutineError(
+              'Fatura não transmitível bloqueada — Contrato ' + cNum,
+              motivoTravaPre,
+              {
+                contrato_id: contract.id,
+                contrato_numero: cNum,
+                itens_sem_ncm_cfop: faltandoPre,
+              },
+            )
+            travadosRateio.push({
+              motivo: motivoTravaPre,
+              valor: gPreGrp.valor,
+              tipoDoc: gPreGrp.tipoDoc,
+            })
+            groupsToCreate.splice(gPre, 1)
+            gPre--
+          }
         }
       }
 
@@ -8422,19 +8484,38 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         }
       }
 
-      results.push({
-        contrato_id: contract.id,
-        numero: cNum,
-        nome: contract.getString('nome'),
-        status: contractEmittedAny ? 'SUCESSO_EMITIDO' : 'FATURAS_GERADAS',
-        faturas: createdInvoicesForContract.map((c) => ({
-          numero: c.numero,
-          tipo: c.tipo,
-          tipoDoc: c.tipoDoc,
-          valor: c.valor,
-        })),
-        emissoes: emissionDetails,
-      })
+      if (travadosRateio.length > 0) {
+        // Trava fiscal recusou grupo(s): reporta como BLOQUEADO_TRAVA_FISCAL,
+        // mesmo que outro grupo do contrato tenha sido emitido.
+        results.push({
+          contrato_id: contract.id,
+          numero: cNum,
+          nome: contract.getString('nome'),
+          status: 'BLOQUEADO_TRAVA_FISCAL',
+          bloqueios: travadosRateio.map((t) => t.motivo),
+          faturas: createdInvoicesForContract.map((c) => ({
+            numero: c.numero,
+            tipo: c.tipo,
+            tipoDoc: c.tipoDoc,
+            valor: c.valor,
+          })),
+          emissoes: emissionDetails,
+        })
+      } else {
+        results.push({
+          contrato_id: contract.id,
+          numero: cNum,
+          nome: contract.getString('nome'),
+          status: contractEmittedAny ? 'SUCESSO_EMITIDO' : 'FATURAS_GERADAS',
+          faturas: createdInvoicesForContract.map((c) => ({
+            numero: c.numero,
+            tipo: c.tipo,
+            tipoDoc: c.tipoDoc,
+            valor: c.valor,
+          })),
+          emissoes: emissionDetails,
+        })
+      }
     }
 
     return e.json(200, {
