@@ -1907,6 +1907,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codTribNacionalIss = '070301'
         } else if (lcClean.startsWith('1102')) {
           codTribNacionalIss = '110201'
+        } else if (lcClean.startsWith('0305') || lcClean.startsWith('305')) {
+          // LOCAÇÃO de bens móveis (LC 116 3.05) → 010103 (Anexo B v1.01 Portal NFS-e)
+          codTribNacionalIss = '010103'
         } else {
           // Normalizar código de 4 dígitos para 6 dígitos completando '01'
           codTribNacionalIss = (lcClean.padStart(4, '0') + '01').slice(0, 6)
@@ -2200,42 +2203,53 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // A Focus NFe aceita os campos planos e também mapeia para a DPS do Ambiente Nacional
       const endpoint = '/v2/nfsen?ref=' + encodeURIComponent(refNota)
 
-      // Determinar cIndOp específico para o serviço conforme itens da lista
-      // Locação de bens móveis: 010103
-      // Serviço sobre imóvel (manutenção predial, controle de acesso fixo, CFTV em prédio): 020201
-      // Demais serviços gerais: 100301
-      // LOCAÇÃO DE EQUIPAMENTOS (v0.0.615): contrato tipo locação resolve cIndOp
-      // 010103 pela FONTE (campo tipo_contrato do contrato vinculado à fatura), com
-      // fallback pelo texto da discriminação (comportamento anterior preservado).
+      // REGRA 44 (v0.0.775) — cIndOp POR GRUPO LC 116, não por fatura:
+      // emitirNfseFocus é chamado UMA VEZ POR GRUPO LC 116 e o grupo já chega
+      // como listaSrv — os códigos oficiais de operação (cIndOp, 6 dígitos,
+      // Anexo B v1.01 Portal NFS-e — fonte dupla) derivam do CÓDIGO LC 116 DO
+      // GRUPO em emissão, nunca do primeiro item global nem de palavra-chave:
+      //   locação de bens móveis 3.05 → 010103
+      //   instalação/manutenção 14.01 → 140101
+      //   licenciamento/software 1.05 → 010501
+      //   demais → 100301 (operação geral sem incidência específica)
+      // Fallback do contrato tipo locação preservado (grupo sem código LC 116).
       let cIndOpServico = '100301'
-      let tipoContratoEmit = ''
-      try {
-        const contratoIdEmit = (invoice.getString('contrato_id') || '').trim()
-        if (contratoIdEmit) {
-          const contratoEmit = $app.findRecordById('contracts', contratoIdEmit)
-          if (contratoEmit) {
-            tipoContratoEmit = (contratoEmit.getString('tipo_contrato') || '').toLowerCase()
+      const lcGrupoEmit = String(codLc116Final || '').trim()
+      const lcGrupoClean = cleanDigits(lcGrupoEmit)
+      if (lcGrupoClean.startsWith('0305') || lcGrupoClean.startsWith('305')) {
+        cIndOpServico = '010103'
+      } else if (lcGrupoClean.startsWith('1401')) {
+        cIndOpServico = '140101'
+      } else if (lcGrupoClean.startsWith('0105') || lcGrupoClean.startsWith('105')) {
+        cIndOpServico = '010501'
+      } else if (lcGrupoClean === '' && agrupamentoLc116Ativo === false) {
+        // Grupo principal sem código LC 116: preserva resolução por contrato locação
+        let tipoContratoEmit = ''
+        try {
+          const contratoIdEmit = (invoice.getString('contrato_id') || '').trim()
+          if (contratoIdEmit) {
+            const contratoEmit = $app.findRecordById('contracts', contratoIdEmit)
+            if (contratoEmit) {
+              tipoContratoEmit = (contratoEmit.getString('tipo_contrato') || '').toLowerCase()
+            }
           }
+        } catch (_) {}
+        if (tipoContratoEmit.indexOf('locacao') >= 0 || tipoContratoEmit.indexOf('locação') >= 0) {
+          cIndOpServico = '010103'
         }
-      } catch (_) {}
-      const descrLower = (discriminacao || '').toLowerCase()
-      if (tipoContratoEmit.indexOf('locacao') >= 0 || tipoContratoEmit.indexOf('locação') >= 0) {
-        cIndOpServico = '010103'
-      } else if (descrLower.includes('locação') || descrLower.includes('locacao')) {
-        cIndOpServico = '010103'
-      } else if (
-        descrLower.includes('manutenção') ||
-        descrLower.includes('manutencao') ||
-        descrLower.includes('instalação') ||
-        descrLower.includes('instalacao') ||
-        descrLower.includes('portaria') ||
-        descrLower.includes('cftv') ||
-        descrLower.includes('predial') ||
-        descrLower.includes('imóvel') ||
-        descrLower.includes('imovel')
-      ) {
-        cIndOpServico = '020201'
       }
+      console.log(
+        '[LC116_CINDOP] grupo lc116=' +
+          (lcGrupoEmit || '(principal)') +
+          ' → cIndOp=' +
+          cIndOpServico +
+          ', codTribNacionalIss=' +
+          codTribNacionalIss +
+          ', item_lista_servico=' +
+          itemListaServicoEnvio +
+          ', retencao=' +
+          (deveReterIss ? 'SIM (art. 3º/6º §2º II)' : 'NÃO'),
+      )
 
       // PAYLOAD PLANO OFICIAL FOCUS NFE (/v2/nfsen)
       // Conforme https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html
