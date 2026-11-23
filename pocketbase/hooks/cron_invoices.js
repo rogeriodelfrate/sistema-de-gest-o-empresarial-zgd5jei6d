@@ -5581,14 +5581,99 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           cfop:
             vLocG > 0 || isContratoDeLocacao(contract) ? cfopLocacaoRR : '',
         }
+        // v0.0.779 — REGRA 44 no encerramento (ESPELHO DOS ITENS DO CONTRATO):
+        // UMA LINHA DE FATURA POR ITEM COBRÁVEL, com a LC 116 / código municipal /
+        // CNAE / descrição REAIS DO ITEM — o item único genérico "Serviços
+        // contratados" com lc116/CNAE herdado do CABEÇALHO (lc116 3.05 /
+        // 7739-0/99 — caso CON-023/REC-0074 de 23/11/2026) NÃO nasce mais aqui.
+        let itensEspelhoEncC = []
+        if (!(vLocG > 0 || isContratoDeLocacao(contract))) {
+          try {
+            // Fonte dos itens = itens_json DO CONTRATO (mesma fonte do helper
+            // validado contracts_rateio.js e das migrations de backfill).
+            let itensContratoEncC = []
+            try {
+              const rawEncC = contract.getString('itens_json') || '[]'
+              const parsedEncC = JSON.parse(rawEncC)
+              if (Array.isArray(parsedEncC)) itensContratoEncC = parsedEncC
+            } catch (_) {
+              itensContratoEncC = []
+            }
+            itensContratoEncC = itensContratoEncC.filter(
+              (itC) => itC && itC.cobrar_mensalmente !== false && itC.informativo !== true,
+            )
+            const somaBaseEncC = itensContratoEncC.reduce(
+              (acc, itC) =>
+                acc +
+                (Number(itC.subtotal) || (Number(itC.quantidade) || 1) * (Number(itC.preco) || 0)),
+              0,
+            )
+            if (itensContratoEncC.length > 0 && somaBaseEncC > 0) {
+              let acumuladoEncC = 0
+              for (let iC = 0; iC < itensContratoEncC.length; iC++) {
+                const itC = itensContratoEncC[iC]
+                const baseC =
+                  Number(itC.subtotal) || (Number(itC.quantidade) || 1) * (Number(itC.preco) || 0)
+                let valorC = Math.round((baseC / somaBaseEncC) * valorRateioG * 100) / 100
+                if (iC === itensContratoEncC.length - 1) {
+                  valorC = Math.round((valorRateioG - acumuladoEncC) * 100) / 100
+                }
+                acumuladoEncC = Math.round((acumuladoEncC + valorC) * 100) / 100
+                const tipoC = String(itC.tipo_item || itC.tipo || '').toLowerCase().trim()
+                const isServC =
+                  tipoC === 'servico' ||
+                  tipoC === 'serviço' ||
+                  (!tipoC && (itC.lc116 || itC.codigo_municipal || itC.cnae))
+                itensEspelhoEncC.push({
+                  nome:
+                    String(itC.nome || '').trim() ||
+                    (isServC ? 'Serviços contratados - ' : 'Materiais/locação - ') + obsEncRR,
+                  quantidade: 1,
+                  preco: valorC,
+                  subtotal: valorC,
+                  lc116: isServC ? String(itC.lc116 || '').trim() : '',
+                  codigo_municipal: isServC ? String(itC.codigo_municipal || '').trim() : '',
+                  cnae: isServC ? String(itC.cnae || '').trim() : '',
+                  ncm: isServC ? '' : String(itC.ncm || '').replace(/\D/g, ''),
+                  cfop: isServC ? '' : String(itC.cfop || '').trim(),
+                })
+              }
+            }
+          } catch (errEspEncC) {
+            console.warn(
+              '[cron_invoices] Falha não bloqueante ao espelhar itens no encerramento:',
+              errEspEncC,
+            )
+            itensEspelhoEncC = []
+          }
+        }
         // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
-        // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
-        groupsToCreate.push({
-          tipo: 'produto',
-          tipoDoc: 'NF-e',
-          items: [itemEnc],
-          valor: valorRateioG,
-        })
+        // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e. Não-locação
+        // sai como NFS-e quando há itens de serviço espelhados.
+        if (vLocG > 0 || isContratoDeLocacao(contract)) {
+          itemEnc.cfop = cfopLocacaoRR
+          groupsToCreate.push({
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
+            items: [itemEnc],
+            valor: valorRateioG,
+          })
+        } else if (itensEspelhoEncC.length > 0) {
+          const temServEspelhoC = itensEspelhoEncC.some((iC) => iC.lc116)
+          groupsToCreate.push({
+            tipo: temServEspelhoC ? 'servico' : 'produto',
+            tipoDoc: temServEspelhoC ? 'NFS-e' : 'NF-e',
+            items: itensEspelhoEncC,
+            valor: valorRateioG,
+          })
+        } else {
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            items: [itemEnc],
+            valor: valorRateioG,
+          })
+        }
       } else if (isLocacao) {
         // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
         // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
@@ -8246,6 +8331,80 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // origem; rateio de item de SERVIÇO (LC 116 / código municipal / CNAE
         // preenchidos, sem CFOP) → NFS-e. NF-e de produto nasce SEMPRE com CFOP
         // aqui — a trava do loop de criação recusa produto sem NCM/CFOP.
+        // REGRA 44 ESTENDIDA À ORIGEM (v0.0.779 — correção estrutural, vale para
+        // TODO rateio de encerramento pela rotina manual/agendada): os itens da
+        // fatura ESPELHAM os ITENS cobráveis do contrato — um por item, com
+        // lc116/codigo_municipal/cnae (serviço) ou ncm/cfop (produto) DO ITEM,
+        // valores proporcionais ao rateio (o último item fecha o centavo). O item
+        // único genérico "Serviços contratados" com lc116/CNAE herdado do CABEÇALHO
+        // do contrato NÃO nasce mais por aqui (era a origem do lc116 3.05 /
+        // CNAE 7739-0/99 — caso CON-023/REC-0074 de 23/11/2026).
+        let itensEspelhoEncG = []
+        if (!ehLocacaoEncG) {
+          try {
+            // Fonte dos itens = itens_json DO CONTRATO (mesma fonte do helper
+            // validado contracts_rateio.js e das migrations de backfill) — nunca
+            // um agregado que possa chegar sem os dados fiscais do item.
+            let itensContratoEncG = []
+            try {
+              const rawEncG = contract.getString('itens_json') || '[]'
+              const parsedEncG = JSON.parse(rawEncG)
+              if (Array.isArray(parsedEncG)) itensContratoEncG = parsedEncG
+            } catch (_) {
+              itensContratoEncG = []
+            }
+            itensContratoEncG = itensContratoEncG.filter(
+              (itE) => itE && itE.cobrar_mensalmente !== false && itE.informativo !== true,
+            )
+            const somaBaseEncG = itensContratoEncG.reduce(
+              (acc, itE) =>
+                acc +
+                (Number(itE.subtotal) || (Number(itE.quantidade) || 1) * (Number(itE.preco) || 0)),
+              0,
+            )
+            if (itensContratoEncG.length > 0 && somaBaseEncG > 0) {
+              let acumuladoEncG = 0
+              for (let iE = 0; iE < itensContratoEncG.length; iE++) {
+                const itE = itensContratoEncG[iE]
+                const baseE =
+                  Number(itE.subtotal) || (Number(itE.quantidade) || 1) * (Number(itE.preco) || 0)
+                let valorE = Math.round((baseE / somaBaseEncG) * valorRateioG * 100) / 100
+                if (iE === itensContratoEncG.length - 1) {
+                  valorE = Math.round((valorRateioG - acumuladoEncG) * 100) / 100
+                }
+                acumuladoEncG = Math.round((acumuladoEncG + valorE) * 100) / 100
+                const tipoE = String(itE.tipo_item || itE.tipo || '')
+                  .toLowerCase()
+                  .trim()
+                const isServE =
+                  tipoE === 'servico' ||
+                  tipoE === 'serviço' ||
+                  (!tipoE && (itE.lc116 || itE.codigo_municipal || itE.cnae))
+                itensEspelhoEncG.push({
+                  // Descrição REAL do serviço = nome do item do contrato (o
+                  // fallback genérico preserva o comportamento anterior).
+                  nome:
+                    String(itE.nome || '').trim() ||
+                    (isServE ? 'Serviços contratados - ' : 'Materiais/locação - ') + obsEncRR,
+                  quantidade: 1,
+                  preco: valorE,
+                  subtotal: valorE,
+                  lc116: isServE ? String(itE.lc116 || '').trim() : '',
+                  codigo_municipal: isServE ? String(itE.codigo_municipal || '').trim() : '',
+                  cnae: isServE ? String(itE.cnae || '').trim() : '',
+                  ncm: isServE ? '' : String(itE.ncm || '').replace(/\D/g, ''),
+                  cfop: isServE ? '' : String(itE.cfop || '').trim(),
+                })
+              }
+            }
+          } catch (errEspEncG) {
+            console.warn(
+              '[run-routine] Falha não bloqueante ao espelhar itens no encerramento:',
+              errEspEncG,
+            )
+            itensEspelhoEncG = []
+          }
+        }
         if (ehLocacaoEncG) {
           itemEnc.cfop = cfopLocacaoRR
           groupsToCreate.push({
@@ -8254,7 +8413,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             items: [itemEnc],
             valor: valorRateioG,
           })
+        } else if (itensEspelhoEncG.length > 0) {
+          const temServEspelhoG = itensEspelhoEncG.some((iE) => iE.lc116)
+          groupsToCreate.push({
+            tipo: temServEspelhoG ? 'servico' : 'produto',
+            tipoDoc: temServEspelhoG ? 'NFS-e' : 'NF-e',
+            items: itensEspelhoEncG,
+            valor: valorRateioG,
+          })
         } else {
+          // FALLBACK (sem itens espelháveis no contrato) — preserva comportamento.
           groupsToCreate.push({
             tipo: 'servico',
             tipoDoc: 'NFS-e',
