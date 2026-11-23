@@ -37,15 +37,22 @@ export interface NotaPdfBase64 {
 export const enviarNotaFiscal = async (params: {
   invoiceId: string
   canal: CanalEnvioNota
+  /** Compat: destinatário único (concatenado por ', ' no diálogo multi-destinatários). */
   destinatario: string
+  /** Lista de destinatários (e-mail do cadastro + digitação livre). Rígida, sem any. */
+  destinatarios?: string[]
   whatsappResultado?: WhatsAppResultado
 }): Promise<EnviarNotaResponse> => {
+  const destinatarios = (params.destinatarios ?? [])
+    .map((d) => d.trim())
+    .filter((d) => d.length > 0)
   return await pb.send<EnviarNotaResponse>('/backend/v1/fiscal/enviar-nota', {
     method: 'POST',
     body: {
       invoice_id: params.invoiceId,
       canal: params.canal,
       destinatario: params.destinatario,
+      ...(destinatarios.length > 0 ? { destinatarios } : {}),
       ...(params.whatsappResultado ? { whatsapp_resultado: params.whatsappResultado } : {}),
     },
   })

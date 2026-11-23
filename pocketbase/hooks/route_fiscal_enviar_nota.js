@@ -1,6 +1,10 @@
 //
-// route_fiscal_enviar_nota.js — v0.0.753
-// POST /backend/v1/fiscal/enviar-nota   { invoice_id, canal: 'email'|'whatsapp', destinatario, whatsapp_resultado? }
+// route_fiscal_enviar_nota.js — v0.0.770
+// POST /backend/v1/fiscal/enviar-nota   { invoice_id, canal: 'email'|'whatsapp', destinatario?, destinatarios?: string[], whatsapp_resultado? }
+// v0.0.770: multi-destinatários (lista rígida `destinatarios`, fallback compat p/ `destinatario`),
+//   mensagens de erro 400 ESPECÍFICAS por causa (sem numero_provedor com data da última
+//   verificação, token SMTP, fatura inexistente, e-mail inválido) e REGISTRO da tentativa
+//   falha em fiscal_nota_envios (inclusive quando falta numero_provedor).
 // GET  /backend/v1/fiscal/enviar-nota/pdf-base64?invoice_id=...
 //
 // REGRA JSVM (causa raiz do erro de QA da rodada anterior): callbacks de rota rodam em
@@ -106,7 +110,7 @@ routerAdd(
     }
 
     // E-MAIL — mesmo padrão da rota validada de Documentos (doc_share).
-    function enviarPorEmail(fsEmail, invoice, pdf, destinatario) {
+    function enviarPorEmail(fsEmail, invoice, pdf, listaDest) {
       if (!fsEmail) {
         throw new Error(
           'Configurações de e-mail não encontradas. Configure o servidor em Configurações > E-mail.',
@@ -181,12 +185,28 @@ routerAdd(
               address: senderEmail || meta.senderAddress || username,
               name: senderName || 'RD ENGENHARIA E SEGURANÇA',
             },
-            to: [{ address: destinatario }],
+            to: listaDest.map(function (a) {
+              return { address: a }
+            }),
             subject: assunto,
             html: html,
             attachments: anexos,
           })
-          mailClient.send(message)
+          try {
+            mailClient.send(message)
+          } catch (errSmtp) {
+            throw new Error(
+              'Falha ao enviar pelo servidor SMTP (' +
+                host +
+                ':' +
+                port +
+                ', usuário ' +
+                username +
+                '): ' +
+                (errSmtp && errSmtp.message ? errSmtp.message : String(errSmtp)) +
+                '. Verifique Configurações > E-mail (host, usuário e senha).',
+            )
+          }
         } finally {
           if (reader) {
             try {
@@ -206,12 +226,61 @@ routerAdd(
     const body = info.body || {}
     const invoiceId = String(body.invoice_id || '')
     const canal = String(body.canal || '')
-    const destinatario = String(body.destinatario || '').trim()
 
-    if (!invoiceId || !destinatario || (canal !== 'email' && canal !== 'whatsapp')) {
+    // Destinatários: lista rígida `destinatarios` (novo) com fallback compatível para o
+    // campo único `destinatario` (aceita também lista concatenada por vírgula).
+    let listaBrutaDest = []
+    if (Array.isArray(body.destinatarios)) {
+      for (let iD = 0; iD < body.destinatarios.length; iD++) {
+        const dD = String(body.destinatarios[iD] || '')
+          .trim()
+          .toLowerCase()
+        if (dD) listaBrutaDest.push(dD)
+      }
+    }
+    if (!listaBrutaDest.length) {
+      listaBrutaDest = String(body.destinatario || '')
+        .split(',')
+        .map(function (s) {
+          return s.trim().toLowerCase()
+        })
+        .filter(Boolean)
+    }
+    const EMAIL_RE_H = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const destinatariosValidos = []
+    const destinatariosInvalidos = []
+    for (let vD = 0; vD < listaBrutaDest.length; vD++) {
+      const emD = listaBrutaDest[vD]
+      if (EMAIL_RE_H.test(emD)) {
+        if (destinatariosValidos.indexOf(emD) === -1) destinatariosValidos.push(emD)
+      } else {
+        destinatariosInvalidos.push(emD || '(vazio)')
+      }
+    }
+    const destinatario = destinatariosValidos.join(', ')
+
+    if (!invoiceId) {
       e.json(400, {
         valido: false,
-        erro: 'invoice_id, canal (email|whatsapp) e destinatário são obrigatórios',
+        erro: 'Fatura não informada no pedido (invoice_id ausente). Recarregue a lista de notas e tente novamente.',
+      })
+      return
+    }
+    if (canal !== 'email' && canal !== 'whatsapp') {
+      e.json(400, {
+        valido: false,
+        erro: 'Canal de envio inválido: use "email" ou "whatsapp" (recebido: "' + canal + '").',
+      })
+      return
+    }
+    if (!destinatariosValidos.length) {
+      e.json(400, {
+        valido: false,
+        erro: destinatariosInvalidos.length
+          ? 'Endereço de e-mail inválido: ' +
+            destinatariosInvalidos.join(', ') +
+            '. Corrija ou remova-o da lista de destinatários e tente novamente.'
+          : 'Nenhum destinatário informado. Adicione pelo menos um e-mail (do cadastro do cliente ou digitado).',
       })
       return
     }
@@ -221,7 +290,13 @@ routerAdd(
       invoice = db.findRecordById('invoices', invoiceId)
     } catch (_) {}
     if (!invoice) {
-      e.json(400, { valido: false, erro: 'Fatura não encontrada' })
+      e.json(400, {
+        valido: false,
+        erro:
+          'Fatura não encontrada (id ' +
+          invoiceId +
+          '). Ela pode ter sido excluída — recarregue a lista de notas e tente novamente.',
+      })
       return
     }
 
@@ -229,13 +304,6 @@ routerAdd(
       .split(';')
       .map((r) => r.trim())
       .filter(Boolean)
-    if (!refsProvedor.length) {
-      e.json(400, {
-        valido: false,
-        erro: 'Fatura sem numero_provedor (nota ainda não autorizada?)',
-      })
-      return
-    }
 
     const colEnvios = db.getCollection('fiscal_nota_envios')
 
@@ -257,6 +325,66 @@ routerAdd(
       } catch (er) {
         logMsg('Falha ao registrar envio: ' + er)
       }
+    }
+
+    // Fatura SEM numero_provedor: mensagem ESPECÍFICA (autorizada vs. pendente) com a
+    // data da última verificação junto ao provedor (histórico de status da fatura),
+    // e a tentativa é REGISTRADA em fiscal_nota_envios (prova do clique do usuário).
+    if (!refsProvedor.length) {
+      let ultimaVerifIso = ''
+      try {
+        const rawHistV = invoice.getString('historico_status') || ''
+        if (rawHistV) {
+          const arrHistV = JSON.parse(rawHistV)
+          if (Array.isArray(arrHistV)) {
+            for (let hV = 0; hV < arrHistV.length; hV++) {
+              const dV = arrHistV[hV] && arrHistV[hV].data ? String(arrHistV[hV].data) : ''
+              if (dV && dV > ultimaVerifIso) ultimaVerifIso = dV
+            }
+          }
+        }
+      } catch (_) {}
+      let dataFmtV = 'nunca'
+      if (ultimaVerifIso) {
+        try {
+          const dtV = new Date(ultimaVerifIso)
+          const padV = function (n) {
+            return (n < 10 ? '0' : '') + n
+          }
+          dataFmtV =
+            padV(dtV.getDate()) +
+            '/' +
+            padV(dtV.getMonth() + 1) +
+            '/' +
+            dtV.getFullYear() +
+            ' ' +
+            padV(dtV.getHours()) +
+            ':' +
+            padV(dtV.getMinutes())
+        } catch (_) {
+          dataFmtV = ultimaVerifIso
+        }
+      }
+      const statusFaturaV = invoice.getString('status') || ''
+      const situacaoSrvV = invoice.getString('status_servico') || ''
+      const situacaoPrdV = invoice.getString('status_produto') || ''
+      const autorizadaV =
+        situacaoSrvV === 'Autorizada' ||
+        situacaoPrdV === 'Autorizada' ||
+        statusFaturaV === 'Autorizada'
+      const erroSemProvedorV = autorizadaV
+        ? 'A nota está autorizada, mas o registro da fatura ainda não recebeu o número do provedor (última verificação: ' +
+          dataFmtV +
+          '). Aguarde cerca de 1 minuto e clique novamente.'
+        : 'A nota ainda NÃO foi autorizada pelo provedor (situação: ' +
+          (situacaoSrvV || situacaoPrdV || statusFaturaV || 'desconhecida') +
+          '; última verificação: ' +
+          dataFmtV +
+          '). Consulte a nota na fatura em cerca de 1 minuto e tente enviar novamente após a autorização.'
+      registrar(false, erroSemProvedorV, null)
+      logMsg('Envio bloqueado (sem numero_provedor): fatura=' + invoice.getString('numero'))
+      e.json(400, { valido: false, erro: erroSemProvedorV })
+      return
     }
 
     try {
@@ -300,7 +428,7 @@ routerAdd(
       } catch (_) {}
 
       const pdf = obterPdfDaNota(fs, invoice, refsProvedor)
-      const detalhe = enviarPorEmail(fsEmail, invoice, pdf, destinatario)
+      const detalhe = enviarPorEmail(fsEmail, invoice, pdf, destinatariosValidos)
       detalhe.tipo = pdf.tipo
       registrar(true, '', detalhe)
       logMsg(
