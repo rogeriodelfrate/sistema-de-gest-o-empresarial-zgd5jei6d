@@ -1,10 +1,14 @@
 /**
  * EnviarNotaDialog — envio MANUAL da nota fiscal (PDF anexo, nunca link).
  * E-MAIL: rota backend /backend/v1/fiscal/enviar-nota (SMTP da empresa, PDF anexo).
+ *   v0.0.769+: nasce com o e-mail cadastrado do cliente pré-preenchido (editável),
+ *   chips dos e-mails do cadastro (email do cliente + nota_email/nota_email_2 da fatura,
+ *   os mesmos do envio automático) e digitação livre — envia para TODOS os selecionados.
  * WHATSAPP: cada usuário conecta a PRÓPRIA conta (users' own, ConnectorButton),
  *   e o PDF é enviado como documento pelo WhatsApp dele — NUNCA pela conta do dono.
  */
 import { useEffect, useMemo, useState } from 'react'
+import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,7 +24,7 @@ import {
 import { ConnectorButton } from '@/components/skip/ConnectorButton'
 import { listConnectors } from '@/lib/skipConnectors'
 import { enviarNotaFiscal, enviarPdfNotaWhatsapp } from '@/services/fiscalNotaEnvioService'
-import { Loader2, Mail, MessageCircle, Send, ShieldCheck } from 'lucide-react'
+import { Loader2, Mail, MessageCircle, Send, ShieldCheck, X } from 'lucide-react'
 
 export interface EnviarNotaDialogInvoice {
   id: string
@@ -31,6 +35,20 @@ export interface EnviarNotaDialogInvoice {
 type Canal = 'email' | 'whatsapp'
 
 const WHATSAPP_CONNECTED_TOOLKIT = 'whatsapp'
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Campos de e-mail usados no envio automático (cliente + nota_email/nota_email_2). */
+interface InvoiceEmailLookup {
+  nota_email?: string
+  nota_email_2?: string
+  expand?: {
+    cliente?: {
+      email?: string
+      email_financeiro?: string
+    }
+  }
+}
 
 const digitsOnly = (v: string): string => v.replace(/\D/g, '')
 
@@ -46,6 +64,8 @@ const toWhatsappE164 = (v: string): string => {
   return '55' + d
 }
 
+const normalizarEmail = (v: string | undefined | null): string => (v || '').trim().toLowerCase()
+
 export function EnviarNotaDialog({
   invoice,
   open,
@@ -59,14 +79,65 @@ export function EnviarNotaDialog({
 }) {
   const { toast } = useToast()
   const [canal, setCanal] = useState<Canal>('email')
-  const [destinatario, setDestinatario] = useState('')
+  const [destinos, setDestinos] = useState<string[]>([])
+  const [emailsCadastrados, setEmailsCadastrados] = useState<string[]>([])
+  const [novoEmail, setNovoEmail] = useState('')
   const [destinoWhats, setDestinoWhats] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [whatsappOk, setWhatsappOk] = useState(false)
 
+  const novoEmailValido = EMAIL_RE.test(novoEmail.trim())
+
+  const toggleDestino = (email: string) => {
+    const em = normalizarEmail(email)
+    setDestinos((prev) => (prev.includes(em) ? prev.filter((d) => d !== em) : [...prev, em]))
+  }
+
+  const adicionarNovo = () => {
+    const em = normalizarEmail(novoEmail)
+    if (!EMAIL_RE.test(em) || destinos.includes(em)) {
+      setNovoEmail('')
+      return
+    }
+    setDestinos((prev) => [...prev, em])
+    setNovoEmail('')
+  }
+
+  // Ao abrir: busca e-mails do cadastro (cliente + nota_email/nota_email_2 da fatura —
+  // os mesmos do envio automático) e pré-seleciona o principal, mantendo liberdade de edição.
+  useEffect(() => {
+    if (!open) return
+    let cancelado = false
+    setDestinos([])
+    setEmailsCadastrados([])
+    setNovoEmail('')
+    const carregar = async () => {
+      try {
+        const inv = await pb.collection('invoices').getOne<InvoiceEmailLookup>(invoice.id, {
+          expand: 'cliente',
+          $autoCancel: false,
+        })
+        const clientes = [inv.expand?.cliente?.email, inv.expand?.cliente?.email_financeiro]
+        const candidatos = [...clientes, inv.nota_email, inv.nota_email_2]
+          .map((v) => normalizarEmail(v))
+          .filter((v) => v && EMAIL_RE.test(v))
+        if (cancelado) return
+        const unicos = Array.from(new Set(candidatos))
+        setEmailsCadastrados(unicos)
+        if (unicos.length > 0) setDestinos([unicos[0]])
+      } catch {
+        // Sem cadastro acessível: o diálogo segue com digitação livre.
+      }
+    }
+    void carregar()
+    return () => {
+      cancelado = true
+    }
+  }, [open, invoice.id])
+
   const emailValido = useMemo(
-    () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destinatario.trim()),
-    [destinatario],
+    () => destinos.length > 0 && destinos.every((d) => EMAIL_RE.test(d)),
+    [destinos],
   )
 
   // Volta da janela de consentimento do WhatsApp: re-checa o status do conector.
@@ -88,12 +159,13 @@ export function EnviarNotaDialog({
         const res = await enviarNotaFiscal({
           invoiceId: invoice.id,
           canal: 'email',
-          destinatario: destinatario.trim(),
+          destinatario: destinos.join(', '),
+          destinatarios: destinos,
         })
         if (!res.valido) throw new Error(res.erro || 'Falha no envio do e-mail')
         toast({
           title: 'Nota enviada por e-mail',
-          description: `PDF da nota ${invoice.numero} anexado na mensagem para ${destinatario.trim()}.`,
+          description: `PDF da nota ${invoice.numero} anexado na mensagem para ${destinos.join(', ')}.`,
         })
         onEnviado?.()
         onOpenChange(false)
@@ -186,21 +258,90 @@ export function EnviarNotaDialog({
         </div>
 
         {canal === 'email' && (
-          <div className="space-y-1.5">
-            <Label htmlFor="destinatario-nota" className="text-xs font-semibold text-slate-700">
-              E-mail do destinatário
-            </Label>
-            <Input
-              id="destinatario-nota"
-              type="email"
-              value={destinatario}
-              onChange={(e) => setDestinatario(e.target.value)}
-              placeholder="cliente@empresa.com.br"
-              className="h-9 text-xs"
-              autoFocus
-            />
+          <div className="space-y-2">
+            {emailsCadastrados.length > 0 && (
+              <div>
+                <Label className="text-xs font-semibold text-slate-700">
+                  E-mails cadastrados do cliente (clique para incluir/remover)
+                </Label>
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {emailsCadastrados.map((em) => {
+                    const sel = destinos.includes(em)
+                    return (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => toggleDestino(em)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          sel
+                            ? 'border-teal-700 bg-teal-50 text-teal-900'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {sel && <Mail className="h-3 w-3" />}
+                        {em}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {destinos.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {destinos.map((em) => (
+                  <span
+                    key={em}
+                    className="inline-flex items-center gap-1 rounded-full border border-teal-700 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-900"
+                  >
+                    {em}
+                    <button
+                      type="button"
+                      onClick={() => toggleDestino(em)}
+                      className="text-teal-500 hover:text-rose-600"
+                      aria-label={`Remover ${em}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-end gap-2">
+              <div className="flex-1 space-y-1.5">
+                <Label htmlFor="destinatario-nota" className="text-xs font-semibold text-slate-700">
+                  Adicionar outro e-mail (digitação livre)
+                </Label>
+                <Input
+                  id="destinatario-nota"
+                  type="email"
+                  value={novoEmail}
+                  onChange={(e) => setNovoEmail(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      adicionarNovo()
+                    }
+                  }}
+                  placeholder="cliente@empresa.com.br"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={adicionarNovo}
+                disabled={!novoEmailValido}
+                className="h-9 text-xs"
+              >
+                Adicionar
+              </Button>
+            </div>
             <p className="text-[11px] text-slate-500">
-              Enviado pelo SMTP da empresa (e-mail oficial), com o PDF da nota anexado.
+              Enviado pelo SMTP da empresa (e-mail oficial), com o PDF da nota anexado, para TODOS
+              os e-mails selecionados/digitados.
             </p>
           </div>
         )}
