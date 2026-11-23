@@ -158,8 +158,9 @@ var criarFaturaRateioEncerramento = function (app, contract, dataFim) {
 
   // Itens fiscais: espelho dos itens cobráveis do contrato com a PARCELA
   // proporcional de cada item (peso = subtotal mensal cobrável; o ÚLTIMO item
-  // absorve o ajuste de centavos). LC 116 do contrato tem prioridade sobre a
-  // do item; cnae/codigo_municipal vêm do item.
+  // absorve o ajuste de centavos). REGRA 44 (estrutural): LC 116 vem SEMPRE
+  // DO ITEM do contrato — o cabeçalho (contract.lc116_codigo, legado
+  // '14.06'/'3.05') NUNCA sobrepõe o item; cnae/codigo_municipal vêm do item.
   var itensContrato = []
   try {
     var raw = contract.getString('itens_json') || '[]'
@@ -215,7 +216,8 @@ var criarFaturaRateioEncerramento = function (app, contract, dataFim) {
     item.set('quantidade', q2)
     item.set('preco_unitario', parte)
     item.set('subtotal', parte)
-    var lc116 = String(contract.getString('lc116_codigo') || it2.lc116 || '14.06').trim()
+    var lc116Item = String(it2.lc116 || '').trim()
+    var lc116 = lc116Item || String(contract.getString('lc116_codigo') || '14.06').trim()
     item.set('lc116', lc116)
     if (it2.codigo_municipal) item.set('codigo_municipal', String(it2.codigo_municipal))
     if (it2.cnae) item.set('cnae', String(it2.cnae))

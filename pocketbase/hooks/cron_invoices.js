@@ -1140,14 +1140,85 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           // RODADA 4: encerramento de locação sai como NF-e COM CFOP na origem
           cfop: vLocG > 0 || isContratoDeLocacao(contract) ? cfopLocacao : '',
         }
-        // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
-        // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
-        groupsToCreate.push({
-          tipo: 'produto',
-          tipoDoc: 'NF-e',
-          items: [itemEnc],
-          valor: valorRateioG,
-        })
+        // REGR A44 ESTENDIDA (correção estrutural do PROCESSO — vale para TODA
+        // fatura de rateio/encerramento): os itens da fatura ESPELHAM os ITENS do
+        // contrato — um por item, com lc116/codigo_municipal/cnae (serviço) ou
+        // ncm/cfop (produto) DO ITEM, valores proporcionais ao rateio (o último
+        // item fecha o centavo). NUNCA mais código herdado do CABEÇALHO do
+        // contrato (era a origem do lc116 3.05 / CNAE 7739-0/99 em faturas de
+        // contratos como o CON-023, manutenção 14.01 + software 1.05).
+        let itensEspelhoEnc = []
+        try {
+          const itensContratoEnc = (validation.items || []).filter(
+            (itE) => itE && itE.cobrar_mensalmente !== false && itE.informativo !== true,
+          )
+          const somaBaseEnc = itensContratoEnc.reduce(
+            (acc, itE) =>
+              acc +
+              (Number(itE.subtotal) || (Number(itE.quantidade) || 1) * (Number(itE.preco) || 0)),
+            0,
+          )
+          if (itensContratoEnc.length > 0 && somaBaseEnc > 0) {
+            let acumuladoEnc = 0
+            for (let iE = 0; iE < itensContratoEnc.length; iE++) {
+              const itE = itensContratoEnc[iE]
+              const baseE =
+                Number(itE.subtotal) || (Number(itE.quantidade) || 1) * (Number(itE.preco) || 0)
+              let valorE = Math.round((baseE / somaBaseEnc) * valorRateioG * 100) / 100
+              if (iE === itensContratoEnc.length - 1) {
+                valorE = Math.round((valorRateioG - acumuladoEnc) * 100) / 100
+              }
+              acumuladoEnc = Math.round((acumuladoEnc + valorE) * 100) / 100
+              const tipoE = String(itE.tipo_item || itE.tipo || '')
+                .toLowerCase()
+                .trim()
+              const isServE =
+                tipoE === 'servico' ||
+                tipoE === 'serviço' ||
+                (!tipoE && (itE.lc116 || itE.codigo_municipal || itE.cnae))
+              itensEspelhoEnc.push({
+                nome: (isServE ? 'Serviços contratados - ' : 'Materiais/locação - ') + obsEncFat,
+                quantidade: 1,
+                preco: valorE,
+                subtotal: valorE,
+                lc116: isServE ? String(itE.lc116 || '').trim() : '',
+                codigo_municipal: isServE ? String(itE.codigo_municipal || '').trim() : '',
+                cnae: isServE ? String(itE.cnae || '').trim() : '',
+                ncm: isServE ? '' : sanitizeCleanDigits(itE.ncm),
+                cfop: isServE
+                  ? ''
+                  : String(itE.cfop || '').trim() ||
+                    (vLocG > 0 || isContratoDeLocacao(contract) ? cfopLocacao : ''),
+              })
+            }
+          }
+        } catch (errEspEnc) {
+          console.warn(
+            '[cron_invoices] Falha não bloqueante ao espelhar itens no encerramento:',
+            errEspEnc,
+          )
+          itensEspelhoEnc = []
+        }
+        if (itensEspelhoEnc.length > 0) {
+          const temServEspelho = itensEspelhoEnc.some((iE) => iE.lc116)
+          groupsToCreate.push({
+            tipo: temServEspelho ? 'servico' : 'produto',
+            tipoDoc: temServEspelho ? 'NFS-e' : 'NF-e',
+            items: itensEspelhoEnc,
+            valor: valorRateioG,
+          })
+        } else {
+          // FALLBACK (contrato sem itens com códigos próprios — ex. locação pura):
+          // preserva o comportamento anterior (item único a partir do cabeçalho).
+          // RODADA 2 v0.0.731: encerramento parcial de contrato de locação de bens
+          // móveis também NÃO é serviço (SV 31/STF) — sai como NF-e.
+          groupsToCreate.push({
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
+            items: [itemEnc],
+            valor: valorRateioG,
+          })
+        }
       } else if (isLocacao) {
         // v0.0.616: locação usa valor_locacao GRAVADO (nunca recalculado); se vazio,
         // cai no valor_mensal atual (sem gravar nada). Contrato misto (manutenção +
@@ -1161,6 +1232,21 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           const vServManut =
             Math.round(Math.max((contract.getFloat('valor_mensal') || 0) - vLocacao, 0) * 100) / 100
           if (vServManut > 0) {
+            // REGRA 44 ESTENDIDA: códigos fiscais vêm do ITEM de serviço do
+            // contrato, nunca do cabeçalho (fallback preserva comportamento
+            // anterior em contratos sem itens com lc116 — ex. locação pura).
+            let itSrvRef = null
+            try {
+              const itensSrvRef = (getContractEffectiveItems(contract) || []).filter((itS) => {
+                if (!itS) return false
+                const lcS = String(itS.lc116 || '').trim()
+                const tS = String(itS.tipo_item || itS.tipo || '')
+                  .toLowerCase()
+                  .trim()
+                return Boolean(lcS) && (tS.indexOf('servic') === 0 || !tS)
+              })
+              if (itensSrvRef.length > 0) itSrvRef = itensSrvRef[0]
+            } catch (_) {}
             groupsToCreate.push({
               tipo: 'servico',
               tipoDoc: 'NFS-e',
@@ -1171,9 +1257,15 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
                   quantidade: 1,
                   preco: vServManut,
                   subtotal: vServManut,
-                  lc116: (contract.getString('lc116') || '3.05').trim(),
-                  codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
-                  cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+                  lc116: itSrvRef
+                    ? String(itSrvRef.lc116 || '').trim()
+                    : (contract.getString('lc116') || '3.05').trim(),
+                  codigo_municipal: itSrvRef
+                    ? String(itSrvRef.codigo_municipal || '').trim()
+                    : (contract.getString('codigo_municipal') || '07498').trim(),
+                  cnae: itSrvRef
+                    ? String(itSrvRef.cnae || '').trim()
+                    : (contract.getString('cnae') || '7739-0/99').trim(),
                 },
               ],
               valor: vServManut,
