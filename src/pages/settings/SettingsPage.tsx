@@ -77,6 +77,7 @@ import { getErrorMessage, extractFieldErrors } from '@/lib/pocketbase/errors'
 import { saveCompanySettings, formatCompanyFieldErrors } from '@/lib/companySettingsPayload'
 import { SignatureUploadField } from '@/components/settings/SignatureUploadField'
 import { ParceiroPerfisCard } from '@/components/settings/ParceiroPerfisCard'
+import { MapPinAdjuster } from '@/components/common/MapPinAdjuster'
 
 import {
   AccessLevel,
@@ -196,6 +197,8 @@ export default function SettingsPage() {
   })
   const [fetchingCompanyGeo, setFetchingCompanyGeo] = useState(false)
   const [capturingCompanyGps, setCapturingCompanyGps] = useState(false)
+  const [companyPinOpen, setCompanyPinOpen] = useState(false)
+  const [savingCompanyPin, setSavingCompanyPin] = useState(false)
   const [newMeioText, setNewMeioText] = useState('')
   const [savingCompany, setSavingCompany] = useState(false)
 
@@ -569,6 +572,34 @@ export default function SettingsPage() {
       console.warn('Geocodificação sede falhou:', err)
     } finally {
       setFetchingCompanyGeo(false)
+    }
+  }
+
+  // Ajustar pin: grava a coordenada marcada direto no registro da sede (company_settings)
+  const persistCompanyPin = async (lat: number, lng: number) => {
+    setSavingCompanyPin(true)
+    try {
+      await saveCompanySettings(
+        companySettings?.id ?? null,
+        { ...companyForm, latitude: lat, longitude: lng },
+        pb.collection('company_settings'),
+      )
+      setCompanyForm((prev) => ({ ...prev, latitude: lat, longitude: lng }))
+      toast({ title: 'Coordenada gravada', description: 'Pin da sede ajustado com sucesso.' })
+      loadCompanyData()
+    } catch (err: unknown) {
+      const fieldErrors = extractFieldErrors(err)
+      const fieldMsg = formatCompanyFieldErrors(fieldErrors)
+      console.error('Erro ao gravar pin da sede:', err)
+      toast({
+        title: 'Erro ao gravar pin',
+        description:
+          fieldMsg ||
+          (err instanceof Error ? err.message : 'Não foi possível gravar a coordenada.'),
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingCompanyPin(false)
     }
   }
 
@@ -1275,6 +1306,18 @@ export default function SettingsPage() {
                           <Navigation className="h-3 w-3 mr-1 text-teal-700" />
                         )}
                         Capturar GPS Atual
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCompanyPinOpen(true)}
+                        disabled={savingCompanyPin}
+                        className="h-8 text-xs text-red-700 border-red-300 hover:bg-red-50 font-semibold"
+                      >
+                        <MapPin className="h-3 w-3 mr-1 text-red-600" />
+                        Ajustar pin
                       </Button>
                     </div>
                   </div>
@@ -3082,6 +3125,18 @@ export default function SettingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Ajustar pin — mapa interativo da sede (coordenada = pin do usuário) */}
+      {companyPinOpen && (
+        <MapPinAdjuster
+          open
+          title="Ajustar pin — Sede da Empresa"
+          initialLat={companyForm.latitude ?? null}
+          initialLng={companyForm.longitude ?? null}
+          onConfirm={persistCompanyPin}
+          onClose={() => setCompanyPinOpen(false)}
+        />
+      )}
     </div>
   )
 }

@@ -48,6 +48,7 @@ import {
   Mail,
 } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
+import { MapPinAdjuster } from '@/components/common/MapPinAdjuster'
 import { getErrorMessage, extractFieldErrors, FieldErrors } from '@/lib/pocketbase/errors'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -107,6 +108,74 @@ export default function CustomerForm() {
   const [nomeUnidadePrincipal, setNomeUnidadePrincipal] = useState('Matriz / Principal')
   const [temMultiplasUnidades, setTemMultiplasUnidades] = useState(false)
   const [unidadesExtras, setUnidadesExtras] = useState<ClientAddressInput[]>([])
+
+  // Ajustar pin (fonte da coordenada = usuário, sem geocodificação)
+  const [pinTarget, setPinTarget] = useState<
+    { kind: 'cliente' } | { kind: 'unidade'; idx: number } | null
+  >(null)
+  const [savingPin, setSavingPin] = useState(false)
+
+  const applyPinToState = (lat: number, lng: number) => {
+    if (pinTarget?.kind === 'cliente') {
+      setFormData((prev) => ({ ...prev, latitude: lat, longitude: lng }))
+    } else if (pinTarget?.kind === 'unidade') {
+      const idx = pinTarget.idx
+      setUnidadesExtras((prev) =>
+        prev.map((u, i) => (i === idx ? { ...u, latitude: lat, longitude: lng } : u)),
+      )
+    }
+    setPinTarget(null)
+  }
+
+  /**
+   * Persiste a coordenada do pin direto no registro (sem geocodificação).
+   * Para unidade extra com id: grava já em client_addresses (updateRecord).
+   * Para o cliente (e unidade nova sem id): grava no estado local — a
+   * coordenada persiste ao clicar em "Salvar Cadastro", fluxo já validado.
+   */
+  const persistPin = async (lat: number, lng: number) => {
+    const target = pinTarget
+    if (!target) return
+    setSavingPin(true)
+    try {
+      if (target.kind === 'unidade') {
+        const unidade = unidadesExtras[target.idx]
+        if (unidade?.id) {
+          await pb
+            .collection('client_addresses')
+            .update(unidade.id, { latitude: lat, longitude: lng })
+          setUnidadesExtras((prev) =>
+            prev.map((u, i) => (i === target.idx ? { ...u, latitude: lat, longitude: lng } : u)),
+          )
+        } else {
+          applyPinToState(lat, lng)
+          setSavingPin(false)
+          toast({ title: 'Pin ajustado', description: 'Salve o cadastro para gravar a unidade.' })
+          return
+        }
+      } else {
+        if (isEditing && id) {
+          await pb.collection('customers').update(id, { latitude: lat, longitude: lng })
+        }
+        applyPinToState(lat, lng)
+        if (!isEditing) {
+          setSavingPin(false)
+          toast({ title: 'Pin ajustado', description: 'Salve o cadastro para gravar o cliente.' })
+          return
+        }
+      }
+      setSavingPin(false)
+      toast({ title: 'Coordenada gravada', description: 'Pin ajustado com sucesso.' })
+    } catch (err: any) {
+      console.error('Erro ao gravar pin:', err)
+      setSavingPin(false)
+      toast({
+        title: 'Erro ao gravar pin',
+        description: getErrorMessage(err) || 'Não foi possível gravar a coordenada.',
+        variant: 'destructive',
+      })
+    }
+  }
 
   const [vendedores, setVendedores] = useState<UserModel[]>([])
   const [vendedoresLoading, setVendedoresLoading] = useState(false)
@@ -1486,6 +1555,18 @@ export default function CustomerForm() {
                           )}
                           Capturar GPS do Aparelho
                         </Button>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setPinTarget({ kind: 'cliente' })}
+                          disabled={savingPin}
+                          className="h-8 text-xs text-red-700 border-red-300 hover:bg-red-50 font-semibold"
+                        >
+                          <MapPin className="h-3 w-3 mr-1 text-red-600" />
+                          Ajustar pin
+                        </Button>
                       </div>
                     </div>
 
@@ -1908,6 +1989,18 @@ export default function CustomerForm() {
                                   </p>
                                 </div>
                               </div>
+
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setPinTarget({ kind: 'unidade', idx })}
+                                disabled={savingPin}
+                                className="min-h-[48px] lg:min-h-0 lg:h-7 text-sm lg:text-xs text-red-700 border-red-300 hover:bg-red-50 px-4"
+                              >
+                                <MapPin className="h-4 w-4 lg:h-3 lg:w-3 mr-1 text-red-600" />
+                                Ajustar pin
+                              </Button>
 
                               <Button
                                 type="button"
@@ -2341,6 +2434,30 @@ export default function CustomerForm() {
             </Button>
           </div>
         </form>
+      )}
+
+      {/* Ajustar pin — modal do mapa interativo (coordenada = pin do usuário) */}
+      {pinTarget && (
+        <MapPinAdjuster
+          open
+          title={
+            pinTarget.kind === 'cliente'
+              ? 'Ajustar pin — Endereço Principal'
+              : 'Ajustar pin — Unidade / Obra'
+          }
+          initialLat={
+            pinTarget.kind === 'cliente'
+              ? (formData.latitude ?? null)
+              : (unidadesExtras[pinTarget.idx]?.latitude ?? null)
+          }
+          initialLng={
+            pinTarget.kind === 'cliente'
+              ? (formData.longitude ?? null)
+              : (unidadesExtras[pinTarget.idx]?.longitude ?? null)
+          }
+          onConfirm={persistPin}
+          onClose={() => setPinTarget(null)}
+        />
       )}
     </div>
   )

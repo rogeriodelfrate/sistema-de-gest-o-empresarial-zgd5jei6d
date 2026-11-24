@@ -44,6 +44,7 @@ import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
 import { useAuth } from '@/contexts/AuthContext'
 import { sortByNome } from '@/lib/sortUtils'
+import { MapPinAdjuster } from '@/components/common/MapPinAdjuster'
 
 export default function SuppliersList() {
   const { hasPermission } = useAuth()
@@ -56,6 +57,8 @@ export default function SuppliersList() {
   const [fetchingCNPJ, setFetchingCNPJ] = useState(false)
   const [fetchingGeo, setFetchingGeo] = useState(false)
   const [capturingGps, setCapturingGps] = useState(false)
+  const [pinOpen, setPinOpen] = useState(false)
+  const [savingPin, setSavingPin] = useState(false)
   const { toast } = useToast()
 
   const [formData, setFormData] = useState({
@@ -197,6 +200,35 @@ export default function SuppliersList() {
       console.warn('Geocodificação fornecedor falhou:', err)
     } finally {
       setFetchingGeo(false)
+    }
+  }
+
+  // Ajustar pin: grava a coordenada marcada direto no registro do fornecedor
+  const persistPin = async (lat: number, lng: number) => {
+    if (!editingSupplier?.id) {
+      setFormData((prev) => ({ ...prev, latitude: lat, longitude: lng }))
+      toast({ title: 'Pin ajustado', description: 'Salve o cadastro para gravar o fornecedor.' })
+      return
+    }
+    setSavingPin(true)
+    try {
+      await pb.collection('suppliers').update(editingSupplier.id, { latitude: lat, longitude: lng })
+      setFormData((prev) => ({ ...prev, latitude: lat, longitude: lng }))
+      setSuppliers((prev) =>
+        prev.map((s) =>
+          s.id === editingSupplier.id ? { ...s, latitude: lat, longitude: lng } : s,
+        ),
+      )
+      toast({ title: 'Coordenada gravada', description: 'Pin ajustado com sucesso.' })
+    } catch (err: any) {
+      console.error('Erro ao gravar pin do fornecedor:', err)
+      toast({
+        title: 'Erro ao gravar pin',
+        description: err?.message || 'Não foi possível gravar a coordenada.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingPin(false)
     }
   }
 
@@ -908,6 +940,18 @@ export default function SuppliersList() {
                       )}
                       Capturar GPS Atual
                     </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPinOpen(true)}
+                      disabled={savingPin}
+                      className="h-8 text-xs text-red-700 border-red-300 hover:bg-red-50 font-semibold"
+                    >
+                      <MapPin className="h-3 w-3 mr-1 text-red-600" />
+                      Ajustar pin
+                    </Button>
                   </div>
                 </div>
 
@@ -1002,6 +1046,16 @@ export default function SuppliersList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Ajustar pin — mapa interativo (coordenada = pin do usuário) */}
+      <MapPinAdjuster
+        open={pinOpen}
+        title="Ajustar pin — Fornecedor"
+        initialLat={formData.latitude ?? null}
+        initialLng={formData.longitude ?? null}
+        onConfirm={persistPin}
+        onClose={() => setPinOpen(false)}
+      />
     </div>
   )
 }
