@@ -29,6 +29,7 @@ export const DESPESA_VINCULOS = [
   'proposta',
   'operacional',
   'administrativo',
+  'comercial',
   'outro',
 ] as const
 export type DespesaVinculo = (typeof DESPESA_VINCULOS)[number]
@@ -81,6 +82,7 @@ export interface ExpenseEntry {
   data_despesa: string
   vinculo_tipo: DespesaVinculo
   vinculo_os: string | null
+  vinculo_proposta: string | null
   vinculo_outro_texto: string
   comprovante_foto: string
   comprovante_leitura_json: string | null
@@ -98,8 +100,11 @@ export interface LeituraComprovante {
   campos_nao_lidos: string[] | null
 }
 
-/** Payload de gravação — exatamente os campos da coleção. */
+/** Payload de gravação — exatamente os campos da coleção. Fluxo com foto:
+ * despesa_id opcional (o guard atualiza a despesa provisória criada para a
+ * leitura, preservando a foto — ver criarDespesaViaGuard). */
 export interface DespesaCreatePayload {
+  despesa_id?: string
   categoria: DespesaCategoria
   descricao: string
   valor: number

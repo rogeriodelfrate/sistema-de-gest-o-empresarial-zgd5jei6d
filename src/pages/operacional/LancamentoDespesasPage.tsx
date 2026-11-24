@@ -35,6 +35,7 @@ import {
   anexarFotoDespesa,
   atualizarDespesa,
   comprovanteFotoUrl,
+  criarDespesa,
   criarDespesaViaGuard,
   lerComprovanteDespesa,
   listarMinhasDespesas,
@@ -43,6 +44,7 @@ import {
   useDespesaPropostaOptions,
   type DespesaCategoria,
   type DespesaOsOption,
+  type DespesaCreatePayload,
   type DespesaPropostaOption,
   type DespesaVinculo,
   type ExpenseEntry,
@@ -71,6 +73,7 @@ const VINCULO_LABELS: Record<DespesaVinculo, string> = {
   proposta: 'Proposta',
   operacional: 'Operacional',
   administrativo: 'Administrativo',
+  comercial: 'Comercial',
   outro: 'Outro (especificar)',
 }
 
@@ -88,6 +91,7 @@ function vinculoDescricao(entry: ExpenseEntry): string {
     return entry.vinculo_proposta ? `Proposta ${entry.vinculo_proposta}` : 'Proposta'
   if (entry.vinculo_tipo === 'outro') return entry.vinculo_outro_texto || 'Outro'
   return VINCULO_LABELS[entry.vinculo_tipo]
+  // 'comercial' cai no retorno abaixo, como administrativo/operacional
 }
 
 /** Formulário de lançamento (passo principal). */

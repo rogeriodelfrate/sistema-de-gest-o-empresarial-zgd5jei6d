@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T22:01:48.473Z",
+  "generatedAt": "2026-11-24T22:10:58.958Z",
   "collections": [
     {
       "name": "users",
@@ -12883,7 +12883,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["os", "operacional", "administrativo", "outro", "proposta"]
+          "selectValues": ["os", "operacional", "administrativo", "outro", "proposta", "comercial"]
         },
         {
           "name": "vinculo_os",
