@@ -57,6 +57,7 @@ import { AssistantPage } from './pages/assistant/AssistantPage'
 import { MobileMenuPageErrorBoundary, SafeMobileMenuPage } from '@/pages/MobileMenuPage'
 import PublicPageErrorBoundary from '@/components/common/PublicPageErrorBoundary'
 import DiarioBordoMobileHub from '@/pages/fleet/DiarioBordoMobileHub'
+import LancamentoDespesasPage from '@/pages/operacional/LancamentoDespesasPage'
 import EmBrevePage from '@/pages/common/EmBrevePage'
 import DocumentosCorporativosPage from '@/pages/documents/DocumentosCorporativosPage'
 
@@ -174,6 +175,16 @@ export default function App() {
               element={
                 <ProtectedRoute requiredModule="frota" requiredAction="consultar">
                   <DiarioBordoMobileHub />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Lançamento de Despesas — recurso dedicado do módulo Operacional (mobile) */}
+            <Route
+              path="/operacional/despesas"
+              element={
+                <ProtectedRoute requiredModule="operacional" requiredAction="consultar">
+                  <LancamentoDespesasPage />
                 </ProtectedRoute>
               }
             />

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T18:46:43.113Z",
+  "generatedAt": "2026-11-24T20:09:45.786Z",
   "collections": [
     {
       "name": "users",
@@ -12823,6 +12823,120 @@
         }
       ],
       "indexes": []
+    },
+    {
+      "name": "expense_entries",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\" && @request.body.usuario = @request.auth.id",
+        "update": "@request.auth.id != \"\" && usuario = @request.auth.id",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "usuario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "categoria",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "Materiais",
+            "Serviços",
+            "Estacionamento",
+            "Hospedagem",
+            "Pedágio",
+            "Refeição",
+            "Reparos",
+            "Táxi/Uber",
+            "Frete",
+            "Outros"
+          ]
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_despesa",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vinculo_tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["os", "operacional", "administrativo", "outro"]
+        },
+        {
+          "name": "vinculo_os",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "service_orders"
+        },
+        {
+          "name": "vinculo_outro_texto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comprovante_foto",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comprovante_leitura_json",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["lancada", "conferida", "aprovada", "rejeitada"]
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX `idx_expense_entries_data_despesa` ON `expense_entries` (`data_despesa`)",
+        "CREATE INDEX `idx_expense_entries_vinculo_os` ON `expense_entries` (`vinculo_os`)",
+        "CREATE INDEX `idx_expense_entries_usuario` ON `expense_entries` (`usuario`)"
+      ]
     }
   ]
 }
