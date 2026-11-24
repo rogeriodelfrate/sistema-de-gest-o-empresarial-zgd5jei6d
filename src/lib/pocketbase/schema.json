@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T11:20:26.410Z",
+  "generatedAt": "2026-11-24T12:25:53.259Z",
   "collections": [
     {
       "name": "users",
@@ -2857,6 +2857,18 @@
         },
         {
           "name": "itens_removidos_json",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comprovante_foto",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comprovante_leitura_json",
           "type": "text",
           "required": false,
           "system": false

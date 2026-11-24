@@ -49,6 +49,11 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
+import {
+  ComprovanteBaixaSection,
+  ComprovanteExtraido,
+  calcularDivergencias,
+} from '@/components/financial/ComprovanteBaixaSection'
 import { generateInstallmentsAfterEmission } from '@/services/financialReceivablesService'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
@@ -145,9 +150,25 @@ export default function InvoicesList({
   // Modal de Baixa com Carteira e Meio de Pagamento (para fatura única ou desdobrada individual)
   const [payWalletModalOpen, setPayWalletModalOpen] = useState(false)
   const [invoiceToPay, setInvoiceToPay] = useState<InvoiceModel | null>(null)
+  const [comprovanteLeitura, setComprovanteLeitura] = useState<ComprovanteExtraido | null>(null)
+  const [aceitarComObservacao, setAceitarComObservacao] = useState(false)
   const [selectedPayWalletId, setSelectedPayWalletId] = useState<string>('')
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('PIX')
   const [savingPayment, setSavingPayment] = useState(false)
+  // Divergências da leitura do comprovante — mesmo cálculo do card (fonte única)
+  const divergenciasComprovante = useMemo(
+    () =>
+      comprovanteLeitura && invoiceToPay
+        ? calcularDivergencias({
+            dados: comprovanteLeitura,
+            expectedValor: invoiceToPay.valor || 0,
+            expectedCliente: invoiceToPay?.expand?.cliente?.nome_razao || '',
+            expectedVencimento: invoiceToPay.vencimento || '',
+            formaAtual: selectedPaymentMethod,
+          })
+        : [],
+    [comprovanteLeitura, invoiceToPay, selectedPaymentMethod],
+  )
 
   // Modal de Emissão de Recibo
   const [receiptModalOpen, setReceiptModalOpen] = useState(false)
@@ -1159,6 +1180,8 @@ export default function InvoicesList({
     setSelectedPayWalletId(inv.carteira || '')
     const existingMethod = (inv as any).forma_pagamento || (inv as any).meio_pagamento || 'PIX'
     setSelectedPaymentMethod(existingMethod)
+    setComprovanteLeitura(null)
+    setAceitarComObservacao(false)
     setPayWalletModalOpen(true)
   }
 
@@ -1170,13 +1193,24 @@ export default function InvoicesList({
       const prevStatus = inv.status || 'Rascunho'
       const existingHistory = Array.isArray(inv.historico_status) ? [...inv.historico_status] : []
       const todayStr = new Date().toISOString().slice(0, 10)
+      // Fase 2: quando houve leitura de comprovante, registra a conferência no
+      // histórico (a baixa em si segue idêntica ao fluxo validado).
+      const motivoBaixa = comprovanteLeitura
+        ? `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}. ` +
+          `Comprovante por foto conferido (valor lido: ${
+            comprovanteLeitura.valor !== null ? comprovanteLeitura.valor : 'não lido'
+          }; data lida: ${comprovanteLeitura.data_pagamento || 'não lida'}; ` +
+          `pagador lido: ${comprovanteLeitura.pagador || 'não lido'}; ` +
+          `confiança: ${comprovanteLeitura.confianca || 'n/a'})` +
+          (aceitarComObservacao ? '. ACEITO COM DIVERGÊNCIA pelo usuário.' : '. Sem divergências.')
+        : `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}`
       existingHistory.unshift({
         data: new Date().toISOString(),
         usuario: user?.id,
         usuario_nome: user?.name || user?.email || 'Usuário',
         status_anterior: prevStatus,
         novo_status: 'Paga',
-        motivo: `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}`,
+        motivo: motivoBaixa,
       })
 
       const payload: any = {
@@ -3904,9 +3938,36 @@ export default function InvoicesList({
                 <option value="Cheque">Cheque</option>
               </select>
             </div>
+
+            {/* Fase 2 — leitura por foto do comprovante (módulo de extensão,
+                a baixa continua sendo gravada pelo fluxo validado abaixo) */}
+            {invoiceToPay && (
+              <ComprovanteBaixaSection
+                invoiceId={invoiceToPay.id}
+                expectedValor={invoiceToPay.valor || 0}
+                expectedCliente={invoiceToPay?.expand?.cliente?.nome_razao || ''}
+                expectedVencimento={invoiceToPay.vencimento || ''}
+                formaAtual={selectedPaymentMethod}
+                onExtracted={setComprovanteLeitura}
+                onFormaChange={setSelectedPaymentMethod}
+                hasAttachment={Boolean(
+                  (invoiceToPay as unknown as Record<string, unknown>).comprovante_foto,
+                )}
+              />
+            )}
           </div>
 
           <DialogFooter className="gap-2">
+            {comprovanteLeitura && divergenciasComprovante.length > 0 && (
+              <Button
+                variant="outline"
+                className="text-amber-700 border-amber-300 hover:bg-amber-50"
+                onClick={() => setAceitarComObservacao(true)}
+                disabled={savingPayment || aceitarComObservacao}
+              >
+                {aceitarComObservacao ? 'Divergência registrada ✓' : 'Aceitar com divergência'}
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setPayWalletModalOpen(false)}>
               Cancelar
             </Button>
