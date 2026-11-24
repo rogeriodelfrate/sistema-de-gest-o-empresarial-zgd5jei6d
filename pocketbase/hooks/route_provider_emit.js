@@ -4352,6 +4352,231 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       isServico ? existingSrvRefs : existingPrdRefs,
     )
 
+    // =========================================================================
+    // REGRA 44 — AGRUPAMENTO LC 116 NO BLOCO SÓ DE SERVIÇOS (individual/reemissão).
+    // Aqui chegam os caminhos que o bloco caso-2 (L3933-4218) NÃO intercepta:
+    // fatura mista com NF-e já autorizada emitindo o bloco de serviços, fatura
+    // bipartida e fatura cujos itens só existem em itensPayloadFinal. MESMO
+    // padrão do caminho misto (L3446-3503): UMA NFS-e POR CÓDIGO LC 116, cada
+    // uma com seu RPS (emitirNfseFocus reserva atomicamente um número novo por
+    // transmissão — L1826-1858, fix v0.0.642 — nunca o mesmo numero_dps em 2
+    // POSTs, E0014) e seus códigos derivados do PRIMEIRO ITEM DO GRUPO dentro
+    // de emitirNfseFocus (L1859-1919). Com um único grupo NÃO entra aqui: o
+    // fluxo de bloco único abaixo segue EXATAMENTE como antes (chamada única
+    // com refFocus estável — zero mudança para nota de código único).
+    // =========================================================================
+    if (isServico) {
+      let gruposEmitSrv = null
+      try {
+        gruposEmitSrv = __agruparServicosPorLc116Local(itensPayloadFinal, valorNotaFinal)
+      } catch (errAgrupaUnico) {
+        console.warn(
+          '[route_provider_emit] Falha não bloqueante no agrupamento LC 116 (bloco só de serviços):',
+          errAgrupaUnico,
+        )
+      }
+      if (gruposEmitSrv && gruposEmitSrv.length > 1) {
+        const refsGruposUnico = []
+        const notasGruposUnico = []
+        for (let giU = 0; giU < gruposEmitSrv.length; giU++) {
+          const gSrvU = gruposEmitSrv[giU]
+          if (!gSrvU.itens || gSrvU.itens.length === 0) continue
+          const refGrupoU = invoice.id + '_SRV_LC' + String(giU + 1)
+          let rGrupoU = null
+          try {
+            rGrupoU = emitirNfseFocus(refGrupoU, gSrvU.total, gSrvU.itens)
+          } catch (netErrGrupoU) {
+            let netMsgGrupoU = ''
+            if (isTimeoutError(netErrGrupoU)) {
+              const checkGrupoU = checkRefFocusStatus(refGrupoU, true)
+              netMsgGrupoU = formatTimeoutErrorMessage(
+                'NFS-e de serviços (LC ' + (gSrvU.lc116 || 'sem código') + ')',
+                refGrupoU,
+                checkGrupoU,
+              )
+            } else {
+              netMsgGrupoU =
+                'Falha de rede ao conectar com a Focus NFe para NFS-e de serviços (LC ' +
+                (gSrvU.lc116 || 'sem código') +
+                '): ' +
+                String(netErrGrupoU)
+            }
+            registrarFalhaFatura(invoice, 'Envio NFS-e Serviços (LC 116)', netMsgGrupoU)
+            return e.json(504, {
+              ok: false,
+              error: netMsgGrupoU,
+              ref_reutilizada: refGrupoU,
+              timeout: true,
+              grupos_emitidos: refsGruposUnico,
+            })
+          }
+          let gDataU = null
+          try {
+            gDataU = JSON.parse(rGrupoU.raw)
+          } catch (_) {
+            gDataU = rGrupoU.json || {}
+          }
+          const gStatusHttpU = rGrupoU.statusCode
+          const gOkHttpU = gStatusHttpU === 200 || gStatusHttpU === 201 || gStatusHttpU === 202
+          const gStatusU = (gDataU && gDataU.status) || 'processando_autorizacao'
+          if (
+            !gOkHttpU ||
+            gStatusU === 'erro_autorizacao' ||
+            gStatusU === 'rejeitado' ||
+            gStatusU === 'erro'
+          ) {
+            const gErrU = formatFocusError(
+              gDataU,
+              'Erro ao emitir NFS-e de serviços agrupada por LC ' +
+                (gSrvU.lc116 || 'sem código') +
+                ' (HTTP ' +
+                gStatusHttpU +
+                ')',
+            )
+            const gFullU =
+              'Grupo LC 116 ' +
+              (gSrvU.lc116 || 'sem código') +
+              ' (' +
+              gSrvU.itens.length +
+              ' itens, R$ ' +
+              gSrvU.total.toFixed(2) +
+              ') foi RECUSADO: ' +
+              gErrU +
+              (refsGruposUnico.length > 0
+                ? ' Grupos já transmitidos nesta rodada: ' + refsGruposUnico.join(', ') + '.'
+                : '')
+            registrarFalhaFatura(invoice, 'Envio NFS-e Serviços (LC 116)', gFullU)
+            return e.json(gStatusHttpU === 401 || gStatusHttpU === 403 ? 401 : 400, {
+              ok: false,
+              error: gFullU,
+              detalhes: gDataU,
+              grupos_emitidos: refsGruposUnico,
+            })
+          }
+          refsGruposUnico.push(refGrupoU)
+          notasGruposUnico.push({
+            grupo: gSrvU.lc116 || 'sem codigo',
+            ref: refGrupoU,
+            valor: gSrvU.total,
+            itens: gSrvU.itens.length,
+            status_provedor: gStatusU,
+          })
+          // REGRA ESTRUTURAL: contador fiscal só avança com autorização confirmada,
+          // persistido por grupo via updateFiscalSettingsAfterSuccess existente.
+          if (gStatusU === 'autorizado' || gStatusU === 'emitido' || gStatusU === 'aprovado') {
+            const numNfseOficialU =
+              (gDataU && (gDataU.numero || gDataU.numero_nfse || gDataU.numero_dps)) || ''
+            updateFiscalSettingsAfterSuccess(
+              'servico',
+              nfseNumberingInfo.usedRpsNumero,
+              nfseNumberingInfo.usedRpsSerie,
+              numNfseOficialU,
+            )
+          }
+        }
+        if (refsGruposUnico.length === 0) {
+          const errSemGrupoU =
+            'Agrupamento LC 116 não produziu grupos de serviço para emitir (bloco só de serviços).'
+          registrarFalhaFatura(invoice, 'Envio NFS-e Serviços (LC 116)', errSemGrupoU)
+          return e.json(400, { ok: false, error: errSemGrupoU })
+        }
+        // Fatura: TODAS as refs em numero_provedor separadas por ';'; nota_divisao
+        // 'mae' APENAS se a fatura já era bipartida; 'unica' caso contrário.
+        const resumoGruposU = notasGruposUnico
+          .map(function (nU) {
+            return 'LC ' + nU.grupo + ' ref ' + nU.ref + ' (R$ ' + nU.valor.toFixed(2) + ')'
+          })
+          .join(' | ')
+        let histU = []
+        try {
+          const rawHistU = invoice.getString('historico_status')
+          if (rawHistU) histU = JSON.parse(rawHistU)
+        } catch (_) {}
+        if (!Array.isArray(histU)) histU = []
+        histU.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth ? e.auth.id : 'sistema',
+          usuario_nome: e.auth
+            ? e.auth.getString('name') || e.auth.getString('email')
+            : 'Emissão Fiscal',
+          status_anterior: invoice.getString('status') || 'Rascunho',
+          novo_status: 'Emitida',
+          motivo: `Emissão agrupada por código LC 116 (${ambiente}): ${resumoGruposU}.`,
+        })
+        const eraBipartidaU =
+          invoice.getString('nota_divisao') === 'mae' ||
+          (invoice.getString('numero_provedor') || '').indexOf(';') !== -1
+        const refsAtuaisU = invoice.getString('numero_provedor') || ''
+        const refsMaeU = []
+        const refsAtuaisArrU = refsAtuaisU ? refsAtuaisU.split(';') : []
+        for (let rU = 0; rU < refsAtuaisArrU.length; rU++) {
+          const pU = refsAtuaisArrU[rU].trim()
+          if (pU && refsMaeU.indexOf(pU) === -1) refsMaeU.push(pU)
+        }
+        for (let rU2 = 0; rU2 < refsGruposUnico.length; rU2++) {
+          if (refsMaeU.indexOf(refsGruposUnico[rU2]) === -1) refsMaeU.push(refsGruposUnico[rU2])
+        }
+        const stUltimoU = notasGruposUnico[notasGruposUnico.length - 1].status_provedor
+        const autorizadaUltimoU =
+          stUltimoU === 'autorizado' || stUltimoU === 'emitido' || stUltimoU === 'aprovado'
+        invoice.set('status', 'Emitida')
+        invoice.set('provedor', 'focus_nfe')
+        invoice.set('nota_divisao', eraBipartidaU ? 'mae' : 'unica')
+        invoice.set('numero_provedor', refsMaeU.join(';'))
+        invoice.set('status_servico', autorizadaUltimoU ? 'Autorizada' : 'Pendente')
+        invoice.set('valor_servicos', valorNotaFinal)
+        invoice.set('lancamento_financeiro_auto', true)
+        invoice.set(
+          'financeiro_status_detalhe',
+          `Receita NFS-e agrupada por LC 116 (${refsGruposUnico.join(';')}) vinculada automaticamente ao Financeiro no valor de R$ ${valorNotaFinal.toFixed(2)}`,
+        )
+        invoice.set('numero_rps', String(nfseNumberingInfo.usedRpsNumero))
+        invoice.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie))
+        invoice.set('historico_status', JSON.stringify(histU.slice(0, 30)))
+        invoice.set(
+          'observacoes',
+          (invoice.getString('observacoes') || '') +
+            ` | NFS-e agrupadas por código LC 116 (${ambiente}): ${resumoGruposU} em ${new Date().toISOString()}`,
+        )
+        $app.save(invoice)
+
+        // Parcelas apenas para fatura já bipartida (mesma condição do bloco caso-2)
+        try {
+          if (
+            eraBipartidaU &&
+            typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function'
+          ) {
+            globalThis.__generateBipartiteInstallmentsForBlock(
+              $app,
+              invoice.id,
+              'servico',
+              new Date().toISOString().slice(0, 10),
+            )
+          }
+        } catch (errParcU) {
+          console.warn(
+            '[route_provider_emit] Falha não bloqueante ao gerar parcelas dos grupos LC 116 (bloco só de serviços):',
+            errParcU,
+          )
+        }
+
+        console.log(
+          '[LC116_AGRUPAMENTO] (bloco só de serviços) fatura=' +
+            invoice.getString('numero') +
+            ' → ' +
+            notasGruposUnico.length +
+            ' notas de serviço (uma por código LC 116): ' +
+            resumoGruposU,
+        )
+        return e.json(200, {
+          ok: true,
+          agrupamento_lc116: true,
+          grupos: notasGruposUnico,
+          message: `Emissão agrupada por código LC 116: ${notasGruposUnico.length} notas de serviço geradas (${ambiente}).`,
+        })
+      }
+    }
+
     const etapaEnvio = isServico ? 'Envio NFS-e Serviços' : 'Envio NF-e Materiais'
     let resFocus = null
     try {
