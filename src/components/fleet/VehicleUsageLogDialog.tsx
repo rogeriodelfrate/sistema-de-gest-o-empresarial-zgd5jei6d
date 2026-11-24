@@ -1725,6 +1725,8 @@ export default function VehicleUsageLogDialog({
                   ? knownLocations.find((l) => l.id === selectedLocationKey)
                   : undefined
 
+                // Falha B: coordenada SALVA do registro conhecido tem prioridade;
+                // só cai para geocodificação se a coordenada salva não existir.
                 const lat = locConhecida?.latitude ?? destinoGeocodeCoords?.latitude ?? null
                 const lng = locConhecida?.longitude ?? destinoGeocodeCoords?.longitude ?? null
                 const addressText =

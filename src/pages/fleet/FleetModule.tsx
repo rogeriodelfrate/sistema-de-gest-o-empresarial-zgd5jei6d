@@ -890,6 +890,8 @@ export default function FleetModule() {
                 ? knownLocations.find((l) => l.id === targetLog.destino_conhecido_id)
                 : undefined
 
+              // Falha B: coordenada SALVA do local conhecido tem prioridade;
+              // depois a coordenada gravada no próprio log; nunca re-geocodifica.
               const latitude =
                 matchedLocation?.latitude ??
                 (targetLog.latitude != null && !isNaN(targetLog.latitude)

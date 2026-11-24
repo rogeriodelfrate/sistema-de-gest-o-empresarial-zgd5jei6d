@@ -6,6 +6,7 @@
  * Se houver coordenadas válidas, usa preferencialmente LAT,LNG.
  * Caso contrário, utiliza o endereço textual.
  */
+import { isInBrazilBbox } from '@/lib/geoValidation'
 
 export interface NavigationTarget {
   latitude?: number | null
@@ -33,7 +34,9 @@ export function hasValidCoordinates(
   if (!isValidCoordinate(lat) || !isValidCoordinate(lng)) return false
   // Checagem de faixa plausível de coordenadas globais (não zero vazio acidental)
   if (lat === 0 && lng === 0) return false
-  return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+  if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180)) return false
+  // Falha B: coordenada fora do Brasil não pode guiar navegação — cai para endereço
+  return isInBrazilBbox(lat as number, lng as number)
 }
 
 /**

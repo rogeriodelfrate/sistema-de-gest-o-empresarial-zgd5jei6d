@@ -28,6 +28,7 @@ import {
 } from '@/services/vehicleFleetService'
 import VehicleUsageLogDialog from '@/components/fleet/VehicleUsageLogDialog'
 import VehicleRefuelingDialog from '@/components/fleet/VehicleRefuelingDialog'
+import { fetchAllKnownLocations, type KnownLocation } from '@/services/geolocationService'
 import { RegisterSinistroModal } from '@/components/fleet/RegisterSinistroModal'
 import { BUILD_INFO } from '@/lib/pwa-register'
 import { AboutDialog } from '@/components/AboutDialog'
@@ -51,6 +52,18 @@ export default function DiarioBordoMobileHub() {
   const [usageDialogType, setUsageDialogType] = useState<VehicleUsageLogType>('Início de Trajeto')
   const [refuelDialogOpen, setRefuelDialogOpen] = useState(false)
   const [sinistroModalOpen, setSinistroModalOpen] = useState(false)
+
+  // Locais conhecidos (clientes/unidades/fornecedores) p/ coordenada salva do destino
+  const [knownLocationsHub, setKnownLocationsHub] = useState<KnownLocation[]>([])
+  useEffect(() => {
+    let isMounted = true
+    fetchAllKnownLocations().then((locs) => {
+      if (isMounted) setKnownLocationsHub(locs)
+    })
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   // Buscar logo oficial e configurações da empresa
   useEffect(() => {
@@ -266,19 +279,30 @@ export default function DiarioBordoMobileHub() {
               </div>
             )}
 
-            {/* Ações GPS para o destino em curso */}
-            {activeSession.lastLogDestino && (
-              <FleetNavigationActions
-                target={{
-                  title: activeSession.lastLogDestino,
-                  addressText: activeSession.lastLogDestino,
-                  latitude: activeSession.lastLogDestinoLatitude,
-                  longitude: activeSession.lastLogDestinoLongitude,
-                }}
-                variant="card"
-                showAppOpenNotice={false}
-              />
-            )}
+            {/* Ações GPS para o destino em curso.
+                Falha B: coordenada SALVA do local conhecido tem prioridade; só
+                cai para endereço textual se não houver coordenada salva. */}
+            {activeSession.lastLogDestino &&
+              (() => {
+                const locSalva = activeSession.lastLogDestinoConhecidoId
+                  ? knownLocationsHub.find((l) => l.id === activeSession.lastLogDestinoConhecidoId)
+                  : undefined
+                return (
+                  <FleetNavigationActions
+                    target={{
+                      title: locSalva?.label || locSalva?.nome || activeSession.lastLogDestino,
+                      addressText:
+                        locSalva?.enderecoTexto ||
+                        activeSession.lastLogDestinoTexto ||
+                        activeSession.lastLogDestino,
+                      latitude: locSalva?.latitude ?? activeSession.lastLogDestinoLatitude,
+                      longitude: locSalva?.longitude ?? activeSession.lastLogDestinoLongitude,
+                    }}
+                    variant="card"
+                    showAppOpenNotice={false}
+                  />
+                )
+              })()}
           </div>
         )}
 

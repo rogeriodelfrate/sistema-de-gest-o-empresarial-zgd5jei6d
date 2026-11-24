@@ -2,6 +2,7 @@
  * Serviço de Geolocalização, Geocodificação (Nominatim / OpenStreetMap)
  * e Cruzamento de Proximidade (Fórmula de Haversine).
  */
+import { validateGeocodeResult } from '@/lib/geoValidation'
 
 export interface GeocodeAddressParams {
   logradouro?: string
@@ -188,13 +189,21 @@ export async function geocodeAddress(
         const item = data[0]
         const lat = parseFloat(item.lat)
         const lon = parseFloat(item.lon)
-        if (!isNaN(lat) && !isNaN(lon)) {
+        // Falha A: valida o resultado do geocoder antes de aceitar
+        // (nulo/NaN, (0,0), fora do Brasil ou displayName vago demais)
+        const validation = validateGeocodeResult({
+          latitude: lat,
+          longitude: lon,
+          displayName: item.display_name,
+        })
+        if (validation.valid) {
           return {
             latitude: lat,
             longitude: lon,
             displayName: item.display_name,
           }
         }
+        console.warn('Geocodificação rejeitada pela validação:', q, validation.reason)
       }
     } catch (err) {
       // Falha graciosa por timeout ou conectividade
@@ -280,25 +289,27 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
         pb
           .collection('customers')
           .getFullList<any>({
-            filter: 'latitude != null && longitude != null',
+            // Falha B: pega também registros com endereço sem coordenada —
+            // a navegação cai para endereço textual em vez de sumir da lista.
+            filter: 'latitude != null && longitude != null || logradouro != ""',
           })
           .catch(() => [] as any[]),
         pb
           .collection('suppliers')
           .getFullList<any>({
-            filter: 'latitude != null && longitude != null',
+            filter: 'latitude != null && longitude != null || logradouro != ""',
           })
           .catch(() => [] as any[]),
         pb
           .collection('employees')
           .getFullList<any>({
-            filter: 'latitude != null && longitude != null',
+            filter: 'latitude != null && longitude != null || endereco_rua != ""',
           })
           .catch(() => [] as any[]),
         pb
           .collection('client_addresses')
           .getFullList<any>({
-            filter: 'latitude != null && longitude != null',
+            filter: 'latitude != null && longitude != null || logradouro != ""',
             expand: 'cliente',
           })
           .catch(() => [] as any[]),
@@ -330,15 +341,18 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
       })
     }
 
-    // 2. Clientes com coordenadas
+    // 2. Clientes com coordenadas (ou apenas endereço — navegação cai para texto)
     customersRes.forEach((c) => {
+      const labelNome = c.nome_fantasia || c.nome_razao || 'Cliente'
+      const fullAddrSemCoord = [c.logradouro, c.numero, c.bairro, c.cidade, c.uf]
+        .filter(Boolean)
+        .join(', ')
       if (
         typeof c.latitude === 'number' &&
         typeof c.longitude === 'number' &&
         !isNaN(c.latitude) &&
         !isNaN(c.longitude)
       ) {
-        const labelNome = c.nome_fantasia || c.nome_razao || 'Cliente'
         const key = `cliente_${c.id}`
         const fullAddr = [c.logradouro, c.numero, c.bairro, c.cidade, c.uf]
           .filter(Boolean)
@@ -355,11 +369,32 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
           address: fullAddr,
           descricaoDetalhada: `Cliente: ${labelNome}`,
         })
+      } else if (fullAddrSemCoord) {
+        // Sem coordenada salva: entra com endereço textual; navegação re-geocodifica pelo app de mapa
+        locMap.set(`cliente_${c.id}`, {
+          id: `cliente_${c.id}`,
+          tipo: 'cliente',
+          type: 'cliente',
+          nome: labelNome,
+          label: `Cliente ${labelNome}`,
+          latitude: NaN as unknown as number,
+          longitude: NaN as unknown as number,
+          enderecoTexto: fullAddrSemCoord,
+          address: fullAddrSemCoord,
+          descricaoDetalhada: `Cliente (sem coordenada salva): ${labelNome}`,
+        })
       }
     })
 
     // 2.1 Unidades / Obras de Clientes (client_addresses)
     clientAddressesRes.forEach((ca) => {
+      const clienteRel0 = ca.expand?.cliente || customersRes.find((c) => c.id === ca.cliente)
+      const clienteNome0 = clienteRel0?.nome_fantasia || clienteRel0?.nome_razao || 'Cliente'
+      const nomeUnidade0 = (ca.nome_unidade || 'Unidade').trim()
+      const labelTexto0 = `${nomeUnidade0} — ${clienteNome0}`
+      const fullAddrSemCoordU = [ca.logradouro, ca.numero, ca.bairro, ca.cidade, ca.uf]
+        .filter(Boolean)
+        .join(', ')
       if (
         typeof ca.latitude === 'number' &&
         typeof ca.longitude === 'number' &&
@@ -391,11 +426,31 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
           address: fullAddr,
           descricaoDetalhada: `Unidade de Cliente: ${clienteNome} (${nomeUnidade})`,
         })
+      } else if (fullAddrSemCoordU) {
+        // Sem coordenada salva: entra com endereço textual (navegação cai para texto)
+        locMap.set(`cliente_unidade_${ca.id}`, {
+          id: `cliente_unidade_${ca.id}`,
+          tipo: 'cliente',
+          type: 'cliente',
+          isUnidade: true,
+          nomeUnidade: nomeUnidade0,
+          nomeCliente: clienteNome0,
+          nome: labelTexto0,
+          label: labelTexto0,
+          latitude: NaN as unknown as number,
+          longitude: NaN as unknown as number,
+          enderecoTexto: fullAddrSemCoordU,
+          address: fullAddrSemCoordU,
+          descricaoDetalhada: `Unidade de Cliente (sem coordenada salva): ${clienteNome0} (${nomeUnidade0})`,
+        })
       }
     })
 
     // 3. Fornecedores com coordenadas
     suppliersRes.forEach((s) => {
+      const fullAddrSemCoordF = [s.logradouro, s.numero, s.bairro, s.cidade, s.uf]
+        .filter(Boolean)
+        .join(', ')
       if (
         typeof s.latitude === 'number' &&
         typeof s.longitude === 'number' &&
@@ -419,11 +474,34 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
           address: fullAddr,
           descricaoDetalhada: `Fornecedor: ${labelNome}`,
         })
+      } else if (fullAddrSemCoordF) {
+        const labelNome2 = s.nome_fantasia || s.nome_razao || 'Fornecedor'
+        locMap.set(`fornecedor_${s.id}`, {
+          id: `fornecedor_${s.id}`,
+          tipo: 'fornecedor',
+          type: 'fornecedor',
+          nome: labelNome2,
+          label: `Fornecedor ${labelNome2}`,
+          latitude: NaN as unknown as number,
+          longitude: NaN as unknown as number,
+          enderecoTexto: fullAddrSemCoordF,
+          address: fullAddrSemCoordF,
+          descricaoDetalhada: `Fornecedor (sem coordenada salva): ${labelNome2}`,
+        })
       }
     })
 
     // 4. Residências dos Funcionários
     allEmployeesRes.forEach((e) => {
+      const fullAddrSemCoordE = [
+        e.endereco_rua,
+        e.endereco_numero,
+        e.endereco_bairro,
+        e.endereco_cidade,
+        e.endereco_uf,
+      ]
+        .filter(Boolean)
+        .join(', ')
       if (
         typeof e.latitude === 'number' &&
         typeof e.longitude === 'number' &&
@@ -452,6 +530,20 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
           address: fullAddr,
           funcionarioUserId: e.user || undefined,
           descricaoDetalhada: `Residência do Colaborador: ${e.nome}`,
+        })
+      } else if (fullAddrSemCoordE) {
+        locMap.set(`residencia_${e.id}`, {
+          id: `residencia_${e.id}`,
+          tipo: 'residencia_funcionario',
+          type: 'residencia',
+          nome: `Residência de ${e.nome}`,
+          label: `Residência (${e.nome})`,
+          latitude: NaN as unknown as number,
+          longitude: NaN as unknown as number,
+          enderecoTexto: fullAddrSemCoordE,
+          address: fullAddrSemCoordE,
+          funcionarioUserId: e.user || undefined,
+          descricaoDetalhada: `Residência do Colaborador (sem coordenada salva): ${e.nome}`,
         })
       }
     })
