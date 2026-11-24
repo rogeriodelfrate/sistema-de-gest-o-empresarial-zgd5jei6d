@@ -85,6 +85,7 @@ import {
   calculateEscalaTotalHoras,
 } from '@/services/timeClockService'
 import { geocodeAddress, captureCurrentCoordinates } from '@/services/geolocationService'
+import { MapPinAdjuster } from '@/components/common/MapPinAdjuster'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
 import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
@@ -159,6 +160,8 @@ export function EmployeeManagementTab({
   const [editingEmp, setEditingEmp] = useState<EmployeeModel | null>(null)
   const [fetchingEmpGeo, setFetchingEmpGeo] = useState(false)
   const [capturingEmpGps, setCapturingEmpGps] = useState(false)
+  const [empPinOpen, setEmpPinOpen] = useState(false)
+  const [savingEmpPin, setSavingEmpPin] = useState(false)
 
   // Modais de Sanções, Férias e Detalhes
   const [sancaoDialogOpen, setSancaoDialogOpen] = useState(false)
@@ -449,6 +452,34 @@ export function EmployeeManagementTab({
       })
     } finally {
       setCapturingEmpGps(false)
+    }
+  }
+
+  // Ajustar pin: grava a coordenada marcada direto no registro do funcionário
+  // (mesmo padrão de SuppliersList — sem geocodificação, o pin é a fonte)
+  const persistEmpPin = async (lat: number, lng: number) => {
+    if (!editingEmp?.id) {
+      setEmpForm((prev) => ({ ...prev, latitude: lat, longitude: lng }))
+      toast({ title: 'Pin ajustado', description: 'Salve o cadastro para gravar o colaborador.' })
+      return
+    }
+    setSavingEmpPin(true)
+    try {
+      await pb.collection('employees').update(editingEmp.id, { latitude: lat, longitude: lng })
+      setEmpForm((prev) => ({ ...prev, latitude: lat, longitude: lng }))
+      setEmployees((prev) =>
+        prev.map((e) => (e.id === editingEmp.id ? { ...e, latitude: lat, longitude: lng } : e)),
+      )
+      toast({ title: 'Coordenada gravada', description: 'Pin ajustado com sucesso.' })
+    } catch (err: any) {
+      console.error('Erro ao gravar pin do colaborador:', err)
+      toast({
+        title: 'Erro ao gravar pin',
+        description: err?.message || 'Não foi possível gravar a coordenada.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingEmpPin(false)
     }
   }
 
@@ -1774,6 +1805,18 @@ export function EmployeeManagementTab({
                     )}
                     Capturar GPS
                   </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEmpPinOpen(true)}
+                    disabled={savingEmpPin}
+                    className="h-8 text-xs text-red-700 border-red-300 hover:bg-red-50 font-semibold"
+                  >
+                    <MapPin className="h-3 w-3 mr-1 text-red-600" />
+                    Ajustar pin
+                  </Button>
                 </div>
               </div>
 
@@ -1858,11 +1901,21 @@ export function EmployeeManagementTab({
               </div>
 
               {empForm.latitude != null && empForm.longitude != null && (
-                <div className="text-[11px] text-blue-900 bg-blue-50 p-2 rounded border border-blue-200">
-                  Coordenadas residenciais:{' '}
-                  <strong>
-                    {empForm.latitude.toFixed(6)}, {empForm.longitude.toFixed(6)}
-                  </strong>
+                <div className="text-[11px] text-blue-900 bg-blue-50 p-2 rounded border border-blue-200 flex items-center justify-between">
+                  <span>
+                    Coordenadas residenciais:{' '}
+                    <strong>
+                      {empForm.latitude.toFixed(6)}, {empForm.longitude.toFixed(6)}
+                    </strong>
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps?q=${empForm.latitude},${empForm.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline font-semibold hover:text-blue-950 ml-2"
+                  >
+                    Ver no Google Maps ↗
+                  </a>
                 </div>
               )}
             </div>
@@ -2484,6 +2537,16 @@ export function EmployeeManagementTab({
           onAtestadosUpdated={loadData}
         />
       )}
+
+      {/* Ajustar pin — mapa interativo (coordenada = pin do usuário, gravação direta em employees) */}
+      <MapPinAdjuster
+        open={empPinOpen}
+        title="Ajustar pin — Colaborador"
+        initialLat={empForm.latitude ?? null}
+        initialLng={empForm.longitude ?? null}
+        onConfirm={persistEmpPin}
+        onClose={() => setEmpPinOpen(false)}
+      />
     </div>
   )
 }
