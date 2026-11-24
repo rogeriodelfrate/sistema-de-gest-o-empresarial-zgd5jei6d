@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T20:09:45.786Z",
+  "generatedAt": "2026-11-24T22:01:48.473Z",
   "collections": [
     {
       "name": "users",
@@ -12883,7 +12883,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["os", "operacional", "administrativo", "outro"]
+          "selectValues": ["os", "operacional", "administrativo", "outro", "proposta"]
         },
         {
           "name": "vinculo_os",
@@ -12915,7 +12915,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["lancada", "conferida", "aprovada", "rejeitada"]
+          "selectValues": ["lancada", "conferida", "aprovada", "rejeitada", "pendente_vinculo"]
         },
         {
           "name": "created",
@@ -12930,12 +12930,20 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "vinculo_proposta",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "proposals"
         }
       ],
       "indexes": [
         "CREATE INDEX `idx_expense_entries_data_despesa` ON `expense_entries` (`data_despesa`)",
         "CREATE INDEX `idx_expense_entries_vinculo_os` ON `expense_entries` (`vinculo_os`)",
-        "CREATE INDEX `idx_expense_entries_usuario` ON `expense_entries` (`usuario`)"
+        "CREATE INDEX `idx_expense_entries_usuario` ON `expense_entries` (`usuario`)",
+        "CREATE INDEX `idx_expense_entries_vinculo_proposta` ON `expense_entries` (`vinculo_proposta`)"
       ]
     }
   ]

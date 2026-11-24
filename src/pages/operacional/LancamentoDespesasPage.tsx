@@ -11,6 +11,10 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
+import {
+  QuadroVinculoIndisponivel,
+  useQuadroVinculo,
+} from '@/components/operacional/QuadroVinculoIndisponivel'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -27,19 +31,32 @@ import { useAuth } from '@/contexts/AuthContext'
 import {
   DESPESA_CATEGORIAS,
   DESPESA_VINCULOS,
+  MENSAGEM_VINCULO_INDISPONIVEL,
   anexarFotoDespesa,
   atualizarDespesa,
   comprovanteFotoUrl,
-  criarDespesa,
+  criarDespesaViaGuard,
   lerComprovanteDespesa,
   listarMinhasDespesas,
+  verificarVinculoDespesa,
   useDespesaOsOptions,
+  useDespesaPropostaOptions,
   type DespesaCategoria,
   type DespesaOsOption,
+  type DespesaPropostaOption,
   type DespesaVinculo,
   type ExpenseEntry,
   type LeituraComprovante,
 } from '@/services/despesasCampoService'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 
 // ————————————————————————————————————————————————————————————————
 // Lançamento de Despesas — módulo Operacional (uso mobile em campo).
@@ -51,6 +68,7 @@ import {
 
 const VINCULO_LABELS: Record<DespesaVinculo, string> = {
   os: 'OS',
+  proposta: 'Proposta',
   operacional: 'Operacional',
   administrativo: 'Administrativo',
   outro: 'Outro (especificar)',
@@ -66,6 +84,8 @@ function formatarDataBr(iso: string): string {
 
 function vinculoDescricao(entry: ExpenseEntry): string {
   if (entry.vinculo_tipo === 'os') return entry.vinculo_os ? `OS ${entry.vinculo_os}` : 'OS'
+  if (entry.vinculo_tipo === 'proposta')
+    return entry.vinculo_proposta ? `Proposta ${entry.vinculo_proposta}` : 'Proposta'
   if (entry.vinculo_tipo === 'outro') return entry.vinculo_outro_texto || 'Outro'
   return VINCULO_LABELS[entry.vinculo_tipo]
 }
@@ -76,6 +96,13 @@ const DespesaForm: React.FC<{
 }> = ({ onGravada }) => {
   const { toast } = useToast()
   const osOptions = useDespesaOsOptions()
+  const propostaOptions = useDespesaPropostaOptions()
+  const { quadro, mostrarQuadro, fecharQuadro } = useQuadroVinculo(() => {
+    // OK encerra o procedimento SEM finalizar: a despesa já está salva como
+    // pendente de vínculo (dados e foto preservados) — limpa o formulário.
+    limpar()
+    onGravada()
+  })
 
   const [categoria, setCategoria] = useState<DespesaCategoria | ''>('')
   const [descricao, setDescricao] = useState('')
@@ -83,6 +110,7 @@ const DespesaForm: React.FC<{
   const [data, setData] = useState<string>(dataHoje())
   const [vinculo, setVinculo] = useState<DespesaVinculo | ''>('')
   const [osId, setOsId] = useState<string>('')
+  const [propostaId, setPropostaId] = useState<string>('')
   const [outroTexto, setOutroTexto] = useState('')
 
   const [photoFile, setPhotoFile] = useState<File | null>(null)
@@ -107,7 +135,13 @@ const DespesaForm: React.FC<{
 
   const podeConfirmar = Boolean(categoria && valor && data && vinculo)
   const podeConfirmarVinculo =
-    vinculo === 'os' ? Boolean(osId) : vinculo === 'outro' ? Boolean(outroTexto.trim()) : true
+    vinculo === 'os'
+      ? Boolean(osId)
+      : vinculo === 'proposta'
+        ? Boolean(propostaId)
+        : vinculo === 'outro'
+          ? Boolean(outroTexto.trim())
+          : true
 
   const handleSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -152,17 +186,10 @@ const DespesaForm: React.FC<{
     }
   }
 
-  const montarPayload = (): {
-    categoria: DespesaCategoria
-    descricao: string
-    valor: number
-    data_despesa: string
-    vinculo_tipo: DespesaVinculo
-    vinculo_os: string | null
-    vinculo_outro_texto: string
-  } | null => {
+  const montarPayload = (): DespesaCreatePayload | null => {
     if (!categoria || !valor || !data || !vinculo) return null
     if (vinculo === 'os' && !osId) return null
+    if (vinculo === 'proposta' && !propostaId) return null
     if (vinculo === 'outro' && !outroTexto.trim()) return null
     const valorNum = Number(valor.replace(/\./g, '').replace(',', '.'))
     if (!isFinite(valorNum) || valorNum <= 0) return null
@@ -173,6 +200,7 @@ const DespesaForm: React.FC<{
       data_despesa: data,
       vinculo_tipo: vinculo,
       vinculo_os: vinculo === 'os' ? osId : null,
+      vinculo_proposta: vinculo === 'proposta' ? propostaId : null,
       vinculo_outro_texto: vinculo === 'outro' ? outroTexto.trim() : '',
     }
   }
@@ -188,16 +216,28 @@ const DespesaForm: React.FC<{
     }
     setSaving(true)
     try {
-      if (lancamentoAberto) {
-        // Fluxo com foto: a despesa provisória já existe — atualiza com os
-        // dados conferidos pelo usuário (a gravação final é esta).
-        await atualizarDespesa(lancamentoAberto.id, payload)
-      } else {
-        const entry = await criarDespesa(payload)
-        if (photoFile) {
-          // Foto sem leitura: anexa na despesa recém-criada.
-          await anexarFotoDespesa(entry.id, photoFile)
+      // Gravação SEMPRE via guard do backend: é ele quem aplica a regra
+      // estrutural do vínculo a projeto (controle financeiro) e decide
+      // 'lancada' x 'pendente_vinculo'. Fluxo com foto atualiza a despesa
+      // provisória já criada para a leitura (despesa_id) — a foto nunca se perde.
+      const resultado = await criarDespesaViaGuard(
+        lancamentoAberto ? { ...payload, despesa_id: lancamentoAberto.id } : payload,
+      )
+      if (resultado.pendente_vinculo) {
+        // Quadro com a mensagem EXATA; OK encerra sem finalizar — a despesa
+        // (e a foto, se houver) fica salva como pendente de vínculo.
+        if (photoFile && lancamentoAberto) {
+          try {
+            await anexarFotoDespesa(lancamentoAberto.id, photoFile)
+          } catch {
+            /* foto é best-effort no caminho pendente */
+          }
         }
+        mostrarQuadro(resultado)
+        return
+      }
+      if (photoFile && lancamentoAberto) {
+        await anexarFotoDespesa(lancamentoAberto.id, photoFile)
       }
       toast({ title: 'Despesa gravada com sucesso' })
       limpar()
@@ -220,6 +260,7 @@ const DespesaForm: React.FC<{
     setData(dataHoje())
     setVinculo('')
     setOsId('')
+    setPropostaId('')
     setOutroTexto('')
     setPhotoFile(null)
     setPhotoUrl('')
@@ -429,6 +470,7 @@ const DespesaForm: React.FC<{
               onClick={() => {
                 setVinculo(v)
                 if (v !== 'os') setOsId('')
+                if (v !== 'proposta') setPropostaId('')
                 if (v !== 'outro') setOutroTexto('')
               }}
             >
@@ -451,6 +493,30 @@ const DespesaForm: React.FC<{
               {osOptions.options.map((o: DespesaOsOption) => (
                 <SelectItem key={o.id} value={o.id} className="min-h-[44px]">
                   {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {vinculo === 'proposta' && (
+        <div className="space-y-1.5">
+          <Label htmlFor="despesa-proposta" className="text-sm font-semibold">
+            Proposta *
+          </Label>
+          <Select value={propostaId} onValueChange={setPropostaId}>
+            <SelectTrigger id="despesa-proposta" className="min-h-[44px] text-sm">
+              <SelectValue
+                placeholder={
+                  propostaOptions.loading ? 'Carregando propostas…' : 'Selecione a proposta'
+                }
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {propostaOptions.options.map((p: DespesaPropostaOption) => (
+                <SelectItem key={p.id} value={p.id} className="min-h-[44px]">
+                  {p.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -488,6 +554,16 @@ const DespesaForm: React.FC<{
         )}
         {saving ? 'Gravando…' : 'Confirmar leitura'}
       </Button>
+
+      {/* QUADRO DE VÍNCULO INDISPONÍVEL — mensagem EXATA do usuário (v0.0.795);
+          o botão OK encerra o procedimento sem finalizar (despesa já salva
+          como pendente de vínculo, dados e foto preservados). */}
+      <QuadroVinculoIndisponivel
+        open={quadro !== null}
+        onOk={() => {
+          fecharQuadro()
+        }}
+      />
     </div>
   )
 }
@@ -574,6 +650,11 @@ export const LancamentoDespesasPage: React.FC = () => {
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold uppercase">
                           {vinculoDescricao(e)}
                         </span>
+                        {e.status === 'pendente_vinculo' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold uppercase">
+                            Pendente de vínculo
+                          </span>
+                        )}
                       </div>
                       {e.descricao && (
                         <p className="text-[11px] text-slate-500 truncate mt-0.5">{e.descricao}</p>

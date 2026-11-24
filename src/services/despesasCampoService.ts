@@ -24,17 +24,50 @@ export const DESPESA_CATEGORIAS = [
 
 export type DespesaCategoria = (typeof DESPESA_CATEGORIAS)[number]
 
-export const DESPESA_VINCULOS = ['os', 'operacional', 'administrativo', 'outro'] as const
+export const DESPESA_VINCULOS = [
+  'os',
+  'proposta',
+  'operacional',
+  'administrativo',
+  'outro',
+] as const
 export type DespesaVinculo = (typeof DESPESA_VINCULOS)[number]
 
-export const DESPESA_STATUS = ['lancada', 'conferida', 'aprovada', 'rejeitada'] as const
+export const DESPESA_STATUS = [
+  'lancada',
+  'pendente_vinculo',
+  'conferida',
+  'aprovada',
+  'rejeitada',
+] as const
 export type DespesaStatus = (typeof DESPESA_STATUS)[number]
+
+/** Mensagem EXATA definida pelo usuário para falha de vínculo a projeto. */
+export const MENSAGEM_VINCULO_INDISPONIVEL =
+  'não é possível lançar a despesa, por que porque o controle financeiro do projeto indicado ainda não disponível. Informe o ocorrido para o gestor'
 
 export interface DespesaVinculoData {
   tipo: DespesaVinculo
   osId: string | null
   osLabel: string | null
   outroTexto: string | null
+  propostaId: string | null
+}
+
+/** Resultado da criação via rota com guard de vínculo (hook
+ * expense_vinculo_guard.js — a autoridade da regra é o backend). */
+export interface DespesaCriacaoResultado {
+  id: string
+  status: DespesaStatus
+  pendente_vinculo: boolean
+  mensagem_vinculo: string
+  projeto_id: string
+}
+
+interface VinculoVerificarResponse {
+  disponivel: boolean
+  mensagem: string
+  projeto_id: string
 }
 
 /** Registro da coleção expense_entries (campos que o app lê). */
@@ -73,6 +106,7 @@ export interface DespesaCreatePayload {
   data_despesa: string
   vinculo_tipo: DespesaVinculo
   vinculo_os: string | null
+  vinculo_proposta: string | null
   vinculo_outro_texto: string
 }
 
@@ -148,6 +182,7 @@ export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | nul
     data_despesa: str(raw['data_despesa']),
     vinculo_tipo: vinculo,
     vinculo_os: optStr(raw['vinculo_os']),
+    vinculo_proposta: optStr(raw['vinculo_proposta']),
     vinculo_outro_texto: str(raw['vinculo_outro_texto']),
     comprovante_foto: str(raw['comprovante_foto']),
     comprovante_leitura_json: optStr(raw['comprovante_leitura_json']),
@@ -210,6 +245,7 @@ export async function criarDespesa(payload: DespesaCreatePayload): Promise<Expen
     data_despesa: payload.data_despesa,
     vinculo_tipo: payload.vinculo_tipo,
     vinculo_os: payload.vinculo_os,
+    vinculo_proposta: payload.vinculo_proposta,
     vinculo_outro_texto: payload.vinculo_outro_texto,
     status: 'lancada',
   })
@@ -227,6 +263,7 @@ export async function atualizarDespesa(id: string, payload: DespesaCreatePayload
     data_despesa: payload.data_despesa,
     vinculo_tipo: payload.vinculo_tipo,
     vinculo_os: payload.vinculo_os,
+    vinculo_proposta: payload.vinculo_proposta,
     vinculo_outro_texto: payload.vinculo_outro_texto,
   })
 }
@@ -266,6 +303,106 @@ export function useDespesaOsOptions(): {
         const id = typeof o['id'] === 'string' ? o['id'] : ''
         const numero = typeof o['numero'] === 'string' ? o['numero'] : ''
         const descricao = typeof o['descricao'] === 'string' ? o['descricao'] : ''
+        const label = [numero, descricao].filter(Boolean).join(' — ') || id
+        return { id, label }
+      })
+      setOptions(mapped)
+    } catch {
+      setOptions([])
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  return { options, loading, reload: load }
+}
+
+/** Verifica se o controle financeiro do projeto indicado já existe
+ * (rota do guard no backend — autoridade única da regra). */
+export async function verificarVinculoDespesa(payload: {
+  vinculo_tipo: DespesaVinculo
+  vinculo_os: string | null
+  vinculo_proposta: string | null
+}): Promise<VinculoVerificarResponse> {
+  const baseUrl = await resolveBackendBaseUrl()
+  const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
+  const res = await fetch(`${baseUrl}/backend/v1/despesas/vinculo/verificar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: token },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '')
+    throw new Error(`Falha ao verificar o vínculo (${res.status}): ${txt.slice(0, 140)}`)
+  }
+  const dados = (await res.json()) as VinculoVerificarResponse
+  return {
+    disponivel: dados.disponivel === true,
+    mensagem: typeof dados.mensagem === 'string' ? dados.mensagem : '',
+    projeto_id: typeof dados.projeto_id === 'string' ? dados.projeto_id : '',
+  }
+}
+
+/** Cria a despesa pela rota do guard: o backend decide se grava como
+ * 'lancada' (vínculo ok / sem vínculo a projeto) ou 'pendente_vinculo'
+ * (controle financeiro inexistente — dados e foto preservados).
+ * A foto é anexada DEPOIS pelo fluxo normal (anexarFotoDespesa). */
+export async function criarDespesaViaGuard(
+  payload: DespesaCreatePayload,
+): Promise<DespesaCriacaoResultado> {
+  const baseUrl = await resolveBackendBaseUrl()
+  const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
+  const res = await fetch(`${baseUrl}/backend/v1/despesas/criar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: token },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '')
+    throw new Error(`Falha ao gravar a despesa (${res.status}): ${txt.slice(0, 140)}`)
+  }
+  const dados = (await res.json()) as Partial<DespesaCriacaoResultado>
+  if (typeof dados.id !== 'string' || !dados.id) {
+    throw new Error('Resposta inválida do backend ao gravar a despesa')
+  }
+  return {
+    id: dados.id,
+    status: isStatus(dados.status) ? dados.status : 'lancada',
+    pendente_vinculo: dados.pendente_vinculo === true,
+    mensagem_vinculo: typeof dados.mensagem_vinculo === 'string' ? dados.mensagem_vinculo : '',
+    projeto_id: typeof dados.projeto_id === 'string' ? dados.projeto_id : '',
+  }
+}
+
+export interface DespesaPropostaOption {
+  id: string
+  label: string
+}
+
+/** Lista leve de propostas para o seletor de vínculo (campo, mobile). */
+export function useDespesaPropostaOptions(): {
+  options: DespesaPropostaOption[]
+  loading: boolean
+  reload: () => void
+} {
+  const [options, setOptions] = useState<DespesaPropostaOption[]>([])
+  const [loading, setLoading] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const list = await pb.collection('proposals').getList(1, 60, {
+        sort: '-created',
+        filter: "status != 'Descartada' && status != 'Rejeitada'",
+      })
+      const mapped: DespesaPropostaOption[] = list.items.map((p: Record<string, unknown>) => {
+        const id = typeof p['id'] === 'string' ? p['id'] : ''
+        const numero = typeof p['numero'] === 'string' ? p['numero'] : ''
+        const descricao = typeof p['descricao'] === 'string' ? p['descricao'] : ''
         const label = [numero, descricao].filter(Boolean).join(' — ') || id
         return { id, label }
       })
