@@ -163,7 +163,7 @@ export default function InvoicesList({
             dados: comprovanteLeitura,
             expectedValor: invoiceToPay.valor || 0,
             expectedCliente: invoiceToPay?.expand?.cliente?.nome_razao || '',
-            expectedVencimento: invoiceToPay.vencimento || '',
+            expectedVencimento: invoiceToPay.data_vencimento || '',
             formaAtual: selectedPaymentMethod,
           })
         : [],
@@ -1195,6 +1195,12 @@ export default function InvoicesList({
       const todayStr = new Date().toISOString().slice(0, 10)
       // Fase 2: quando houve leitura de comprovante, registra a conferência no
       // histórico (a baixa em si segue idêntica ao fluxo validado).
+      const leituraVazia =
+        comprovanteLeitura &&
+        comprovanteLeitura.valor === null &&
+        !comprovanteLeitura.data_pagamento &&
+        !comprovanteLeitura.pagador &&
+        !comprovanteLeitura.forma_pagamento
       const motivoBaixa = comprovanteLeitura
         ? `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}. ` +
           `Comprovante por foto conferido (valor lido: ${
@@ -1202,7 +1208,11 @@ export default function InvoicesList({
           }; data lida: ${comprovanteLeitura.data_pagamento || 'não lida'}; ` +
           `pagador lido: ${comprovanteLeitura.pagador || 'não lido'}; ` +
           `confiança: ${comprovanteLeitura.confianca || 'n/a'})` +
-          (aceitarComObservacao ? '. ACEITO COM DIVERGÊNCIA pelo usuário.' : '. Sem divergências.')
+          (leituraVazia
+            ? '. LEITURA ILEGÍVEL — baixa concluída manualmente pelo usuário.'
+            : aceitarComObservacao
+              ? '. ACEITO COM DIVERGÊNCIA pelo usuário.'
+              : '. Sem divergências.')
         : `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}`
       existingHistory.unshift({
         data: new Date().toISOString(),
@@ -1252,7 +1262,14 @@ export default function InvoicesList({
       }
 
       await pb.collection('invoices').update(inv.id, payload)
-      toast({ title: 'Fatura marcada como Paga com sucesso!' })
+      // Fase 2: confirmação visual de baixa com comprovante anexado (critério
+      // de aceitação — o anexo da foto já foi gravado pelo upload do card).
+      toast({
+        title: 'Fatura marcada como Paga com sucesso!',
+        description: comprovanteLeitura
+          ? 'Baixa registrada com a foto do comprovante anexada à fatura.'
+          : undefined,
+      })
       setPayWalletModalOpen(false)
       loadData()
     } catch (err: any) {
@@ -3946,13 +3963,11 @@ export default function InvoicesList({
                 invoiceId={invoiceToPay.id}
                 expectedValor={invoiceToPay.valor || 0}
                 expectedCliente={invoiceToPay?.expand?.cliente?.nome_razao || ''}
-                expectedVencimento={invoiceToPay.vencimento || ''}
+                expectedVencimento={invoiceToPay.data_vencimento || ''}
                 formaAtual={selectedPaymentMethod}
                 onExtracted={setComprovanteLeitura}
                 onFormaChange={setSelectedPaymentMethod}
-                hasAttachment={Boolean(
-                  (invoiceToPay as unknown as Record<string, unknown>).comprovante_foto,
-                )}
+                hasAttachment={Boolean(invoiceToPay.comprovante_foto)}
               />
             )}
           </div>

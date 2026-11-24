@@ -2232,6 +2232,8 @@ export interface InvoiceModel extends RecordModel {
   carteira?: string
   carteira_produto?: string
   carteira_servico?: string
+  comprovante_foto?: string
+  comprovante_leitura_json?: string
   st_confirmado?: boolean
   st_data_recolhimento?: string
   st_guia_numero?: string

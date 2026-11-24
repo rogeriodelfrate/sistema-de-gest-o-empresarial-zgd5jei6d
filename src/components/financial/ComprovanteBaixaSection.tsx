@@ -126,16 +126,31 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
   const [reading, setReading] = useState(false)
   const [extraido, setExtraido] = useState<ComprovanteExtraido | null>(null)
   const [lidaForma, setLidaForma] = useState<string | null>(null)
+  // Erro da leitura exibido DENTRO do modal (regra do projeto: erros de
+  // endpoint em modal — toast sozinho não cumpre a regra).
+  const [erroLeitura, setErroLeitura] = useState<string>('')
 
-  const divergencias = extraido
-    ? calcularDivergencias({
-        dados: extraido,
-        expectedValor,
-        expectedCliente,
-        expectedVencimento,
-        formaAtual,
-      })
-    : []
+  // Foto ilegível: o agente devolveu null em TODOS os campos-chave — nada foi
+  // lido. Não é "sem divergência": avisa e deixa o usuário concluir manualmente.
+  // (Declarado ANTES de divergencias — leitura após declaração é TDZ/ReferenceError.)
+  const leituraVazia = Boolean(
+    extraido &&
+    extraido.valor === null &&
+    !extraido.data_pagamento &&
+    !extraido.pagador &&
+    !extraido.forma_pagamento,
+  )
+
+  const divergencias =
+    extraido && !leituraVazia
+      ? calcularDivergencias({
+          dados: extraido,
+          expectedValor,
+          expectedCliente,
+          expectedVencimento,
+          formaAtual,
+        })
+      : []
 
   const uploadFoto = async (file: File): Promise<string> => {
     const formData = new FormData()
@@ -149,6 +164,7 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
   const lerComprovante = async () => {
     if (!photoFile) return
     setReading(true)
+    setErroLeitura('')
     try {
       const baseUrl = await resolveBackendBaseUrl()
       // Mesmo formato do assistente (AssistantPage): "Bearer <token>" — token
@@ -174,9 +190,11 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
       onExtracted(dados)
       toast({ title: 'Comprovante lido — confira os dados antes de confirmar a baixa' })
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setErroLeitura(msg)
       toast({
         title: 'Erro ao ler comprovante',
-        description: err instanceof Error ? err.message : String(err),
+        description: msg,
         variant: 'destructive',
       })
     } finally {
@@ -191,6 +209,7 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
     setPhotoUrl(URL.createObjectURL(file))
     setExtraido(null)
     setLidaForma(null)
+    setErroLeitura('')
     setUploading(true)
     try {
       await uploadFoto(file)
@@ -252,7 +271,7 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
               type="button"
               size="sm"
               variant="outline"
-              className="h-9 text-[11px] font-semibold"
+              className="h-11 text-[11px] font-semibold"
               disabled={uploading || reading || !photoFile}
               onClick={lerComprovante}
             >
@@ -350,7 +369,21 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
                 </div>
               )}
 
-              {divergencias.length === 0 && (
+              {leituraVazia && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Não foi possível ler os dados desta foto
+                  </div>
+                  <p className="text-[10.5px] text-amber-900">
+                    Tente refazer a foto com melhor iluminação/enquadramento ou toque em "Reler".
+                    Você também pode concluir a baixa manualmente — o comprovante fica anexado à
+                    fatura de qualquer forma.
+                  </p>
+                </div>
+              )}
+
+              {divergencias.length === 0 && !leituraVazia && (
                 <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   Dados do comprovante conferem com o lançamento
@@ -377,6 +410,23 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
               </p>
             </div>
           )}
+        </div>
+      )}
+      {/* ERRO DE LEITURA — dentro do modal; nunca bloqueia a baixa manual */}
+      {erroLeitura && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 space-y-1"
+        >
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-red-800">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            Falha ao ler o comprovante
+          </div>
+          <p className="text-[10.5px] text-red-900 break-words">{erroLeitura}</p>
+          <p className="text-[10.5px] text-red-800">
+            Você ainda pode concluir a baixa manualmente pelo botão "Confirmar Recebimento" — a foto
+            permanece anexada à fatura.
+          </p>
         </div>
       )}
       {hasAttachment && !photoUrl && (
