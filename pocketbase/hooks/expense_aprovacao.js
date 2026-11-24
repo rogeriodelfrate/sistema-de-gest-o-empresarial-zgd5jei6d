@@ -1,0 +1,222 @@
+/// <reference path="../pb_data/types.d.ts" />
+//
+// v0.0.797 — Peça 2 do fluxo "Lançamento de Despesas": aprovação pelo gestor.
+// Rota:
+//   POST /backend/v1/despesas/aprovar
+//     body: { despesa_id, decisao: 'aprovada'|'rejeitada', reembolso: bool, observacao? }
+// Por que rota de hook: a update rule de expense_entries só permite o DONO —
+// o gestor aprova/rejeita via hook, que grava no servidor:
+// aprovada_por = auth.id, aprovada_em = agora, reembolso conforme o gestor.
+// Despesa APROVADA com vínculo os/proposta => UMA linha em project_cost_entries
+// do projeto correspondente, idempotente pelo marcador "despesa_campo:<id>".
+//
+// JSVM: TODA a lógica vive DENTRO do callback do routerAdd — funções de topo
+// não são acessíveis em runtime no JSVM (deploy foi rejeitado por isso na
+// rodada anterior). Papel de gestor: mesmo critério do app (cron_invoices.js)
+// — user_roles com role Admin OU nivel_acesso Administrador/Gestor OU
+// roles[] contendo Administrador/Gestor.
+
+routerAdd(
+  'POST',
+  '/backend/v1/despesas/aprovar',
+  (e) => {
+    const info = e.requestInfo()
+    const body = (info && info.body) || {}
+    const despesaId = String(body.despesa_id || '').trim()
+    const decisao = String(body.decisao || '').trim()
+    const reembolso = body.reembolso === true || body.reembolso === 'true' || body.reembolso === 1
+
+    if (!e.auth) return e.unauthorizedError('autenticação obrigatória')
+    if (!despesaId) return e.badRequestError('despesa_id obrigatório')
+    if (decisao !== 'aprovada' && decisao !== 'rejeitada')
+      return e.badRequestError("decisao deve ser 'aprovada' ou 'rejeitada'")
+
+    // Papel de gestor (mesmo critério de cron_invoices.js / AuthContext)
+    let gestor = false
+    try {
+      const roles = $app.findRecordsByFilter('user_roles', 'user = "' + e.auth.id + '"', '', 1, 0)
+      if (Array.isArray(roles) && roles.length > 0) {
+        const r = roles[0]
+        const role = String(r.get('role') || '')
+        const nivel = String(r.get('nivel_acesso') || '')
+        const lista = r.get('roles')
+        gestor =
+          role === 'Admin' ||
+          nivel === 'Administrador' ||
+          nivel === 'Gestor' ||
+          (Array.isArray(lista) &&
+            (lista.indexOf('Gestor') !== -1 || lista.indexOf('Administrador') !== -1))
+      }
+    } catch (errRoles) {
+      console.warn('despesas/aprovar: falha ao checar papel do usuário', errRoles)
+    }
+    if (!gestor)
+      return e.json(403, {
+        ok: false,
+        erro: 'Somente gestor pode aprovar ou rejeitar despesas.',
+      })
+
+    let despesa
+    try {
+      despesa = $app.findRecordById('expense_entries', despesaId)
+    } catch (errFind) {
+      return e.json(404, { ok: false, erro: 'Despesa não encontrada.' })
+    }
+
+    // ——— REJEIÇÃO ———
+    if (decisao === 'rejeitada') {
+      if (String(despesa.get('status') || '') === 'aprovada')
+        return e.json(400, {
+          ok: false,
+          erro: 'Despesa já aprovada não pode ser rejeitada.',
+        })
+      despesa.set('status', 'rejeitada')
+      $app.save(despesa)
+      return e.json(200, {
+        ok: true,
+        ja_aprovada: false,
+        despesa: {
+          id: despesa.id,
+          status: 'rejeitada',
+          reembolso: false,
+          aprovada_por: '',
+          aprovada_em: '',
+        },
+        projeto: { lancado: false, motivo: 'rejeitada', projetoId: '' },
+      })
+    }
+
+    // ——— APROVAÇÃO (idempotente) ———
+    if (String(despesa.get('status') || '') === 'aprovada')
+      return e.json(200, {
+        ok: true,
+        ja_aprovada: true,
+        despesa: {
+          id: despesa.id,
+          status: 'aprovada',
+          reembolso: despesa.get('reembolso') === true,
+          aprovada_por: String(despesa.get('aprovada_por') || ''),
+          aprovada_em: String(despesa.get('aprovada_em') || ''),
+        },
+        projeto: { lancado: false, motivo: 'ja_aprovada', projetoId: '' },
+      })
+
+    despesa.set('status', 'aprovada')
+    despesa.set('aprovada_por', e.auth.id)
+    despesa.set('aprovada_em', new Date().toISOString().replace('T', ' ').slice(0, 19) + '.000Z')
+    despesa.set('reembolso', reembolso)
+    $app.save(despesa)
+
+    // Computação no projeto do vínculo (idempotente pelo marcador)
+    let projeto = { lancado: false, motivo: 'sem_vinculo_financeiro', projetoId: '' }
+    try {
+      const vinculoTipo = String(despesa.get('vinculo_tipo') || '')
+      if (vinculoTipo === 'os' || vinculoTipo === 'proposta') {
+        const marcador = 'despesa_campo:' + despesa.id
+        const existentes = $app.findRecordsByFilter(
+          'project_cost_entries',
+          "observacoes ~ '" + marcador + "'",
+          '',
+          1,
+          0,
+        )
+        if (Array.isArray(existentes) && existentes.length > 0) {
+          projeto = {
+            lancado: false,
+            motivo: 'ja_lancado',
+            projetoId: String(existentes[0].get('projeto') || ''),
+          }
+        } else {
+          let projetoId = ''
+          const vinculoOs = String(despesa.get('vinculo_os') || '')
+          const vinculoProposta = String(despesa.get('vinculo_proposta') || '')
+
+          if (vinculoTipo === 'os' && vinculoOs) {
+            const diretos = $app.findRecordsByFilter(
+              'projects',
+              'ordem_servico = "' + vinculoOs + '"',
+              '-created',
+              1,
+              0,
+            )
+            if (Array.isArray(diretos) && diretos.length > 0) {
+              projetoId = String(diretos[0].id || '')
+            } else {
+              // Projeto pode ter sido gerado pela proposta de origem da OS
+              try {
+                const so = $app.findRecordById('service_orders', vinculoOs)
+                const propostaOrigem = String(so.get('proposta_origem') || '')
+                if (propostaOrigem) {
+                  const viaProp = $app.findRecordsByFilter(
+                    'projects',
+                    'proposta = "' + propostaOrigem + '"',
+                    '-created',
+                    1,
+                    0,
+                  )
+                  if (Array.isArray(viaProp) && viaProp.length > 0)
+                    projetoId = String(viaProp[0].id || '')
+                }
+              } catch (errSo) {
+                console.warn(
+                  'despesas/aprovar: OS ' + vinculoOs + ' não encontrada para vínculo de projeto',
+                )
+              }
+            }
+          } else if (vinculoTipo === 'proposta' && vinculoProposta) {
+            const viaProp = $app.findRecordsByFilter(
+              'projects',
+              'proposta = "' + vinculoProposta + '"',
+              '-created',
+              1,
+              0,
+            )
+            if (Array.isArray(viaProp) && viaProp.length > 0)
+              projetoId = String(viaProp[0].id || '')
+          }
+
+          if (projetoId) {
+            const categoria = String(despesa.get('categoria') || 'Outros')
+            const col = $app.findCollectionByNameOrId('project_cost_entries')
+            const entry = new Record(col)
+            entry.set('projeto', projetoId)
+            entry.set('tipo', 'outro_direto')
+            entry.set('descricao', 'Despesa de campo — ' + categoria)
+            entry.set('data', String(despesa.get('data_despesa') || ''))
+            entry.set('valor', Number(despesa.get('valor') || 0))
+            entry.set('categoria', categoria)
+            entry.set('registrado_por', e.auth.id)
+            entry.set(
+              'observacoes',
+              marcador +
+                ' | Origem: aprovação de despesa de campo (expense_entries ' +
+                despesa.id +
+                ')',
+            )
+            $app.save(entry)
+            projeto = { lancado: true, motivo: '', projetoId: projetoId }
+          } else {
+            projeto = { lancado: false, motivo: 'projeto_nao_encontrado', projetoId: '' }
+          }
+        }
+      }
+    } catch (errComp) {
+      console.error('despesas/aprovar: falha ao computar no projeto', errComp)
+      projeto = { lancado: false, motivo: 'erro_computacao', projetoId: '' }
+    }
+
+    return e.json(200, {
+      ok: true,
+      ja_aprovada: false,
+      despesa: {
+        id: despesa.id,
+        status: 'aprovada',
+        reembolso: despesa.get('reembolso') === true,
+        aprovada_por: e.auth.id,
+        aprovada_em: String(despesa.get('aprovada_em') || ''),
+      },
+      projeto: projeto,
+    })
+  },
+  $apis.requireAuth(),
+)
