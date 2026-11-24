@@ -151,14 +151,16 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
     setReading(true)
     try {
       const baseUrl = await resolveBackendBaseUrl()
-      const token = pb.authStore.token
+      // Mesmo formato do assistente (AssistantPage): "Bearer <token>" — token
+      // puro já fez o gate $apis.requireAuth() rejeitar em produção.
+      const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
       const res = await fetch(`${baseUrl}/backend/v1/comprovantes/ler`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: token,
         },
-        body: JSON.stringify({ invoice_id: invoiceId }),
+        body: JSON.stringify({ invoice_id: invoiceId, force: true }),
       })
       if (!res.ok) {
         const txt = await res.text().catch(() => '')

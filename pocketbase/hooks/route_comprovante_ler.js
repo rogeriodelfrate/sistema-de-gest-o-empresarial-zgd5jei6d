@@ -1,9 +1,13 @@
 /// <reference path="../pb_data/types.d.ts" />
 //
 // Fase 2 — Leitura de comprovante por foto (baixa de recebimentos).
-// Rota de leitura via agente nativo Skip Cloud "leitor-comprovantes".
-// Sem OCR no frontend: o agente lê a imagem anexada em invoices.comprovante_foto
-// e devolve JSON estruturado. Nunca grava — só lê e devolve para conferência.
+// Rota genérica de leitura via agente nativo Skip Cloud "leitor-comprovantes"
+// (depois servirá para despesas de funcionários em campo — NÃO especializar).
+// Sem OCR no frontend: o agente lê a imagem e devolve JSON estruturado.
+// Nunca grava — só lê e devolve para conferência.
+//
+// IMPORTANTE (JSVM): toda lógica fica DENTRO do callback — funções top-level
+// não são visíveis dentro do callback (pool de VMs separado do PocketBase).
 
 routerAdd(
   'POST',
@@ -23,8 +27,12 @@ routerAdd(
       return e.notFoundError('lançamento não encontrado')
     }
 
+    // Fonte da imagem: anexo do lançamento OU image_url no corpo (referência a
+    // arquivo já salvo em outro lugar — genericidade da rota: mesmo motor servirá
+    // despesas de funcionários em campo).
+    const bodyImageUrl = String(body.image_url || '').trim()
     const foto = inv.get('comprovante_foto')
-    if (!foto || String(foto).trim() === '') {
+    if (!bodyImageUrl && (!foto || String(foto).trim() === '')) {
       return e.badRequestError('nenhum comprovante anexado a este lançamento')
     }
 
@@ -42,10 +50,12 @@ routerAdd(
       }
     }
 
-    const prompt =
-      'Você é um leitor de comprovantes de pagamento brasileiros. ' +
-      'Analise a imagem anexada (comprovante PIX, boleto pago, comprovante bancário, ' +
-      'recibo de cartão ou depósito) e extraia os dados abaixo.\n' +
+    // A FOTO vai na mensagem — content em array multimodal (texto + image_url),
+    // formato Chat Completions. Sem anexo de imagem o agente não tem como ler;
+    // esta rota nasceu com o prompt só em texto, que era o elo quebrado.
+    const instr =
+      'Analise a imagem do comprovante anexada nesta mensagem (comprovante PIX, boleto pago, ' +
+      'comprovante bancário, recibo de cartão ou depósito) e extraia os dados abaixo.\n' +
       'Retorne APENAS um objeto JSON puro (sem markdown, sem backticks) com esta estrutura:\n' +
       '{"valor": <número, ex 1500.00>, ' +
       '"data_pagamento": "<yyyy-mm-dd>", ' +
@@ -63,11 +73,27 @@ routerAdd(
       '- data_pagamento: data da efetivação do pagamento em yyyy-mm-dd. Se ilegível, null.\n' +
       '- Responda somente com o JSON.'
 
+    // URL pública da imagem: image_url do corpo tem precedência (referência a
+    // arquivo já salvo em outro lugar); sem ele, resolve o anexo do lançamento —
+    // SITE_URL resolve o host público (mesma convenção de route_agent_assistant).
+    const imageUrl =
+      bodyImageUrl ||
+      (() => {
+        const fotoNome = Array.isArray(foto) ? String(foto[0] || '') : String(foto)
+        const base = (
+          $os.getenv('SITE_URL') || 'https://sistema-de-gestao-empresarial-54858.goskip.app'
+        ).replace(/\/$/, '')
+        return `${base}/api/files/invoices/${inv.id}/${fotoNome}`
+      })()
+
     let result
     try {
       result = $ai.agent('leitor-comprovantes').chat({
         user_id: userId,
-        message: prompt,
+        message: [
+          { type: 'text', text: instr },
+          { type: 'image_url', image_url: { url: imageUrl } },
+        ],
       })
     } catch (err) {
       if (typeof SkipAiConfigError !== 'undefined' && err instanceof SkipAiConfigError) {
