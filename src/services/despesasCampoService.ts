@@ -27,7 +27,7 @@ export type DespesaCategoria = (typeof DESPESA_CATEGORIAS)[number]
 export const DESPESA_VINCULOS = ['os', 'operacional', 'administrativo', 'outro'] as const
 export type DespesaVinculo = (typeof DESPESA_VINCULOS)[number]
 
-export const DESPESA_STATUS = ['pendente', 'aprovada', 'reprovada'] as const
+export const DESPESA_STATUS = ['lancada', 'conferida', 'aprovada', 'rejeitada'] as const
 export type DespesaStatus = (typeof DESPESA_STATUS)[number]
 
 export interface DespesaVinculoData {
@@ -50,7 +50,7 @@ export interface ExpenseEntry {
   vinculo_os: string | null
   vinculo_outro_texto: string
   comprovante_foto: string
-  leitura_json: string | null
+  comprovante_leitura_json: string | null
   status: DespesaStatus
   created: string
 }
@@ -150,8 +150,8 @@ export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | nul
     vinculo_os: optStr(raw['vinculo_os']),
     vinculo_outro_texto: str(raw['vinculo_outro_texto']),
     comprovante_foto: str(raw['comprovante_foto']),
-    leitura_json: optStr(raw['leitura_json']),
-    status: isStatus(status) ? status : 'pendente',
+    comprovante_leitura_json: optStr(raw['comprovante_leitura_json']),
+    status: isStatus(status) ? status : 'lancada',
     created: str(raw['created']),
   }
 }
@@ -169,13 +169,13 @@ export function comprovanteFotoUrl(entry: ExpenseEntry): string {
 export async function lerComprovanteDespesa(entryId: string): Promise<LeituraComprovante> {
   const baseUrl = await resolveBackendBaseUrl()
   const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
-  const res = await fetch(`${baseUrl}/backend/v1/despesas/campos/ler`, {
+  const res = await fetch(`${baseUrl}/backend/v1/despesas/comprovante/ler`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: token,
     },
-    body: JSON.stringify({ expense_id: entryId, force: true }),
+    body: JSON.stringify({ despesa_id: entryId, force: true }),
   })
   if (!res.ok) {
     const txt = await res.text().catch(() => '')
@@ -196,9 +196,14 @@ export async function lerComprovanteDespesa(entryId: string): Promise<LeituraCom
 }
 
 /** Cria a despesa (sem foto). Foto e leitura são anexados depois,
- * porque o arquivo precisa do id do registro. */
+ * porque o arquivo precisa do id do registro.
+ * createRule exige @request.body.usuario = auth.id; status é obrigatório
+ * no schema (inicia 'lancada'). */
 export async function criarDespesa(payload: DespesaCreatePayload): Promise<ExpenseEntry> {
+  const usuarioId = (typeof pb.authStore.model?.id === 'string' && pb.authStore.model.id) || ''
+  if (!usuarioId) throw new Error('Sessão expirada — entre novamente para lançar a despesa')
   const raw = await pb.collection('expense_entries').create({
+    usuario: usuarioId,
     categoria: payload.categoria,
     descricao: payload.descricao,
     valor: payload.valor,
@@ -206,6 +211,7 @@ export async function criarDespesa(payload: DespesaCreatePayload): Promise<Expen
     vinculo_tipo: payload.vinculo_tipo,
     vinculo_os: payload.vinculo_os,
     vinculo_outro_texto: payload.vinculo_outro_texto,
+    status: 'lancada',
   })
   const entry = toExpenseEntry(raw as unknown as Record<string, unknown>)
   if (!entry) throw new Error('Resposta inválida do backend ao gravar a despesa')
