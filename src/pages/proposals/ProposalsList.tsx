@@ -56,6 +56,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { normalizeSearchText } from '@/lib/productSearch'
+import { nomeFantasiaCliente } from './nomeFantasiaCliente'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
 import { GerarCoberturaModal } from '@/components/proposals/GerarCoberturaModal'
 import { parseProposalNumber } from '@/services/proposalNumberService'
@@ -509,8 +510,8 @@ export default function ProposalsList() {
     const map = new Map<string, string>()
     accessibleProposals.forEach((p) => {
       const id = p.cliente || p.expand?.cliente?.id
-      const name = p.expand?.cliente?.nome_razao
-      if (id && name) {
+      const name = nomeFantasiaCliente(p.expand?.cliente)
+      if (id && name !== 'Cliente não informado') {
         map.set(id, name)
       }
     })
@@ -537,7 +538,11 @@ export default function ProposalsList() {
     const normalizedGlobalSearch = normalizeSearchText(search)
     let matchesSearch = true
     if (normalizedGlobalSearch) {
-      const clientName = p.expand?.cliente?.nome_razao || ''
+      // Busca por cliente aceita nome fantasia OU razão social
+      const cliente = p.expand?.cliente
+      const clientName = cliente
+        ? `${nomeFantasiaCliente(cliente)} ${cliente.nome_razao || ''}`
+        : ''
       const unitName = p.expand?.endereco_execucao?.nome_unidade || ''
       const targetStr = normalizeSearchText(
         `${p.numero} ${clientName} ${unitName} ${p.descricao || ''}`,
@@ -549,14 +554,18 @@ export default function ProposalsList() {
     let matchesCustomer = true
     if (customerSearch) {
       // Pode ser ID do cliente ou texto digitado
-      const clientName = normalizeSearchText(p.expand?.cliente?.nome_razao || '')
+      const cliente = p.expand?.cliente
+      const clientName = normalizeSearchText(cliente ? nomeFantasiaCliente(cliente) : '')
+      const clientRazao = normalizeSearchText(cliente?.nome_razao || '')
       const clientId = p.cliente || p.expand?.cliente?.id || ''
       const isExactId = clientOptions.some((c) => c.id === customerSearch)
       if (isExactId) {
         matchesCustomer = clientId === customerSearch
       } else {
         const normalizedCustomerFilter = normalizeSearchText(customerSearch)
-        matchesCustomer = clientName.includes(normalizedCustomerFilter)
+        matchesCustomer =
+          clientName.includes(normalizedCustomerFilter) ||
+          clientRazao.includes(normalizedCustomerFilter)
       }
     }
 
@@ -1153,7 +1162,8 @@ export default function ProposalsList() {
             const siblings = proposalsByNumber[num] || []
             const hasMultipleVersions = siblings.length > 1
             const isDiscarded = p.status === 'Descartada'
-            const nomeCliente = p.expand?.cliente?.nome_razao || 'Cliente não informado'
+            const nomeCliente = nomeFantasiaCliente(p.expand?.cliente)
+            const nomeClienteSecundario = p.expand?.cliente?.nome_razao?.trim()
             const nomeUnidade = p.expand?.endereco_execucao?.nome_unidade || null
             const st = p.status || 'Rascunho'
             const cfg = STATUS_CONFIG[st] || STATUS_CONFIG.Rascunho
@@ -1233,7 +1243,11 @@ export default function ProposalsList() {
                     </span>
                     <h3
                       className="text-sm sm:text-base font-bold text-white tracking-tight leading-snug break-words text-left line-clamp-2"
-                      title={nomeCliente}
+                      title={
+                        nomeClienteSecundario && nomeClienteSecundario !== nomeCliente
+                          ? `Razão social: ${nomeClienteSecundario}`
+                          : nomeCliente
+                      }
                     >
                       {nomeCliente}
                     </h3>
@@ -1322,7 +1336,7 @@ export default function ProposalsList() {
                 p.status_aprovacao_condicoes === 'negociacao'
               const st = p.status || 'Rascunho'
               const cfg = STATUS_CONFIG[st] || STATUS_CONFIG.Rascunho
-              const nomeCliente = p.expand?.cliente?.nome_razao || 'Cliente não informado'
+              const nomeCliente = nomeFantasiaCliente(p.expand?.cliente)
               const nomeUnidade = p.expand?.endereco_execucao?.nome_unidade || null
 
               return (

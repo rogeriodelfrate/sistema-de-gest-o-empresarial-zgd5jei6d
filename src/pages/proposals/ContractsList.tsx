@@ -38,6 +38,7 @@ import { ContractValidationDialog } from '@/components/contracts/ContractValidat
 import { RunRoutineModal } from '@/components/contracts/RunRoutineModal'
 import { ContractEncerrarModal } from '@/components/contracts/ContractEncerrarModal'
 import { contractRoutineService } from '@/services/contractRoutineService'
+import { nomeFantasiaCliente } from './nomeFantasiaCliente'
 
 export default function ContractsList() {
   const [contracts, setContracts] = useState<ContractModel[]>([])
@@ -132,10 +133,14 @@ export default function ContractsList() {
       }
     }
 
+    // Busca por cliente aceita nome fantasia (identificação principal) OU razão social
+    const searchLower = search.toLowerCase()
+    const cliente = c.expand?.cliente
     const matchesSearch =
-      c.numero.toLowerCase().includes(search.toLowerCase()) ||
-      (c.nome || '').toLowerCase().includes(search.toLowerCase()) ||
-      (c.expand?.cliente?.nome_razao || '').toLowerCase().includes(search.toLowerCase())
+      c.numero.toLowerCase().includes(searchLower) ||
+      (c.nome || '').toLowerCase().includes(searchLower) ||
+      (cliente ? nomeFantasiaCliente(cliente).toLowerCase().includes(searchLower) : false) ||
+      (cliente?.nome_razao || '').toLowerCase().includes(searchLower)
     const matchesStatus = statusFilter === 'all' || c.status === statusFilter
     return matchesSearch && matchesStatus
   })
@@ -268,7 +273,19 @@ export default function ContractsList() {
                       )}
                     </td>
                     <td className="px-4 py-3.5 font-medium text-slate-800">
-                      {c.expand?.cliente?.nome_razao || '-'}
+                      <span className="block">
+                        {c.expand?.cliente ? nomeFantasiaCliente(c.expand.cliente) : '-'}
+                      </span>
+                      {c.expand?.cliente?.nome_razao?.trim() &&
+                        c.expand.cliente.nome_razao.trim() !==
+                          nomeFantasiaCliente(c.expand.cliente) && (
+                          <span
+                            className="text-[10px] text-slate-400 block truncate max-w-[240px] mt-0.5"
+                            title={`Razão social: ${c.expand.cliente.nome_razao}`}
+                          >
+                            {c.expand.cliente.nome_razao}
+                          </span>
+                        )}
                     </td>
                     <td className="px-4 py-3.5 text-right font-bold text-slate-900">
                       {formatCurrency(c.valor_mensal)}
