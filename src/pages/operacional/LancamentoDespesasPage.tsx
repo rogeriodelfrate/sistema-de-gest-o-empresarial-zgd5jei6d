@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { formatCurrency } from '@/lib/formatters'
-import { fileToDataUrl } from '@/lib/imagem'
+import { comprimirImagemParaArquivo, comprimirImagemParaDataUrl } from '@/lib/imagem'
 import {
   Dialog,
   DialogContent,
@@ -166,7 +166,10 @@ const DespesaForm: React.FC<{
     setLendoAuto(true)
     setErroLeitura('')
     try {
-      const dataUrl = await fileToDataUrl(file)
+      // Compressão ANTES do envio (correção do 413 "Request body is too
+      // large"): a foto em resolução cheia do celular estourava o limite
+      // da API de IA. Canvas: maior borda ≤1600px, JPEG ~0.75.
+      const dataUrl = await comprimirImagemParaDataUrl(file)
       const dados = await lerComprovantePorFoto(dataUrl)
       setLeitura(dados)
       if (dados.valor !== null) setValor(String(dados.valor).replace('.', ','))
@@ -198,9 +201,9 @@ const DespesaForm: React.FC<{
     setReading(true)
     setErroLeitura('')
     try {
-      // Leitura direta pela foto (data URL), sem exigir campos preenchidos
-      // nem criar registro antes — mesmo padrão da rota irmã do km.
-      const dataUrl = await fileToDataUrl(photoFile)
+      // Leitura direta pela foto (data URL comprimido), sem exigir campos
+      // preenchidos nem criar registro antes — mesmo padrão da rota irmã do km.
+      const dataUrl = await comprimirImagemParaDataUrl(photoFile)
       const dados = await lerComprovantePorFoto(dataUrl)
       setLeitura(dados)
       if (dados.valor !== null) setValor(String(dados.valor).replace('.', ','))
@@ -258,7 +261,9 @@ const DespesaForm: React.FC<{
       // conferível pelo gestor).
       if (photoFile) {
         try {
-          await anexarFotoDespesa(resultado.id, photoFile)
+          // Anexo TAMBÉM comprimido: a releitura futura pela URL do arquivo
+          // (rota lê o anexo da despesa) volta a caber no limite da IA.
+          await anexarFotoDespesa(resultado.id, await comprimirImagemParaArquivo(photoFile))
         } catch (fotoErr) {
           // Foto falhou: a despesa fica gravada (dados não se perdem) e o
           // usuário vê o que aconteceu — nada silencioso.

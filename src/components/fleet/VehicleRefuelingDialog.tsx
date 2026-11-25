@@ -38,6 +38,7 @@ import {
   ActiveVehicleSession,
 } from '@/services/vehicleFleetService'
 import { lerKmDoPainel, LeituraKmPainel } from '@/services/leituraKmPainelService'
+import { comprimirImagemParaDataUrl } from '@/lib/imagem'
 import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
@@ -223,7 +224,11 @@ export default function VehicleRefuelingDialog({
     setErroLeituraKm(null)
     setLeituraKm(null)
     try {
-      const res = await lerKmDoPainel(fotoPainel)
+      // Compressão ANTES do envio (correção do 413 "Request body is too
+      // large" do skip-ai): foto em resolução cheia estourava o limite.
+      // Mesma compressão do fluxo do cupom (compartilhada em lib/imagem).
+      const fotoComprimida = await comprimirImagemParaDataUrl(fotoPainel)
+      const res = await lerKmDoPainel(fotoComprimida)
       if (typeof res.km === 'number') {
         setKm(res.km)
         setLeituraKm(res)

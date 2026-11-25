@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react'
 import { Camera, Loader2, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { resolveBackendBaseUrl } from '@/lib/backendUrlRuntime'
+import { comprimirImagemParaArquivo } from '@/lib/imagem'
 import { formatCurrency } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/hooks/use-toast'
@@ -205,14 +206,18 @@ export const ComprovanteBaixaSection: React.FC<ComprovanteBaixaSectionProps> = (
   const handleSelectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    setPhotoFile(file)
-    setPhotoUrl(URL.createObjectURL(file))
-    setExtraido(null)
-    setLidaForma(null)
-    setErroLeitura('')
     setUploading(true)
     try {
-      await uploadFoto(file)
+      // Compressão ANTES do upload (mesma utilitária dos outros fluxos de
+      // leitura): o anexo comprimido fica dentro do limite da API de IA
+      // quando o hook re-envia a foto ao agente pela URL do arquivo.
+      const comprimido = await comprimirImagemParaArquivo(file)
+      setPhotoFile(comprimido)
+      setPhotoUrl(URL.createObjectURL(comprimido))
+      setExtraido(null)
+      setLidaForma(null)
+      setErroLeitura('')
+      await uploadFoto(comprimido)
     } catch (err) {
       toast({
         title: 'Erro ao anexar foto',
