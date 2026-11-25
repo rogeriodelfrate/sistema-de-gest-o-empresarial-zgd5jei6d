@@ -680,7 +680,6 @@ const VisualizarComprovanteModal: React.FC<{
 
 /** Página do módulo Operacional: lançamento + histórico em campo. */
 export const LancamentoDespesasPage: React.FC = () => {
-  const { toast } = useToast()
   const auth = useAuth()
   const [historico, setHistorico] = useState<ExpenseEntry[]>([])
   const [carregando, setCarregando] = useState(true)
@@ -814,13 +813,10 @@ export const LancamentoDespesasPage: React.FC = () => {
           )}
         </section>
       </main>
-      {comprovanteAberto && (
-        <VisualizarComprovanteModal
-          url={comprovanteAberto.url}
-          titulo={comprovanteAberto.titulo}
-          onFechar={() => setComprovanteAberto(null)}
-        />
-      )}
+      <VisualizarComprovanteModal
+        aberto={comprovanteAberto}
+        onFechar={() => setComprovanteAberto(null)}
+      />
     </div>
   )
 }
