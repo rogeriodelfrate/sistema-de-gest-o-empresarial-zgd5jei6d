@@ -1,5 +1,12 @@
 // pocketbase/hooks/hook_envio_automatico_nfe.js
 // v0.0.671 — ENVIO AUTOMÁTICO DE NF-e DE PRODUTO AO CLIENTE (correção estrutural)
+//
+// v0.0.802 — DESATIVAÇÃO PERMANENTE DO ENVIO AUTOMÁTICO (decisão do usuário, 25/11):
+// ENVIO_AUTOMATICO_DESATIVADO = true corta o fluxo ANTES de qualquer leitura de
+// destinatários/montagem de e-mail — nenhuma atualização de nota (rotina DF-e, cascata,
+// gravação manual) dispara mais e-mail automático. Envio do DANFE passa a ser MANUAL
+// (botão na tela, rota de reenvio validada — intocada). Para reativar: virar a flag
+// para false; a lógica de reserva de concorrência (v0.0.802) continua valendo.
 // Ajuste v0.0.672: SMTP próprio (email_settings) + url_provedor (DANFE oficial gravado
 // na autorização) em vez de consulta extra à Focus; padrão do reenvio manual validado
 // (route_fiscal_operations.js) — mesma fila, mesmo from, mesmo registro de histórico.
@@ -27,6 +34,17 @@ onRecordAfterUpdateSuccess((e) => {
     var inv = e.record
     if (!inv) return
 
+    // ---- TAREFA 1: flag mestra do envio automático (decisão do usuário, 25/11) ----
+    // true = NUNCA envia por nenhum gatilho (atualização, cron ou cascata que toque
+    // a nota). Corta o fluxo ANTES de qualquer leitura de destinatários/montagem de
+    // e-mail. Para reativar: virar para false — a reserva de concorrência continua
+    // valendo. DENTRO do callback (top-level não carrega na VM Goja).
+    var ENVIO_AUTOMATICO_DESATIVADO = true
+    if (ENVIO_AUTOMATICO_DESATIVADO) {
+      console.log('[ENVIO_AUTO_NFE] desativado — envio manual apenas')
+      return
+    }
+
     // ---- guardas de entrada ----
     var statusGeral = String(inv.getString('status') || '').trim()
     if (statusGeral === 'Cancelada') return
@@ -42,12 +60,154 @@ onRecordAfterUpdateSuccess((e) => {
     var isAutorizada = stProd === 'autorizada' || stProd === 'autorizado' || !!numOficial
     if (!isAutorizada) return
 
-    // ---- idempotência: um único envio por nota ----
+    // ---- idempotência: um único envio por nota (marcador no histórico) ----
+    // ATENÇÃO: '[ENVIO_AUTO_NFE_RESERVA]' contém '[ENVIO_AUTO_NFE]' como substring —
+    // checagem EXATA (parse + exclusão das entradas de reserva), senão a reserva
+    // própria seria lida como "já enviada" e bloquearia a nota para sempre.
     var histRaw = ''
     try {
       histRaw = String(inv.getString('historico_status') || '')
     } catch (_) {}
-    if (histRaw.indexOf('[ENVIO_AUTO_NFE]') >= 0) return
+    var jaEnviadaDefinitivo = false
+    try {
+      var histPre = JSON.parse(histRaw || '[]')
+      if (Array.isArray(histPre)) {
+        for (var hp = 0; hp < histPre.length; hp++) {
+          var motHp = histPre[hp] && histPre[hp].motivo ? String(histPre[hp].motivo) : ''
+          if (motHp.indexOf('[ENVIO_AUTO_NFE_RESERVA]') >= 0) continue // reserva não é envio
+          if (motHp.indexOf('[ENVIO_AUTO_NFE_BLOQUEADO]') >= 0) continue // bloqueio não é envio
+          if (motHp.indexOf('[ENVIO_AUTO_NFE]') >= 0) jaEnviadaDefinitivo = true
+        }
+      }
+    } catch (_) {}
+    if (jaEnviadaDefinitivo) return
+
+    // ============================================================
+    // TAREFA 2 — RESERVA ANTES DE ENVIAR (corrida de concorrência)
+    // Diagnóstico fechado: o hook enviava o e-mail e SÓ DEPOIS gravava o marcador
+    // [ENVIO_AUTO_NFE] no historico_status. Atualizações simultâneas da rotina DF-e
+    // liam o histórico antes de qualquer uma gravar → ambas enviavam (mesmo e-mail 3×,
+    // duplicatas ~23s no mesmo lote). Padrão agora: checar + RESERVAR no banco antes
+    // do disparo; só quem gravar a reserva envia. Se o envio falhar, a reserva é
+    // LIBERADA para a próxima atualização tentar de novo. Tentativas bloqueadas ficam
+    // registradas no historico_status como "envio duplicado evitado" (auditoria).
+    // ============================================================
+
+    // Reserva o direito de enviar: grava marcador [ENVIO_AUTO_NFE_RESERVA] no banco
+    // ANTES do disparo, re-lendo o registro do banco no momento da reserva (o mais
+    // atômico possível no JSVM). TTL de 15 min cobre crash entre reserva e marcador.
+    function reservarEnvioNfe(rec) {
+      var agora = Date.now()
+      var TTL_RESERVA = 15 * 60 * 1000
+      function leHist(r) {
+        var arr = []
+        try {
+          arr = JSON.parse(String(r.getString('historico_status') || '') || '[]')
+        } catch (_) {}
+        if (!Array.isArray(arr)) arr = []
+        return arr
+      }
+      function temMarca(arr, marca) {
+        for (var i = 0; i < arr.length; i++) {
+          var m = arr[i] && arr[i].motivo ? String(arr[i].motivo) : ''
+          if (m.indexOf(marca) >= 0) {
+            if (marca !== '[ENVIO_AUTO_NFE_RESERVA]') {
+              // marcador final nunca casa com a entrada de reserva (substring)
+              if (m.indexOf('[ENVIO_AUTO_NFE_RESERVA]') >= 0) continue
+              return true
+            }
+            var ts = arr[i] && arr[i].reserva_ts ? Number(arr[i].reserva_ts) : NaN
+            if (!isNaN(ts) && agora - ts < TTL_RESERVA) return true // reserva ativa (TTL)
+          }
+        }
+        return false
+      }
+      // re-lê o registro do banco no momento da reserva — não confia no objeto do evento
+      var fresco = null
+      try {
+        fresco = $app.findRecordById('invoices', rec.id)
+      } catch (_) {}
+      if (!fresco) return { ok: false, motivo: 'nota_nao_encontrada' }
+      var histFresco = leHist(fresco)
+      if (temMarca(histFresco, '[ENVIO_AUTO_NFE]')) return { ok: false, motivo: 'ja_enviada' }
+      if (temMarca(histFresco, '[ENVIO_AUTO_NFE_RESERVA]'))
+        return { ok: false, motivo: 'reserva_ativa' }
+      histFresco.unshift({
+        data: new Date().toISOString(),
+        reserva_ts: agora,
+        usuario_nome: 'Sistema Fiscal (Envio Automático NF-e)',
+        status_anterior: String(fresco.getString('status') || ''),
+        novo_status: String(fresco.getString('status') || ''),
+        motivo:
+          '[ENVIO_AUTO_NFE_RESERVA] reserva gravada ANTES do disparo do e-mail (padrão reserva-antes-de-enviar, v0.0.802)',
+        tipo_evento: 'aviso',
+      })
+      fresco.set('historico_status', JSON.stringify(histFresco.slice(0, 30)))
+      $app.save(fresco)
+      return { ok: true }
+    }
+
+    // Libera a reserva (envio falhou): remove a entrada [ENVIO_AUTO_NFE_RESERVA]
+    // do banco para a próxima atualização da nota poder tentar de novo.
+    function liberarReservaEnvio(rec) {
+      var fresco = null
+      try {
+        fresco = $app.findRecordById('invoices', rec.id)
+      } catch (_) {}
+      if (!fresco) return
+      var hist = []
+      try {
+        hist = JSON.parse(String(fresco.getString('historico_status') || '') || '[]')
+      } catch (_) {}
+      if (!Array.isArray(hist)) hist = []
+      var limpo = []
+      for (var i = 0; i < hist.length; i++) {
+        var m = hist[i] && hist[i].motivo ? String(hist[i].motivo) : ''
+        if (m.indexOf('[ENVIO_AUTO_NFE_RESERVA]') >= 0) continue // reserva removida
+        limpo.push(hist[i])
+      }
+      if (limpo.length === hist.length) return // nada a liberar
+      fresco.set('historico_status', JSON.stringify(limpo))
+      $app.save(fresco)
+      console.log(
+        '[ENVIO_AUTO_NFE] reserva liberada após falha de envio — próxima atualização tenta de novo',
+      )
+    }
+
+    // Auditoria: registra no historico_status que uma tentativa de envio duplicado
+    // foi bloqueada pela reserva (não enviou, apenas registrou).
+    function registrarEnvioDuplicadoEvitado(rec, refNota, numNota) {
+      var fresco = null
+      try {
+        fresco = $app.findRecordById('invoices', rec.id)
+      } catch (_) {}
+      if (!fresco) return
+      var hist = []
+      try {
+        hist = JSON.parse(String(fresco.getString('historico_status') || '') || '[]')
+      } catch (_) {}
+      if (!Array.isArray(hist)) hist = []
+      hist.unshift({
+        data: new Date().toISOString(),
+        usuario_nome: 'Sistema Fiscal (Envio Automático NF-e)',
+        status_anterior: String(fresco.getString('status') || ''),
+        novo_status: String(fresco.getString('status') || ''),
+        // tag [ENVIO_AUTO_NFE_BLOQUEADO]: NÃO contém '[ENVIO_AUTO_NFE]' como substring
+        // (senão a auditoria bloquearia a nota como "já enviada" para sempre)
+        motivo:
+          '[ENVIO_AUTO_NFE_BLOQUEADO] envio duplicado evitado — reserva ativa de outro processo (ref ' +
+          (numNota || refNota) +
+          '); apenas 1 envio por nota',
+        tipo_evento: 'aviso',
+      })
+      fresco.set('historico_status', JSON.stringify(hist.slice(0, 30)))
+      $app.save(fresco)
+      console.log(
+        '[ENVIO_AUTO_NFE] envio duplicado evitado para NF-e ' +
+          (numNota || refNota) +
+          ' — reserva ativa de outro processo',
+      )
+    }
 
     // ---- cliente e e-mails de envio ----
     var cliente = null
@@ -83,6 +243,7 @@ onRecordAfterUpdateSuccess((e) => {
       )
       return // sem registrar marcador: quando o e-mail for cadastrado a próxima gravação envia
     }
+    // (reserva de concorrência é gravada mais abaixo, imediatamente antes do disparo)
 
     // ---- token/config fiscal (apenas leitura; NÃO altera o fluxo de emissão) ----
     var fs = null
@@ -173,6 +334,17 @@ onRecordAfterUpdateSuccess((e) => {
       return
     }
 
+    // ---- RESERVA ANTES DE ENVIAR: grava a reserva AGORA, imediatamente antes do
+    // disparo — qualquer outro processo simultâneo que chegar aqui re-lê o banco,
+    // vê a reserva e aborta (auditoria "envio duplicado evitado"). ----
+    var reserva = reservarEnvioNfe(inv)
+    if (!reserva.ok) {
+      try {
+        registrarEnvioDuplicadoEvitado(inv, refNota, numNota)
+      } catch (_) {}
+      return
+    }
+
     var resultadoEnvio = 'falha'
     var detalheEnvio = ''
     try {
@@ -227,13 +399,23 @@ onRecordAfterUpdateSuccess((e) => {
           ': ' +
           errMail,
       )
+      // reserva LIBERADA: a próxima atualização da nota tenta de novo
+      try {
+        liberarReservaEnvio(inv)
+      } catch (errLib) {
+        console.error('[ENVIO_AUTO_NFE] falha ao liberar reserva: ' + errLib)
+      }
     }
 
     // ---- registrar resultado no historico_status (idempotência futura) ----
+    // lê o estado FRESCO do banco: a reserva (e a liberação, se houve falha)
+    // alteraram o historico_status DEPOIS da leitura inicial — usar histRaw
+    // antigo aqui apagaria a entrada de reserva do histórico
     try {
       var hist = []
       try {
-        hist = JSON.parse(histRaw || '[]')
+        var invFrescoHist = $app.findRecordById('invoices', inv.id)
+        hist = JSON.parse(String(invFrescoHist.getString('historico_status') || '') || '[]')
       } catch (_) {}
       if (!Array.isArray(hist)) hist = []
       hist.unshift({
