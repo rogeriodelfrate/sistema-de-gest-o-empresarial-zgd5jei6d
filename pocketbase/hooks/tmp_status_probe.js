@@ -16,7 +16,9 @@
 // Não há $app.save(), $app.delete(), POST no provedor nem gravação de registro.
 // Sera REMOVIDO em rodada futura (depois que o log for lido) — não remover agora.
 // ============================================================================
-cronAdd('nfse_status_probe_rd', '*/14 * * * *', () => {
+// v0.0.801: janela curta (*/5) para garantir 2 execuções futuras próximas
+// (prova nos logs) — o arquivo é removido do projeto logo após a leitura.
+cronAdd('nfse_status_probe_rd', '*/5 * * * *', () => {
   try {
     // ---- Configuração fiscal (leitura, mesmo mecanismo de cron_invoices.js) ----
     let fs = null
