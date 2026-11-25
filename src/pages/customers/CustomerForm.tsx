@@ -53,6 +53,7 @@ import { getErrorMessage, extractFieldErrors, FieldErrors } from '@/lib/pocketba
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ClientInventoryTab } from '@/components/customers/ClientInventoryTab'
+import { escolherUnidadePrincipal, dedupeUnidades } from './unidadePrincipal'
 import { useAuth } from '@/contexts/AuthContext'
 
 const UFS = [
@@ -297,8 +298,11 @@ export default function CustomerForm() {
             setFallbackVendedor(null)
           }
 
-          if (addresses.length > 0) {
-            const principal = addresses.find((a) => a.e_principal) || addresses[0]
+          // Unidade principal: preferir a marcada como principal; em caso de
+          // DUPLICIDADE (mesma unidade geocodificada + ajustada manualmente),
+          // o registro com coordenada ajustada manualmente vence (PEÇA 2d).
+          const principal = escolherUnidadePrincipal(dedupeUnidades(addresses))
+          if (principal) {
             // Preserva o id da unidade principal existente: o sync do submit
             // deve ATUALIZAR a linha em vez de criar duplicata a cada save.
             setUnidadePrincipalId(principal.id || null)
@@ -334,6 +338,8 @@ export default function CustomerForm() {
             }
           }
 
+          // Pin ajustado vence: se o customers não tem coordenada, usa a da
+          // unidade principal (client_addresses) em vez de re-geocodificar.
           setFormData({
             nome_razao: rec.nome_razao || '',
             nome_fantasia: rec.nome_fantasia || '',
