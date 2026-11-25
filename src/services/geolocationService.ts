@@ -269,6 +269,50 @@ export function findClosestKnownLocation(params: {
   }
 }
 
+// PEÇA 2d — Dedupe estrutural de unidades duplicadas de clientes no listar
+// locais conhecidos: quando a mesma unidade (mesmo cliente + nome + endereço)
+// existe em duplicidade (geocodificada x ajustada manualmente), vence o
+// registro com COORDENADA (pin ajustado) sobre o só-geocodificado/sem
+// coordenada. Vale para todos os clientes, não só o FM Anhanguera.
+const dedupeUnidadesPorIdentidade = (rows: any[]): any[] => {
+  const porChave = new Map<string, any>()
+  for (const row of rows) {
+    const clienteNome = row.expand?.cliente?.nome_fantasia || row.expand?.cliente?.nome_razao || ''
+    const chave = [
+      row.cliente || clienteNome,
+      (row.nome_unidade || '').trim().toLowerCase(),
+      (row.cep || '').replace(/\D/g, ''),
+      (row.numero || '').trim(),
+    ].join('|')
+    const atual = porChave.get(chave)
+    if (!atual) {
+      porChave.set(chave, row)
+      continue
+    }
+    // Prioridade: tem coordenada válida (pin ajustado) > e_principal > mais recente
+    const temCoord = (r: any) =>
+      typeof r.latitude === 'number' &&
+      !isNaN(r.latitude) &&
+      typeof r.longitude === 'number' &&
+      !isNaN(r.longitude) &&
+      (r.latitude !== 0 || r.longitude !== 0)
+    const vencedor =
+      temCoord(row) && !temCoord(atual)
+        ? row
+        : !temCoord(row) && temCoord(atual)
+          ? atual
+          : row.e_principal && !atual.e_principal
+            ? row
+            : !row.e_principal && atual.e_principal
+              ? atual
+              : (row.updated || '') > (atual.updated || '')
+                ? row
+                : atual
+    porChave.set(chave, vencedor)
+  }
+  return Array.from(porChave.values())
+}
+
 /**
  * Busca de forma consolidada todos os locais conhecidos geocodificados:
  * 1. Sede da Empresa (company_settings)
@@ -387,7 +431,12 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
     })
 
     // 2.1 Unidades / Obras de Clientes (client_addresses)
-    clientAddressesRes.forEach((ca) => {
+    // PEÇA 2d — dedupe estrutural: a mesma unidade pode existir em duplicidade
+    // (linha geocodificada antiga + linha com pin ajustado). No seletor de
+    // locais ela aparece UMA vez, e vence o registro com coordenada (ajustado
+    // > geocodificado > só-endereço).
+    const unidadesDedup = dedupeUnidadesPorIdentidade(clientAddressesRes)
+    unidadesDedup.forEach((ca) => {
       const clienteRel0 = ca.expand?.cliente || customersRes.find((c) => c.id === ca.cliente)
       const clienteNome0 = clienteRel0?.nome_fantasia || clienteRel0?.nome_razao || 'Cliente'
       const nomeUnidade0 = (ca.nome_unidade || 'Unidade').trim()
