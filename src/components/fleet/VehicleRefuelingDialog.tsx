@@ -27,6 +27,8 @@ import {
   X,
   Loader2,
   Receipt,
+  ScanLine,
+  RefreshCw,
 } from 'lucide-react'
 import { VehicleModel, VehicleFuelType } from '@/types/erp'
 import { sortByNome } from '@/lib/sortUtils'
@@ -35,6 +37,7 @@ import {
   getLatestVehicleKm,
   ActiveVehicleSession,
 } from '@/services/vehicleFleetService'
+import { lerKmDoPainel, LeituraKmPainel } from '@/services/leituraKmPainelService'
 import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
@@ -74,9 +77,16 @@ export default function VehicleRefuelingDialog({
   const [fotoRecibo, setFotoRecibo] = useState<string | null>(null) // dataUrl
   const [saving, setSaving] = useState(false)
 
-  // Camera modal & file input
-  const [cameraModalOpen, setCameraModalOpen] = useState(false)
+  // Camera modal & file input — 'recibo' | 'painel' (foto p/ leitura do km)
+  const [cameraModalOpen, setCameraModalOpen] = useState<false | 'recibo' | 'painel'>(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  // ——— Leitura do km pela foto do painel (mesmo motor de leitura por foto) ———
+  const [fotoPainel, setFotoPainel] = useState<string | null>(null) // dataUrl
+  const [lendoKm, setLendoKm] = useState(false)
+  const [leituraKm, setLeituraKm] = useState<LeituraKmPainel | null>(null)
+  const [erroLeituraKm, setErroLeituraKm] = useState<string | null>(null)
+  const filePainelInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -96,6 +106,10 @@ export default function VehicleRefuelingDialog({
       setPostoCombustivel('')
       setObservacoes('')
       setFotoRecibo(null)
+      setFotoPainel(null)
+      setLeituraKm(null)
+      setErroLeituraKm(null)
+      setLendoKm(false)
 
       if (initialVehicle) {
         fetchLastKm(initialVehicle)
@@ -150,6 +164,13 @@ export default function VehicleRefuelingDialog({
 
   // Foto ao vivo via câmera
   const handleCaptureLivePhoto = (photoDataUrl: string) => {
+    if (cameraModalOpen === 'painel') {
+      setFotoPainel(photoDataUrl)
+      setLeituraKm(null)
+      setErroLeituraKm(null)
+      toast({ title: 'Foto do painel anexada! Toque em "Ler km pela foto".' })
+      return
+    }
     setFotoRecibo(photoDataUrl)
     toast({ title: 'Foto do recibo anexada!' })
   }
@@ -158,7 +179,6 @@ export default function VehicleRefuelingDialog({
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-
     const reader = new FileReader()
     reader.onload = (ev) => {
       const result = ev.target?.result as string
@@ -169,6 +189,67 @@ export default function VehicleRefuelingDialog({
     }
     reader.readAsDataURL(file)
     e.target.value = ''
+  }
+
+  // Upload de foto do painel (leitura do km) — da galeria
+  const handleFileSelectPainel = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = (ev) => {
+      const result = ev.target?.result as string
+      if (result) {
+        setFotoPainel(result)
+        setLeituraKm(null)
+        setErroLeituraKm(null)
+        toast({ title: 'Foto do painel anexada! Toque em "Ler km pela foto".' })
+      }
+    }
+    reader.readAsDataURL(file)
+    e.target.value = ''
+  }
+
+  // Leitura do km pelo motor existente (rota irmã /frota/km/ler-painel).
+  // Preenche o campo Km (editável) e passa pelas MESMAS validações da tela
+  // (não menor que o último km registrado — validação dupla tela+serviço).
+  // Qualquer falha é mostrada AQUI dentro do modal — nunca bloqueia o
+  // abastecimento: a digitação manual do km permanece sempre possível.
+  const handleLerKmPainel = async () => {
+    if (!fotoPainel) {
+      setErroLeituraKm('Anexe ou tire a foto do painel do veículo antes de ler o km.')
+      return
+    }
+    setLendoKm(true)
+    setErroLeituraKm(null)
+    setLeituraKm(null)
+    try {
+      const res = await lerKmDoPainel(fotoPainel)
+      if (typeof res.km === 'number') {
+        setKm(res.km)
+        setLeituraKm(res)
+        // Validação IMEDIATA com a mesma regra do submit (km < último registrado)
+        if (res.km < lastKm) {
+          setErroLeituraKm(
+            `A leitura retornou ${res.km.toLocaleString('pt-BR')} km, que é MENOR que o último km ` +
+              `registrado do veículo (${lastKm.toLocaleString('pt-BR')} km). O valor preenchido ` +
+              `será recusado no salvamento — confira a foto do painel (odômetro total) ou digite o km manualmente.`,
+          )
+        }
+      } else {
+        const campos = (res.campos_nao_lidos || []).join(', ')
+        setErroLeituraKm(
+          'Não foi possível ler o km no painel desta foto' +
+            (res.observacoes ? ` (${res.observacoes})` : campos ? `: ${campos}` : '.') +
+            ' — digite o km manualmente e siga com o abastecimento.',
+        )
+      }
+    } catch (err) {
+      setErroLeituraKm(
+        err instanceof Error ? err.message : 'Falha ao ler o km pela foto do painel.',
+      )
+    } finally {
+      setLendoKm(false)
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -386,6 +467,110 @@ export default function VehicleRefuelingDialog({
               </div>
             )}
 
+            {/* ——— Foto do painel do veículo: leitura automática do km ———
+               MESMO processo de leitura de nota: foto → dado lido → conferência.
+               Falha de leitura nunca bloqueia (digitação manual permanece). */}
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Gauge className="h-4 w-4 text-slate-600" /> Foto do Painel do Veículo
+                    (Opcional)
+                  </Label>
+                  <p className="text-[11px] text-slate-600 leading-tight">
+                    Fotografe o painel com o odômetro visível para ler o km automaticamente.
+                  </p>
+                </div>
+                {fotoPainel && (
+                  <span className="text-[10px] font-bold text-slate-700 bg-slate-200 px-2.5 py-1 rounded-md">
+                    Painel Anexado
+                  </span>
+                )}
+              </div>
+
+              {fotoPainel ? (
+                <div className="relative rounded-xl overflow-hidden border border-slate-300 aspect-video bg-black/90 flex items-center justify-center">
+                  <img
+                    src={fotoPainel}
+                    alt="Foto do painel do veículo para leitura do km"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFotoPainel(null)
+                      setLeituraKm(null)
+                      setErroLeituraKm(null)
+                    }}
+                    className="absolute top-2 right-2 p-2.5 min-h-[44px] min-w-[44px] bg-rose-600/90 hover:bg-rose-700 text-white rounded-full transition-all"
+                    title="Remover e tirar outra foto do painel"
+                    aria-label="Remover foto do painel"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCameraModalOpen('painel')}
+                    className="min-h-[48px] h-12 flex-1 bg-white border-slate-300 text-slate-800 hover:bg-slate-100 font-bold active:scale-95 transition-transform"
+                  >
+                    <Camera className="h-4 w-4 mr-1.5 text-slate-600" /> Tirar Foto do Painel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => filePainelInputRef.current?.click()}
+                    className="min-h-[48px] h-12 flex-1 bg-white border-slate-300 text-slate-800 hover:bg-slate-100 font-bold active:scale-95 transition-transform"
+                  >
+                    <ImageIcon className="h-4 w-4 mr-1.5 text-slate-600" /> Da Galeria
+                  </Button>
+                  <input
+                    ref={filePainelInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileSelectPainel}
+                    className="hidden"
+                  />
+                </div>
+              )}
+
+              {fotoPainel && (
+                <Button
+                  type="button"
+                  onClick={handleLerKmPainel}
+                  disabled={lendoKm}
+                  className="min-h-[48px] h-12 w-full bg-slate-800 hover:bg-slate-900 text-white font-bold active:scale-95 transition-transform"
+                >
+                  {lendoKm ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> Lendo km pelo painel...
+                    </>
+                  ) : (
+                    <>
+                      <ScanLine className="h-4 w-4 mr-1.5" /> Ler km pela foto
+                    </>
+                  )}
+                </Button>
+              )}
+
+              {/* Erro da leitura DENTRO do modal — nunca bloqueia o abastecimento */}
+              {erroLeituraKm && (
+                <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 space-y-1.5">
+                  <p className="text-[11px] text-rose-700 font-semibold flex items-start gap-1.5">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                    {erroLeituraKm}
+                  </p>
+                  <p className="text-[11px] text-rose-600 flex items-center gap-1">
+                    <RefreshCw className="h-3 w-3 shrink-0" />
+                    Digite o km manualmente e siga com o abastecimento normalmente.
+                  </p>
+                </div>
+              )}
+            </div>
+
             {/* Km no momento do abastecimento */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
@@ -411,13 +596,23 @@ export default function VehicleRefuelingDialog({
                 className={`h-11 text-base font-mono font-bold ${
                   km !== '' && Number(km) < lastKm
                     ? 'border-rose-500 focus-visible:ring-rose-500 bg-rose-50/50'
-                    : 'border-slate-300'
+                    : leituraKm
+                      ? 'border-emerald-500 bg-emerald-50/40'
+                      : 'border-slate-300'
                 }`}
               />
               {km !== '' && Number(km) < lastKm && (
                 <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   Km informado não pode ser menor que o km registrado ({lastKm} km).
+                </p>
+              )}
+              {leituraKm && km === leituraKm.km && (
+                <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                  <ScanLine className="h-3 w-3 shrink-0" />
+                  Km lido pela foto do painel ({leituraKm.km?.toLocaleString('pt-BR')} km
+                  {leituraKm.confianca ? `, confiança ${leituraKm.confianca}` : ''}) — conferido,
+                  editável antes de salvar.
                 </p>
               )}
             </div>
@@ -551,7 +746,7 @@ export default function VehicleRefuelingDialog({
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => setCameraModalOpen(true)}
+                    onClick={() => setCameraModalOpen('recibo')}
                     className="min-h-[48px] h-12 text-base lg:text-xs flex-1 bg-amber-600 hover:bg-amber-700 text-white font-bold active:scale-95 transition-transform"
                   >
                     <Camera className="h-5 w-5 lg:h-4 lg:w-4 mr-1.5" /> Tirar Foto do Recibo
@@ -616,12 +811,16 @@ export default function VehicleRefuelingDialog({
         </DialogContent>
       </Dialog>
 
-      {/* Modal de Câmera ao Vivo para foto do recibo */}
+      {/* Modal de Câmera ao Vivo — foto do recibo OU foto do painel (mesma câmera) */}
       <LiveCameraCaptureModal
-        open={cameraModalOpen}
+        open={cameraModalOpen !== false}
         onClose={() => setCameraModalOpen(false)}
         onCapture={handleCaptureLivePhoto}
-        title="Fotografar Cupom / Recibo do Posto"
+        title={
+          cameraModalOpen === 'painel'
+            ? 'Fotografar Painel do Veículo (Odômetro)'
+            : 'Fotografar Cupom / Recibo do Posto'
+        }
       />
     </>
   )
