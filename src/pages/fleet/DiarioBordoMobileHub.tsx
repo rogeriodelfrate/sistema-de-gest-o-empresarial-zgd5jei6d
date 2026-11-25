@@ -13,7 +13,6 @@ import {
   LogOut,
   AlertTriangle,
   RotateCw,
-  Receipt,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -397,28 +396,8 @@ export default function DiarioBordoMobileHub() {
             <span className="text-xs font-mono font-bold bg-white/20 px-2 py-1 rounded-lg">4</span>
           </button>
 
-          {/* 5. Lançamento de Despesas — botão dedicado e exclusivo do módulo
-              Operacional (recurso pedido pelo usuário, com leitura de cupom) */}
-          <button
-            type="button"
-            onClick={() => navigate('/operacional/despesas')}
-            className="w-full min-h-[72px] px-5 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 to-violet-700 hover:from-purple-500 hover:to-violet-600 active:scale-[0.99] transition-all text-white shadow-lg shadow-purple-950/40 border border-purple-400/40 flex items-center justify-between gap-4 text-left"
-          >
-            <div className="flex items-center gap-4">
-              <div className="h-12 w-12 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0 shadow-inner">
-                <Receipt className="h-6 w-6 text-white" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-lg font-black tracking-tight text-white leading-tight">
-                  Lançamento de Despesas
-                </span>
-                <span className="text-xs text-purple-100/90 font-medium mt-0.5">
-                  Cupom por foto + vínculo com OS
-                </span>
-              </div>
-            </div>
-            <span className="text-xs font-mono font-bold bg-white/20 px-2 py-1 rounded-lg">5</span>
-          </button>
+          {/* Lançamento de Despesas NÃO pertence ao Frota/abastecimento: o botão dedicado
+              ficou no bloco Operacional do Menu Mobile (MobileMenuPage > operacionalCards). */}
         </div>
 
         {/* Rodapé ergonômico com atalho para histórico e avarias */}

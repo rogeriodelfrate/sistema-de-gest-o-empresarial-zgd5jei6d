@@ -705,6 +705,13 @@ export default function MobileMenuPage() {
       module: 'ordens_servico',
     },
     {
+      label: 'Lançamento de Despesas',
+      sublabel: 'despesas de campo (cupom por foto)',
+      path: '/operacional/despesas',
+      icon: Receipt,
+      module: 'ordens_servico',
+    },
+    {
       label: 'Estoque',
       sublabel: 'estoque',
       path: '/estoque',
