@@ -203,10 +203,12 @@ export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | nul
   }
 }
 
-/** URL do arquivo de foto do comprovante (coleção expense_entries). */
-export function comprovanteFotoUrl(entry: ExpenseEntry): string {
+/** URL do arquivo de foto do comprovante (coleção expense_entries).
+ * Sem opts: URL completa (para abrir/visualizar); com thumb: miniatura. */
+export function comprovanteFotoUrl(entry: ExpenseEntry, opts?: { thumb?: string }): string {
   return pb.files.getUrl(entry as unknown as Record<string, unknown>, entry.comprovante_foto, {
     thumb: '200x200',
+    ...opts,
   })
 }
 
@@ -214,21 +216,21 @@ export function comprovanteFotoUrl(entry: ExpenseEntry): string {
  * A foto DEVE estar anexada ao registro (expense comprovante_foto) — a rota
  * lê pela URL pública do arquivo. */
 export async function lerComprovanteDespesa(entryId: string): Promise<LeituraComprovante> {
-  const baseUrl = await resolveBackendBaseUrl()
-  const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
-  const res = await fetch(`${baseUrl}/backend/v1/despesas/comprovante/ler`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: token,
-    },
-    body: JSON.stringify({ despesa_id: entryId, force: true }),
-  })
-  if (!res.ok) {
-    const txt = await res.text().catch(() => '')
-    throw new Error(`Falha na leitura (${res.status}): ${txt.slice(0, 140)}`)
-  }
-  const dados = (await res.json()) as ComprovanteLerResponse
+  const dados = await comprovanteLerRequest({ despesa_id: entryId, force: true })
+  return normalizarLeitura(dados)
+}
+
+/** Lê o comprovante DIRETO pela foto (data URL da captura), sem precisar de
+ * registro salvo antes — mesmo padrão da rota irmã /frota/km/ler-painel.
+ * Assim a leitura automática acontece na hora da foto, antes de o usuário
+ * preencher qualquer campo. */
+export async function lerComprovantePorFoto(dataUrl: string): Promise<LeituraComprovante> {
+  if (!dataUrl) throw new Error('Foto do comprovante não informada para a leitura')
+  const dados = await comprovanteLerRequest({ image_url: dataUrl, force: true })
+  return normalizarLeitura(dados)
+}
+
+function normalizarLeitura(dados: ComprovanteLerResponse): LeituraComprovante {
   return {
     valor: typeof dados.valor === 'number' && isFinite(dados.valor) ? dados.valor : null,
     data_despesa: typeof dados.data_despesa === 'string' ? dados.data_despesa : null,
@@ -240,6 +242,35 @@ export async function lerComprovanteDespesa(entryId: string): Promise<LeituraCom
       ? dados.campos_nao_lidos.filter((x): x is string => typeof x === 'string')
       : null,
   }
+}
+
+interface ComprovanteLerBody {
+  despesa_id?: string
+  image_url?: string
+  force?: boolean
+}
+
+async function comprovanteLerRequest(body: ComprovanteLerBody): Promise<ComprovanteLerResponse> {
+  const baseUrl = await resolveBackendBaseUrl()
+  const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
+  let res: Response
+  try {
+    res = await fetch(`${baseUrl}/backend/v1/despesas/comprovante/ler`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: token,
+      },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new Error('Falha de conexão ao ler o comprovante — preencha os dados manualmente')
+  }
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '')
+    throw new Error(`Falha na leitura (${res.status}): ${txt.slice(0, 140)}`)
+  }
+  return (await res.json()) as ComprovanteLerResponse
 }
 
 /** Cria a despesa (sem foto). Foto e leitura são anexados depois,

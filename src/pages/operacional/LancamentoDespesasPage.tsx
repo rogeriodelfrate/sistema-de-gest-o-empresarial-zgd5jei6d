@@ -26,6 +26,15 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { formatCurrency } from '@/lib/formatters'
+import { fileToDataUrl } from '@/lib/imagem'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { PainelAprovacaoDespesas } from '@/components/operacional/PainelAprovacaoDespesas'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
@@ -34,13 +43,10 @@ import {
   DESPESA_VINCULOS,
   MENSAGEM_VINCULO_INDISPONIVEL,
   anexarFotoDespesa,
-  atualizarDespesa,
   comprovanteFotoUrl,
-  criarDespesa,
   criarDespesaViaGuard,
-  lerComprovanteDespesa,
+  lerComprovantePorFoto,
   listarMinhasDespesas,
-  verificarVinculoDespesa,
   useDespesaOsOptions,
   useDespesaPropostaOptions,
   type DespesaCategoria,
@@ -121,14 +127,18 @@ const DespesaForm: React.FC<{
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [photoUrl, setPhotoUrl] = useState<string>('')
   const [reading, setReading] = useState(false)
+  const [lendoAuto, setLendoAuto] = useState(false)
   const [saving, setSaving] = useState(false)
   const [leitura, setLeitura] = useState<LeituraComprovante | null>(null)
-  // Despesa provisória criada para a leitura (a foto precisa de um registro
-  // para o agente ler a URL pública do arquivo). Confirmação = atualização.
   const [lancamentoAberto, setLancamentoAberto] = useState<ExpenseEntry | null>(null)
   // Erro da leitura exibido DENTRO do formulário (regra do projeto:
   // erros de endpoint aparecem no contexto, não só em toast).
   const [erroLeitura, setErroLeitura] = useState<string>('')
+  // Comprovante ampliado (preview na hora da captura)
+  const [comprovanteAberto, setComprovanteAberto] = useState<{
+    url: string
+    titulo: string
+  } | null>(null)
 
   const leituraVazia = Boolean(
     leitura &&
@@ -148,35 +158,16 @@ const DespesaForm: React.FC<{
           ? Boolean(outroTexto.trim())
           : true
 
-  const handleSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setPhotoFile(file)
-    setPhotoUrl(URL.createObjectURL(file))
-    setLeitura(null)
-    setErroLeitura('')
-  }
-
-  const lerFoto = async () => {
-    if (!photoFile) return
-    setReading(true)
+  // Captura/seleção da foto: preview imediato + leitura automática pelo
+  // agente nativo (mesma rota irmã do km do painel — data URL direto, sem
+  // criar registro antes). Falha de leitura NUNCA bloqueia o lançamento:
+  // o usuário segue manualmente com a foto anexada no salvamento.
+  const lerFotoAutomatico = async (file: File) => {
+    setLendoAuto(true)
     setErroLeitura('')
     try {
-      // A leitura roda sobre a foto anexada a um registro. Para pré-preencher
-      // ANTES de gravar, criamos a despesa provisória (status pendente),
-      // anexamos a foto e pedimos a leitura ao agente nativo.
-      let provisoria = lancamentoAberto
-      if (!provisoria) {
-        const payload = montarPayload()
-        if (!payload)
-          throw new Error('Preencha categoria, valor, data e vínculo antes de ler o cupom')
-        provisoria = await criarDespesa(payload)
-        setLancamentoAberto(provisoria)
-      }
-      // 2) anexa a foto (troca de foto reanexa no mesmo registro)
-      await anexarFotoDespesa(provisoria.id, photoFile)
-      // 3) leitura pelo agente nativo
-      const dados = await lerComprovanteDespesa(provisoria.id)
+      const dataUrl = await fileToDataUrl(file)
+      const dados = await lerComprovantePorFoto(dataUrl)
       setLeitura(dados)
       if (dados.valor !== null) setValor(String(dados.valor).replace('.', ','))
       if (dados.data_despesa) setData(dados.data_despesa)
@@ -185,7 +176,41 @@ const DespesaForm: React.FC<{
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setErroLeitura(msg)
-      toast({ title: 'Erro ao ler comprovante', description: msg, variant: 'destructive' })
+      // Sem toast aqui: o quadro vermelho dentro do form já mostra o detalhe
+    } finally {
+      setLendoAuto(false)
+    }
+  }
+
+  const handleSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setPhotoFile(file)
+    setPhotoUrl(URL.createObjectURL(file))
+    setLeitura(null)
+    setErroLeitura('')
+    void lerFotoAutomatico(file)
+    e.target.value = ''
+  }
+
+  const lerFoto = async () => {
+    if (!photoFile) return
+    setReading(true)
+    setErroLeitura('')
+    try {
+      // Leitura direta pela foto (data URL), sem exigir campos preenchidos
+      // nem criar registro antes — mesmo padrão da rota irmã do km.
+      const dataUrl = await fileToDataUrl(photoFile)
+      const dados = await lerComprovantePorFoto(dataUrl)
+      setLeitura(dados)
+      if (dados.valor !== null) setValor(String(dados.valor).replace('.', ','))
+      if (dados.data_despesa) setData(dados.data_despesa)
+      if (dados.estabelecimento && !descricao) setDescricao(dados.estabelecimento)
+      toast({ title: 'Comprovante lido — confira os dados antes de confirmar' })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setErroLeitura(msg)
+      // Sem toast duplicado: o quadro vermelho dentro do form já detalha
     } finally {
       setReading(false)
     }
@@ -223,26 +248,31 @@ const DespesaForm: React.FC<{
     try {
       // Gravação SEMPRE via guard do backend: é ele quem aplica a regra
       // estrutural do vínculo a projeto (controle financeiro) e decide
-      // 'lancada' x 'pendente_vinculo'. Fluxo com foto atualiza a despesa
-      // provisória já criada para a leitura (despesa_id) — a foto nunca se perde.
+      // 'lancada' x 'pendente_vinculo'.
       const resultado = await criarDespesaViaGuard(
         lancamentoAberto ? { ...payload, despesa_id: lancamentoAberto.id } : payload,
       )
+      // A foto do comprovante grava SEMPRE que existe — manual ou leitura,
+      // com ou sem despesa provisória (correção estrutural: lançamento
+      // manual antes perdia a foto; registro sem comprovante não é
+      // conferível pelo gestor).
+      if (photoFile) {
+        try {
+          await anexarFotoDespesa(resultado.id, photoFile)
+        } catch (fotoErr) {
+          // Foto falhou: a despesa fica gravada (dados não se perdem) e o
+          // usuário vê o que aconteceu — nada silencioso.
+          setErroLeitura(
+            'A despesa foi gravada, mas a foto do comprovante não foi anexada: ' +
+              (fotoErr instanceof Error ? fotoErr.message : String(fotoErr)),
+          )
+        }
+      }
       if (resultado.pendente_vinculo) {
         // Quadro com a mensagem EXATA; OK encerra sem finalizar — a despesa
         // (e a foto, se houver) fica salva como pendente de vínculo.
-        if (photoFile && lancamentoAberto) {
-          try {
-            await anexarFotoDespesa(lancamentoAberto.id, photoFile)
-          } catch {
-            /* foto é best-effort no caminho pendente */
-          }
-        }
         mostrarQuadro(resultado)
         return
-      }
-      if (photoFile && lancamentoAberto) {
-        await anexarFotoDespesa(lancamentoAberto.id, photoFile)
       }
       toast({ title: 'Despesa gravada com sucesso' })
       limpar()
@@ -256,6 +286,13 @@ const DespesaForm: React.FC<{
     } finally {
       setSaving(false)
     }
+  }
+
+  const removerFoto = () => {
+    setPhotoFile(null)
+    setPhotoUrl('')
+    setLeitura(null)
+    setErroLeitura('')
   }
 
   const limpar = () => {
@@ -293,35 +330,53 @@ const DespesaForm: React.FC<{
           className="w-full min-h-[44px] text-sm font-semibold border-dashed"
           onClick={() => document.getElementById('despesa-foto-input')?.click()}
         >
-          <Camera className="h-4 w-4 mr-1.5 text-teal-700" />
-          Anexar foto do cupom/nota (opcional)
+          {lendoAuto ? (
+            <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+          ) : (
+            <Camera className="h-4 w-4 mr-1.5 text-teal-700" />
+          )}
+          {lendoAuto ? 'Lendo comprovante…' : 'Anexar foto do cupom/nota (opcional)'}
         </Button>
       ) : (
         <div className="flex items-center gap-2">
-          <img
-            src={photoUrl}
-            alt="Cupom anexado"
-            className="h-16 w-16 rounded border border-slate-200 object-cover cursor-pointer"
-            onClick={() => document.getElementById('despesa-foto-input')?.click()}
-          />
+          <button
+            type="button"
+            className="shrink-0 rounded border border-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700"
+            aria-label="Ampliar foto do comprovante"
+            onClick={() =>
+              setComprovanteAberto({ url: photoUrl, titulo: categoria || 'comprovante' })
+            }
+          >
+            <img
+              src={photoUrl}
+              alt="Cupom anexado"
+              width={64}
+              height={64}
+              className="h-16 w-16 rounded object-cover"
+            />
+          </button>
           <div className="flex-1 text-[11px] text-slate-500">
             {photoFile?.name || 'Cupom anexado'}
-            <div className="text-[10px] text-slate-400">Toque na imagem para trocar a foto</div>
+            <div className="text-[10px] text-slate-400">
+              {lendoAuto
+                ? 'Lendo os dados do cupom…'
+                : 'Toque na imagem para ampliar · botão abaixo para reler'}
+            </div>
           </div>
           <Button
             type="button"
             size="sm"
             variant="outline"
             className="min-h-[44px] text-[11px] font-semibold"
-            disabled={reading}
+            disabled={reading || lendoAuto}
             onClick={lerFoto}
           >
-            {reading ? (
+            {reading || lendoAuto ? (
               <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5 mr-1 text-teal-700" />
             )}
-            {reading ? 'Lendo…' : leitura ? 'Reler' : 'Ler cupom'}
+            {reading || lendoAuto ? 'Lendo…' : leitura ? 'Reler' : 'Ler cupom'}
           </Button>
           <Button
             type="button"
@@ -329,14 +384,18 @@ const DespesaForm: React.FC<{
             variant="ghost"
             className="min-h-[44px] px-2"
             aria-label="Remover foto"
-            onClick={() => {
-              setPhotoFile(null)
-              setPhotoUrl('')
-              setLeitura(null)
-            }}
+            onClick={removerFoto}
           >
             <X className="h-4 w-4" />
           </Button>
+        </div>
+      )}
+
+      {/* LEITURA AUTOMÁTICA EM ANDAMENTO */}
+      {lendoAuto && (
+        <div className="flex items-center gap-2 rounded-lg border border-teal-300 bg-teal-50 px-3 py-2.5 text-[11px] font-semibold text-teal-900">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Lendo os dados do cupom pela foto…
         </div>
       )}
 
@@ -569,7 +628,53 @@ const DespesaForm: React.FC<{
           fecharQuadro()
         }}
       />
+      <VisualizarComprovanteModal
+        aberto={comprovanteAberto}
+        onFechar={() => setComprovanteAberto(null)}
+      />
     </div>
+  )
+}
+
+/** Modal de visualização do comprovante (foto ampliada, fecha com Esc/botão). */
+const VisualizarComprovanteModal: React.FC<{
+  aberto: { url: string; titulo: string } | null
+  onFechar: () => void
+}> = ({ aberto, onFechar }) => {
+  return (
+    <Dialog open={aberto !== null} onOpenChange={(open) => !open && onFechar()}>
+      <DialogContent className="max-w-lg p-3">
+        <DialogHeader className="sr-only">
+          <DialogTitle>
+            Comprovante da despesa — {aberto ? aberto.titulo : 'comprovante'}
+          </DialogTitle>
+          <DialogDescription>Visualização ampliada do comprovante anexado.</DialogDescription>
+        </DialogHeader>
+        {aberto && (
+          <img
+            src={aberto.url}
+            alt={`Comprovante da despesa de ${aberto.titulo}`}
+            className="max-h-[70dvh] w-auto max-w-full rounded mx-auto"
+          />
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" className="text-xs" onClick={onFechar}>
+            Fechar
+          </Button>
+          {aberto && (
+            <Button
+              type="button"
+              className="text-xs font-semibold bg-teal-700 hover:bg-teal-800"
+              asChild
+            >
+              <a href={aberto.url} target="_blank" rel="noreferrer">
+                Abrir em nova aba
+              </a>
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -579,6 +684,10 @@ export const LancamentoDespesasPage: React.FC = () => {
   const auth = useAuth()
   const [historico, setHistorico] = useState<ExpenseEntry[]>([])
   const [carregando, setCarregando] = useState(true)
+  const [comprovanteAberto, setComprovanteAberto] = useState<{
+    url: string
+    titulo: string
+  } | null>(null)
 
   const carregar = async () => {
     setCarregando(true)
@@ -679,13 +788,25 @@ export const LancamentoDespesasPage: React.FC = () => {
                     </span>
                   </div>
                   {e.comprovante_foto && (
-                    <img
-                      src={comprovanteFotoUrl(e)}
-                      alt={`Cupom da despesa de ${e.categoria}`}
-                      width={56}
-                      height={56}
-                      className="mt-2 h-14 w-14 rounded border border-slate-200 object-cover"
-                    />
+                    <button
+                      type="button"
+                      className="mt-2 block rounded border border-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700"
+                      aria-label={`Abrir comprovante da despesa de ${e.categoria}`}
+                      onClick={() =>
+                        setComprovanteAberto({
+                          url: comprovanteFotoUrl(e),
+                          titulo: e.categoria,
+                        })
+                      }
+                    >
+                      <img
+                        src={comprovanteFotoUrl(e)}
+                        alt={`Cupom da despesa de ${e.categoria}`}
+                        width={56}
+                        height={56}
+                        className="h-14 w-14 rounded object-cover"
+                      />
+                    </button>
                   )}
                 </li>
               ))}
@@ -693,6 +814,13 @@ export const LancamentoDespesasPage: React.FC = () => {
           )}
         </section>
       </main>
+      {comprovanteAberto && (
+        <VisualizarComprovanteModal
+          url={comprovanteAberto.url}
+          titulo={comprovanteAberto.titulo}
+          onFechar={() => setComprovanteAberto(null)}
+        />
+      )}
     </div>
   )
 }
