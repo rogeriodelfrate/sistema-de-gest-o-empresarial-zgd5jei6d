@@ -106,6 +106,9 @@ export default function CustomerForm() {
 
   // Múltiplas Unidades / Endereços
   const [nomeUnidadePrincipal, setNomeUnidadePrincipal] = useState('Matriz / Principal')
+  // Id da linha client_addresses da unidade principal (para o sync ATUALIZAR
+  // em vez de criar duplicata a cada salvar — causa real das 3 linhas FM Anhanguera)
+  const [unidadePrincipalId, setUnidadePrincipalId] = useState<string | null>(null)
   const [temMultiplasUnidades, setTemMultiplasUnidades] = useState(false)
   const [unidadesExtras, setUnidadesExtras] = useState<ClientAddressInput[]>([])
 
@@ -296,6 +299,9 @@ export default function CustomerForm() {
 
           if (addresses.length > 0) {
             const principal = addresses.find((a) => a.e_principal) || addresses[0]
+            // Preserva o id da unidade principal existente: o sync do submit
+            // deve ATUALIZAR a linha em vez de criar duplicata a cada save.
+            setUnidadePrincipalId(principal.id || null)
             setNomeUnidadePrincipal(principal.nome_unidade || 'Matriz / Principal')
 
             if (addresses.length > 1) {
@@ -368,8 +374,20 @@ export default function CustomerForm() {
             vendedor_responsavel: savedVendedorId,
             contato_nome: rec.contato_nome || '',
             codigo_municipio_ibge: rec.codigo_municipio_ibge || '',
-            latitude: typeof rec.latitude === 'number' ? rec.latitude : undefined,
-            longitude: typeof rec.longitude === 'number' ? rec.longitude : undefined,
+            // Pin ajustado vence: se o customers não tem coordenada, usa a da
+            // unidade principal (client_addresses) em vez de re-geocodificar.
+            latitude:
+              typeof rec.latitude === 'number'
+                ? rec.latitude
+                : typeof principal?.latitude === 'number'
+                  ? principal.latitude
+                  : undefined,
+            longitude:
+              typeof rec.longitude === 'number'
+                ? rec.longitude
+                : typeof principal?.longitude === 'number'
+                  ? principal.longitude
+                  : undefined,
           })
         } catch (err) {
           console.error(err)
@@ -549,7 +567,9 @@ export default function CustomerForm() {
           }
         }
 
-        // Dispara geocodificação automática das coordenadas se tiver rua ou CEP
+        // Dispara geocodificação automática das coordenadas se tiver rua ou CEP.
+        // Guarda estrutural: triggerGeocoding NUNCA sobrescreve coordenada já
+        // presente (pin ajustado vence) — nada a fazer aqui além de delegar.
         if (gotData || cleanCep) {
           triggerGeocoding({
             logradouro: resolvedLogradouro,
@@ -568,15 +588,21 @@ export default function CustomerForm() {
     }
   }
 
-  // Geocodificação automática via OpenStreetMap / Nominatim
-  const triggerGeocoding = async (paramsOverride?: {
-    logradouro?: string
-    numero?: string
-    bairro?: string
-    cidade?: string
-    uf?: string
-    cep?: string
-  }) => {
+  // Geocodificação automática via OpenStreetMap / Nominatim.
+  // REGRA ESTRUTURAL: o pin ajustado manualmente pelo usuário é a fonte da
+  // coordenada — geocodificação automática (busca de CNPJ/CEP) NUNCA sobrescreve
+  // uma coordenada já presente (force=true apenas no botão explícito).
+  const triggerGeocoding = async (
+    paramsOverride?: {
+      logradouro?: string
+      numero?: string
+      bairro?: string
+      cidade?: string
+      uf?: string
+      cep?: string
+    },
+    opts?: { force?: boolean },
+  ) => {
     const params = paramsOverride || {
       logradouro: formData.logradouro,
       numero: formData.numero,
@@ -594,11 +620,19 @@ export default function CustomerForm() {
     try {
       const geo = await geocodeAddress(params)
       if (geo) {
-        setFormData((prev) => ({
-          ...prev,
-          latitude: geo.latitude,
-          longitude: geo.longitude,
-        }))
+        setFormData((prev) => {
+          const jaTemCoordenada =
+            typeof prev.latitude === 'number' &&
+            !isNaN(prev.latitude) &&
+            typeof prev.longitude === 'number' &&
+            !isNaN(prev.longitude)
+          if (jaTemCoordenada && !opts?.force) return prev
+          return {
+            ...prev,
+            latitude: geo.latitude,
+            longitude: geo.longitude,
+          }
+        })
         toast({
           title: 'Coordenadas obtidas',
           description: `Lat: ${geo.latitude.toFixed(5)}, Lon: ${geo.longitude.toFixed(5)}`,
@@ -810,6 +844,9 @@ export default function CustomerForm() {
         try {
           const addressesToSync: ClientAddressInput[] = [
             {
+              // Id preservado do load: atualiza a linha principal em vez de
+              // criar duplicata a cada salvamento (correção estrutural)
+              id: unidadePrincipalId || undefined,
               cliente: savedCustomerId,
               nome_unidade: nomeUnidadePrincipal.trim() || 'Matriz / Principal',
               cep: payload.cep,
@@ -1397,8 +1434,14 @@ export default function CustomerForm() {
                           uf: resolved.uf || prev.uf,
                           codigo_municipio_ibge:
                             resolved.codigo_municipio_ibge || prev.codigo_municipio_ibge,
-                          latitude: resolved.latitude ?? prev.latitude,
-                          longitude: resolved.longitude ?? prev.longitude,
+                          latitude:
+                            prev.latitude == null
+                              ? (resolved.latitude ?? prev.latitude)
+                              : prev.latitude,
+                          longitude:
+                            prev.longitude == null
+                              ? (resolved.longitude ?? prev.longitude)
+                              : prev.longitude,
                         }))
                       }}
                       showStatusBanner={false}
@@ -1528,7 +1571,7 @@ export default function CustomerForm() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => triggerGeocoding()}
+                          onClick={() => triggerGeocoding(undefined, { force: true })}
                           disabled={fetchingGeo}
                           className="h-8 text-xs text-slate-700 border-slate-300"
                         >
@@ -1817,8 +1860,15 @@ export default function CustomerForm() {
                                           codigo_municipio_ibge:
                                             resolved.codigo_municipio_ibge ||
                                             u.codigo_municipio_ibge,
-                                          latitude: resolved.latitude ?? u.latitude,
-                                          longitude: resolved.longitude ?? u.longitude,
+                                          // Pin ajustado vence: só preenche se ainda não há coordenada
+                                          latitude:
+                                            u.latitude == null
+                                              ? (resolved.latitude ?? u.latitude)
+                                              : u.latitude,
+                                          longitude:
+                                            u.longitude == null
+                                              ? (resolved.longitude ?? u.longitude)
+                                              : u.longitude,
                                         }
                                       : u,
                                   ),
