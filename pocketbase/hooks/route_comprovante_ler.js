@@ -86,23 +86,46 @@ routerAdd(
         return `${base}/api/files/invoices/${inv.id}/${fotoNome}`
       })()
 
+    // Mesma correção das rotas irmãs (/despesas/comprovante/ler,
+    // /frota/km/ler-painel): chat() do AGENTE valida message como STRING —
+    // o array multimodal derruba a chamada com "user_id and message are
+    // required" (provado em runtime, v0.0.811). Imagem vai por $ai.chat,
+    // formato OpenAI com content parts.
     let result
     try {
-      result = $ai.agent('leitor-comprovantes').chat({
-        user_id: userId,
-        message: [
-          { type: 'text', text: instr },
-          { type: 'image_url', image_url: { url: imageUrl } },
+      result = $ai.chat({
+        model: 'fast',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: instr },
+              { type: 'image_url', image_url: { url: imageUrl } },
+            ],
+          },
         ],
       })
     } catch (err) {
       if (typeof SkipAiConfigError !== 'undefined' && err instanceof SkipAiConfigError) {
         return e.json(503, { error: 'IA temporariamente indisponível' })
       }
+      if (typeof SkipAiError !== 'undefined' && err instanceof SkipAiError) {
+        const status = err.status || 502
+        return e.json(status, {
+          error:
+            status >= 500
+              ? 'leitura temporariamente indisponível — preencha os dados manualmente'
+              : String(err.message || 'falha na leitura do comprovante'),
+        })
+      }
       throw err
     }
 
-    let content = String(result && result.content ? result.content : '').trim()
+    let content = String(
+      result && result.choices && result.choices[0] && result.choices[0].message
+        ? result.choices[0].message.content
+        : '',
+    ).trim()
     if (content.startsWith('```json'))
       content = content
         .replace(/^```json\n?/, '')

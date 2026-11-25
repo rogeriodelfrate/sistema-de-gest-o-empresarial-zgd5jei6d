@@ -81,23 +81,46 @@ routerAdd(
       '- data_despesa: data da compra/serviço em yyyy-mm-dd. Se ilegível, null.\n' +
       '- Responda somente com o JSON.'
 
+    // Causa raiz do 400 "user_id and message are required" (v0.0.811): o
+    // chat() do AGENTE valida message como STRING — o array multimodal
+    // [{text},{image_url}] derruba a chamada mesmo com user_id preenchido
+    // (provado em runtime, log 2026-11-25 12:02Z). O caminho suportado para
+    // imagem é $ai.chat (formato OpenAI, content parts com image_url).
     let result
     try {
-      result = $ai.agent('leitor-comprovantes').chat({
-        user_id: userId,
-        message: [
-          { type: 'text', text: instr },
-          { type: 'image_url', image_url: { url: imageUrl } },
+      result = $ai.chat({
+        model: 'fast',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: instr },
+              { type: 'image_url', image_url: { url: imageUrl } },
+            ],
+          },
         ],
       })
     } catch (err) {
       if (typeof SkipAiConfigError !== 'undefined' && err instanceof SkipAiConfigError) {
         return e.json(503, { error: 'IA temporariamente indisponível' })
       }
+      if (typeof SkipAiError !== 'undefined' && err instanceof SkipAiError) {
+        const status = err.status || 502
+        return e.json(status, {
+          error:
+            status >= 500
+              ? 'leitura temporariamente indisponível — preencha os dados manualmente'
+              : String(err.message || 'falha na leitura do comprovante'),
+        })
+      }
       throw err
     }
 
-    let content = String(result && result.content ? result.content : '').trim()
+    let content = String(
+      result && result.choices && result.choices[0] && result.choices[0].message
+        ? result.choices[0].message.content
+        : '',
+    ).trim()
     if (content.startsWith('```json'))
       content = content
         .replace(/^```json\n?/, '')
