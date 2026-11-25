@@ -284,6 +284,7 @@ export function SortableProposalItemRow({
             onClick={() => onOpenReplaceModal(envIndex, itemIndex)}
             className="h-8 w-8 text-slate-600 hover:text-teal-800 hover:bg-teal-50 border-slate-200 rounded-lg shrink-0"
             title="Trocar item desta posição por outro produto do catálogo"
+            aria-label={`Trocar item ${itemIndex + 1} (${item.nome || 'sem nome'}) por outro do catálogo`}
           >
             <Repeat className="h-3.5 w-3.5" />
           </Button>
@@ -335,6 +336,7 @@ export function SortableProposalItemRow({
               onClick={() => onOpenReplaceModal(envIndex, itemIndex)}
               className="h-8 px-2 text-xs font-semibold text-teal-800 bg-teal-50/70 border-teal-200 hover:bg-teal-100 flex items-center gap-1 rounded-lg"
               title="Trocar item desta posição"
+              aria-label={`Trocar item ${itemIndex + 1} (${item.nome || 'sem nome'}) por outro do catálogo`}
             >
               <Repeat className="h-3.5 w-3.5 text-teal-700" />
               <span>Trocar</span>

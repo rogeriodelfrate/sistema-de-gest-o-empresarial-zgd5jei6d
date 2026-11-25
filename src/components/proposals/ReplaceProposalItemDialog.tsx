@@ -1,4 +1,4 @@
-import React, { useState, useId } from 'react'
+import React, { useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -61,8 +61,11 @@ export function ReplaceProposalItemDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg w-[95vw] p-5 sm:p-6 bg-white border-slate-200 shadow-xl rounded-xl">
+    <Dialog open={open} onOpenChange={onOpenChange} modal={false}>
+      <DialogContent
+        className="max-w-lg w-[95vw] p-5 sm:p-6 bg-white border-slate-200 shadow-xl rounded-xl"
+        onPointerDownOutside={(e) => e.preventDefault()}
+      >
         <DialogHeader className="pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <div className="h-9 w-9 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700 shrink-0">
@@ -80,6 +83,11 @@ export function ReplaceProposalItemDialog({
           </div>
         </DialogHeader>
 
+        {/* Correção: o ProductCombobox portaliza a lista para o document.body, FORA do DialogContent
+            do Radix. Em modo modal o Radix trava o body (pointer-events:none) e trata o clique na
+            lista como "fora do diálogo" — o item nunca ficava selecionado e o botão Confirmar
+            nunca habilitava ("o botão de trocar item não funciona"). Dialog não-modal + prevenção
+            do fechamento por clique externo mantém a escolha funcionando; Escape continua fechando. */}
         <div className="space-y-4 py-2">
           {/* Card do item atual */}
           <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">

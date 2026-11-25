@@ -357,6 +357,9 @@ export function ProductCombobox({
               left: `${coords.left}px`,
               width: `${Math.max(coords.width, 320)}px`,
               zIndex: 9999,
+              // Radix Dialog (modal) aplica pointer-events:none no body enquanto aberto;
+              // sem isto o dropdown portalado dentro de um Dialog não recebe cliques.
+              pointerEvents: 'auto',
             }}
             className="max-h-72 overflow-y-auto rounded-md border border-slate-200 bg-white p-1 text-xs shadow-2xl animate-in fade-in-0 zoom-in-95 duration-100"
           >
