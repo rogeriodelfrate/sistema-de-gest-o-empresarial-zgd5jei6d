@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { formatCurrency } from '@/lib/formatters'
+import { PainelAprovacaoDespesas } from '@/components/operacional/PainelAprovacaoDespesas'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import {
@@ -624,6 +625,11 @@ export const LancamentoDespesasPage: React.FC = () => {
         <section className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm">
           <DespesaForm onGravada={carregar} />
         </section>
+
+        {/* Peça 2 — só gestor/admin (isGestor || isAdmin): lista status lancada,
+            aprova com reembolso sim/não no ato, rejeita; erros de endpoint em
+            MODAL. Decisão some dos pendentes e aparece no histórico do dono. */}
+        <PainelAprovacaoDespesas onDecisao={carregar} />
 
         <section className="space-y-2.5">
           <h2 className="text-sm font-bold text-slate-800 px-1">

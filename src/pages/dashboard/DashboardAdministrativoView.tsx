@@ -85,6 +85,7 @@ import {
   DashboardKpiCard,
 } from '@/components/dashboard/DashboardDrilldownModal'
 import { ProvisionamentoComissoesCard } from '@/components/dashboard/ProvisionamentoComissoesCard'
+import { CardDespesasAprovadas } from '@/components/dashboard/CardDespesasAprovadas'
 import {
   listAllMedicalCertificates,
   acknowledgeMedicalCertificate,
@@ -810,6 +811,10 @@ export function DashboardAdministrativoView() {
             allowStatusActions={isGerencia}
             onRefresh={loadAll}
           />
+
+          {/* PEÇA 2: CARD "DESPESAS APROVADAS" — quem fez, data, valor, quem
+              aprovou, data da aprovação, reembolso (colunas exatas pedidas). */}
+          <CardDespesasAprovadas />
 
           {/* CARDS DE DESTAQUE: 1) Atestados Médicos | 2) Provisão de Férias e 13º (Bloco 2) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2">

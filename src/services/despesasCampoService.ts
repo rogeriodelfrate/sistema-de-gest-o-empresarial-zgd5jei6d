@@ -88,6 +88,10 @@ export interface ExpenseEntry {
   comprovante_leitura_json: string | null
   status: DespesaStatus
   created: string
+  /** Aprovação pelo gestor (peça 2) — gravados server-side pelo hook. */
+  aprovada_por: string | null
+  aprovada_em: string | null
+  reembolso: boolean | null
 }
 
 export interface LeituraComprovante {
@@ -193,6 +197,9 @@ export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | nul
     comprovante_leitura_json: optStr(raw['comprovante_leitura_json']),
     status: isStatus(status) ? status : 'lancada',
     created: str(raw['created']),
+    aprovada_por: optStr(raw['aprovada_por']),
+    aprovada_em: optStr(raw['aprovada_em']),
+    reembolso: typeof raw['reembolso'] === 'boolean' ? raw['reembolso'] : null,
   }
 }
 
@@ -424,6 +431,90 @@ export function useDespesaPropostaOptions(): {
   }, [load])
 
   return { options, loading, reload: load }
+}
+
+/** Resultado da decisão do gestor (rota /backend/v1/despesas/aprovar —
+ * hook expense_aprovacao.js). */
+export interface DespesaDecisaoResultado {
+  ok: boolean
+  ja_aprovada: boolean
+  despesa: {
+    id: string
+    status: DespesaStatus
+    reembolso: boolean
+    aprovada_por: string
+    aprovada_em: string
+  }
+  projeto: { lancado: boolean; motivo: string; projetoId: string }
+}
+
+/** Decisão do gestor sobre uma despesa pendente — SEMPRE pela rota do hook
+ * (a update rule da coleção só permite o dono; aprovada_por/aprovada_em/
+ * reembolso são gravados no servidor). Despesa aprovada com vínculo a
+ * projeto tem o custo computado idempotentemente no backend. */
+export async function decidirDespesa(
+  despesaId: string,
+  decisao: 'aprovada' | 'rejeitada',
+  reembolso: boolean,
+  observacao?: string,
+): Promise<DespesaDecisaoResultado> {
+  const baseUrl = await resolveBackendBaseUrl()
+  const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
+  const res = await fetch(`${baseUrl}/backend/v1/despesas/aprovar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: token },
+    body: JSON.stringify({
+      despesa_id: despesaId,
+      decisao,
+      reembolso,
+      observacao: typeof observacao === 'string' ? observacao : '',
+    }),
+  })
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '')
+    throw new Error(`Falha ao registrar a decisão (${res.status}): ${txt.slice(0, 140)}`)
+  }
+  const dados = (await res.json()) as Partial<DespesaDecisaoResultado>
+  const despesa = isRecord(dados.despesa) ? dados.despesa : {}
+  const projeto = isRecord(dados.projeto) ? dados.projeto : {}
+  return {
+    ok: dados.ok === true,
+    ja_aprovada: dados.ja_aprovada === true,
+    despesa: {
+      id: typeof despesa['id'] === 'string' ? despesa['id'] : despesaId,
+      status: isStatus(despesa['status']) ? despesa['status'] : decisao,
+      reembolso: despesa['reembolso'] === true,
+      aprovada_por: typeof despesa['aprovada_por'] === 'string' ? despesa['aprovada_por'] : '',
+      aprovada_em: typeof despesa['aprovada_em'] === 'string' ? despesa['aprovada_em'] : '',
+    },
+    projeto: {
+      lancado: projeto['lancado'] === true,
+      motivo: typeof projeto['motivo'] === 'string' ? projeto['motivo'] : '',
+      projetoId: typeof projeto['projetoId'] === 'string' ? projeto['projetoId'] : '',
+    },
+  }
+}
+
+/** Painel do gestor: despesas aguardando decisão (status lancada). */
+export async function listarPendentes(): Promise<ExpenseEntry[]> {
+  const list = await pb.collection('expense_entries').getList(1, 60, {
+    sort: '-created',
+    filter: "status = 'lancada'",
+  })
+  return list.items
+    .map((r: Record<string, unknown>) => toExpenseEntry(r))
+    .filter((e: ExpenseEntry | null): e is ExpenseEntry => e !== null)
+}
+
+/** Card do dashboard: despesas de campo APROVADAS (status aprovada). */
+export async function listarDespesasAprovadas(): Promise<ExpenseEntry[]> {
+  const list = await pb.collection('expense_entries').getList(1, 60, {
+    sort: '-aprovada_em',
+    filter: "status = 'aprovada'",
+  })
+  return list.items
+    .map((r: Record<string, unknown>) => toExpenseEntry(r))
+    .filter((e: ExpenseEntry | null): e is ExpenseEntry => e !== null)
 }
 
 /** Histórico em campo: despesas lançadas pelo usuário logado. */
