@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T03:21:09.294Z",
+  "generatedAt": "2026-11-25T03:52:02.769Z",
   "collections": [
     {
       "name": "users",
@@ -12964,6 +12964,68 @@
         "CREATE INDEX `idx_expense_entries_usuario` ON `expense_entries` (`usuario`)",
         "CREATE INDEX `idx_expense_entries_vinculo_proposta` ON `expense_entries` (`vinculo_proposta`)"
       ]
+    },
+    {
+      "name": "auditoria_provedor",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "marcador",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "resumo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_consulta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ambiente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnpj_emitente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "payload_json",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "http_listagem_nfsen",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "http_listagem_nfse",
+          "type": "number",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
     }
   ]
 }
