@@ -64,6 +64,33 @@ import { useAuth } from '@/contexts/AuthContext'
 import { listPriceTables } from '@/services/pricingService'
 import { PriceTableModel } from '@/types/erp'
 
+// Modalidades conhecidas do NOVO cadastro de contratos (campo tipo_contrato).
+// O cartão mostra toda modalidade presente no banco: as conhecidas em ordem fixa
+// com cor própria e qualquer outra (nova) entra com cor do rodízio — nada é escondido.
+const MODALIDADES_CONHECIDAS: Array<{ key: string; label: string; color: string }> = [
+  { key: 'Locação de Equipamentos', label: 'Locação de Equipamentos', color: 'bg-indigo-600' },
+  {
+    key: 'Manutenção Corretiva e Preventiva',
+    label: 'Manutenção Preventiva / Corretiva',
+    color: 'bg-blue-600',
+  },
+  {
+    key: 'Monitoramento de Alarmes e Imagens',
+    label: 'Monitoramento CFTV / Alarme',
+    color: 'bg-emerald-600',
+  },
+  {
+    key: 'Portaria Remota',
+    label: 'Portaria Remota / Controle de Acesso',
+    color: 'bg-amber-600',
+  },
+  { key: 'Fornecimento de Software', label: 'Fornecimento de Software', color: 'bg-violet-600' },
+  { key: 'Alocação de Mão de Obra', label: 'Alocação de Mão de Obra', color: 'bg-cyan-600' },
+  { key: 'Misto', label: 'Misto', color: 'bg-teal-600' },
+  { key: 'Venda com Serviços', label: 'Venda com Serviços', color: 'bg-rose-600' },
+]
+const CORES_EXTRAS = ['bg-fuchsia-600', 'bg-sky-600', 'bg-lime-600', 'bg-orange-600', 'bg-pink-600']
+
 export function DashboardComercialView() {
   const { toast } = useToast()
   const { user, isAdmin, isGestor } = useAuth()
@@ -348,41 +375,36 @@ export function DashboardComercialView() {
   }, [rankingConsultores, commissions])
 
   // 5. Contratos Recorrentes por Modalidade
-  // Modalidade recorrente derivada: o campo modalidade_recorrente está vazio nos contratos
-  // reais, então deriva de tipo_contrato/tipo_locacao. Sem fallback 'Manutenção' — tipo não
-  // reconhecido cai em 'Outra' (nunca inventa modalidade).
+  // Modalidade derivada do dado REAL do cadastro: tipo_contrato (novo cadastro) é a fonte
+  // canônica; modalidade_recorrente antiga e tipo_locacao servem só de fallback. NUNCA
+  // empilha em 'Manutenção': sem tipo classificável o contrato cai em 'Sem modalidade'.
   const derivarModalidadeRecorrente = (c: ContractModel): string => {
     const explicita = ((c as any).modalidade_recorrente || '').trim()
     if (explicita) return explicita
-    const tipo = (c.tipo_contrato || '').toLowerCase()
-    if ((c as any).tipo_locacao === true || tipo.includes('locaç') || tipo.includes('locac')) {
-      return 'Locação'
+    const tipo = (c.tipo_contrato || '').trim()
+    if (tipo === 'Outro') {
+      const outro = ((c as any).tipo_contrato_outro || '').trim()
+      return outro ? `Outro — ${outro}` : 'Outro'
     }
-    if (tipo.includes('monitoramento')) return 'Monitoramento'
-    if (tipo.includes('manuten')) return 'Manutenção'
-    if (tipo.includes('portaria')) return 'Portaria Remota'
-    return 'Outra'
+    if (tipo) return tipo
+    // Legado sem tipo_contrato: usa o flag de locação do cadastro antigo
+    if ((c as any).tipo_locacao === true) return 'Locação de Equipamentos'
+    return 'Sem modalidade'
   }
 
   const contratosAtivos = useMemo(() => contracts.filter((c) => c.status === 'Ativo'), [contracts])
 
   const recorrentesPorModalidade = useMemo(() => {
-    const counts: Record<string, { count: number; valorMensal: number }> = {
-      Locação: { count: 0, valorMensal: 0 },
-      Manutenção: { count: 0, valorMensal: 0 },
-      Monitoramento: { count: 0, valorMensal: 0 },
-      'Portaria Remota': { count: 0, valorMensal: 0 },
-      Outra: { count: 0, valorMensal: 0 },
-    }
-
-    // Contabilizar SOMENTE contratos com status Ativo (Encerrados/Cancelados ficam de fora)
+    // Agrupamento dinâmico: toda modalidade que existir no banco aparece no cartão
+    const counts = new Map<string, { count: number; valorMensal: number }>()
+    // Somente contratos Ativos (Encerrados/Cancelados ficam de fora)
     contratosAtivos.forEach((c) => {
       const mod = derivarModalidadeRecorrente(c)
-      const target = counts[mod] ? mod : 'Outra'
-      counts[target].count += 1
-      counts[target].valorMensal += Number(c.valor_mensal) || 0
+      const cur = counts.get(mod) || { count: 0, valorMensal: 0 }
+      cur.count += 1
+      cur.valorMensal += Number(c.valor_mensal) || 0
+      counts.set(mod, cur)
     })
-
     return counts
   }, [contratosAtivos])
 
@@ -943,7 +965,7 @@ export function DashboardComercialView() {
                   Contratos Recorrentes por Modalidade
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
-                  Locação, manutenção, monitoramento e portaria remota
+                  Tipos do cadastro de contratos ativos (modalidade real)
                 </CardDescription>
               </div>
             </div>
@@ -955,26 +977,44 @@ export function DashboardComercialView() {
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {[
-              { label: 'Locação de Equipamentos', key: 'Locação', color: 'bg-indigo-600' },
-              {
-                label: 'Manutenção Preventiva / Corretiva',
-                key: 'Manutenção',
-                color: 'bg-blue-600',
-              },
-              {
-                label: 'Monitoramento CFTV / Alarme',
-                key: 'Monitoramento',
-                color: 'bg-emerald-600',
-              },
-              {
-                label: 'Portaria Remota / Controle de Acesso',
-                key: 'Portaria Remota',
-                color: 'bg-amber-600',
-              },
-            ].map((m) => {
-              const info = recorrentesPorModalidade[m.key] || { count: 0, valorMensal: 0 }
-              return (
+            {(() => {
+              // Linhas conhecidas (só as que têm contratos), depois modalidades novas
+              // que surgirem no cadastro; 'Sem modalidade' sempre por último.
+              const conhecidas = MODALIDADES_CONHECIDAS.filter(
+                (m) => (recorrentesPorModalidade.get(m.key)?.count ?? 0) > 0,
+              ).map((m) => ({
+                key: m.key,
+                label: m.label,
+                color: m.color,
+                count: recorrentesPorModalidade.get(m.key)?.count ?? 0,
+                valor: recorrentesPorModalidade.get(m.key)?.valorMensal ?? 0,
+              }))
+              const extras = Array.from(recorrentesPorModalidade.entries())
+                .filter(([key]) => !MODALIDADES_CONHECIDAS.some((m) => m.key === key))
+                .sort((a, b) => b[1].count - a[1].count)
+                .map(([key, info], idx) => ({
+                  key,
+                  label: key,
+                  color: CORES_EXTRAS[idx % CORES_EXTRAS.length],
+                  count: info.count,
+                  valor: info.valorMensal,
+                }))
+              const idxSem = extras.findIndex((m) => m.key === 'Sem modalidade')
+              const semModalidade = idxSem >= 0 ? extras.splice(idxSem, 1)[0] : null
+              const linhas = [...conhecidas, ...extras]
+              if (semModalidade)
+                linhas.push({
+                  ...semModalidade,
+                  label: 'Sem modalidade (cadastro incompleto)',
+                })
+              if (linhas.length === 0) {
+                return (
+                  <p className="py-6 text-center text-sm text-slate-400">
+                    Nenhum contrato ativo no período.
+                  </p>
+                )
+              }
+              return linhas.map((m) => (
                 <button
                   key={m.key}
                   type="button"
@@ -988,22 +1028,22 @@ export function DashboardComercialView() {
                         {m.label}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        {info.count} contrato(s) ativo(s) &rarr;
+                        {m.count} contrato(s) ativo(s) &rarr;
                       </p>
                     </div>
                   </div>
                   <div className="text-right flex items-center gap-2">
                     <div>
                       <span className="text-xs font-bold text-slate-900">
-                        {formatCurrency(info.valorMensal)}
+                        {formatCurrency(m.valor)}
                       </span>
                       <p className="text-[10px] text-slate-500">mensal estimado</p>
                     </div>
                     <ChevronRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-indigo-700" />
                   </div>
                 </button>
-              )
-            })}
+              ))
+            })()}
           </CardContent>
         </Card>
 
@@ -1417,7 +1457,7 @@ export function DashboardComercialView() {
         open={drilldownModal === 'contratos_recorrentes'}
         onOpenChange={(open) => !open && setDrilldownModal(null)}
         title="Contratos Recorrentes Ativos"
-        subtitle="Locações, manutenções mensais, monitoramento e portaria remota"
+        subtitle="Agrupados pela modalidade real do cadastro (campo tipo_contrato)"
         data={contratosAtivos}
         columns={[
           {
@@ -1435,6 +1475,15 @@ export function DashboardComercialView() {
               <Badge variant="outline" className="text-[10px]">
                 {derivarModalidadeRecorrente(c)}
               </Badge>
+            ),
+          },
+          {
+            header: 'Tipo (cadastro)',
+            render: (c) => (
+              <span className="text-[11px] text-slate-600">
+                {(c.tipo_contrato || '').trim() ||
+                  ((c as any).tipo_locacao === true ? 'Locação (legado)' : '—')}
+              </span>
             ),
           },
           {
