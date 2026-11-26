@@ -936,18 +936,227 @@ routerAdd(
         `${appHost}/backend/v1/fiscal/nfe/${encodeURIComponent(numProvedorParam)}/danfe`
 
       const tipoDocNome = isServico ? 'NFS-e (Serviços)' : 'NF-e (Materiais)'
-      const numFaturaStr = invoice ? invoice.getString('numero') : ''
       const numNotaStr = numeroNotaFocus ? `nº ${numeroNotaFocus}` : `ref. ${numProvedorParam}`
       const subject = `Documento Fiscal ${tipoDocNome} ${numNotaStr} — RD Engenharia e Segurança`
 
+      // ---- Bloco "processo" (pedido do cliente): mensagem de abertura + dados do processo ----
+      function escHtmlProc(v) {
+        return String(v == null ? '' : v)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+      }
+      function fmtBRLProc(v) {
+        const n = Number(v)
+        if (isNaN(n)) return ''
+        const abs = Math.abs(n).toFixed(2).split('.')
+        const inteira = abs[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+        return (n < 0 ? '-' : '') + 'R$ ' + inteira + ',' + abs[1]
+      }
+      function fmtDataProc(s) {
+        const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+        return m ? m[3] + '/' + m[2] + '/' + m[1] : String(s || '')
+      }
+
+      // Emitente: nome pelo qual o cliente conhece a empresa (texto exato pedido pelo usuário;
+      // a razão social legal em fiscal_settings permanece intocada — é dado da NFS-e)
+      const emitenteNome = 'RDE de Almeida Engenharia e Segurança'
+
+      // Cliente: razão social e nome fantasia (mesma regra de exibição de Propostas & Contratos)
+      let razaoSocial = ''
+      let nomeFantasia = ''
+      let clienteIdProc = invoice
+        ? invoice.getString('cliente') || invoice.getString('cliente_id')
+        : ''
+      if (clienteIdProc && !cliente) {
+        try {
+          cliente = $app.findRecordById('customers', clienteIdProc)
+        } catch (_) {}
+      }
+      if (cliente) {
+        razaoSocial = (
+          cliente.getString('nome_razao') ||
+          cliente.getString('razao_social') ||
+          ''
+        ).trim()
+        nomeFantasia = (cliente.getString('nome_fantasia') || '').trim()
+        if (!clienteIdProc) clienteIdProc = cliente.id
+      }
+
+      // Unidade: endereço de execução da fatura; fallback = endereço principal do cliente
+      let unidadeNome = ''
+      if (invoice) {
+        const enderecoIdProc = invoice.getString('endereco_execucao')
+        if (enderecoIdProc) {
+          try {
+            unidadeNome = (
+              $app.findRecordById('client_addresses', enderecoIdProc).getString('nome_unidade') ||
+              ''
+            ).trim()
+          } catch (_) {}
+        }
+      }
+      if (!unidadeNome && clienteIdProc) {
+        try {
+          const ends = $app.findRecordsByFilter(
+            'client_addresses',
+            "cliente = '" + clienteIdProc + "' && e_principal = true",
+            '-created',
+            1,
+          )
+          if (ends && ends.length > 0) {
+            unidadeNome = (ends[0].getString('nome_unidade') || '').trim()
+          }
+        } catch (_) {}
+      }
+
+      // Proposta de origem: número e assunto/título (link direto, via contrato, ou observações)
+      let propNumero = ''
+      let propTitulo = ''
+      if (invoice) {
+        // Fatura filha (desdobramento): dados de processo ficam na fatura-mãe
+        let faturaProc = invoice
+        const faturaPaiId = invoice.getString('fatura_pai')
+        if (faturaPaiId) {
+          try {
+            faturaProc = $app.findRecordById('invoices', faturaPaiId)
+          } catch (_) {}
+        }
+        const propIdProc =
+          faturaProc.getString('link_proposta') || invoice.getString('link_proposta')
+        if (propIdProc) {
+          try {
+            const propostaProc = $app.findRecordById('proposals', propIdProc)
+            propNumero = (propostaProc.getString('numero') || '').trim()
+            propTitulo = (propostaProc.getString('descricao') || '').trim()
+          } catch (_) {}
+        }
+        if (!propNumero) {
+          const contratoIdProc =
+            faturaProc.getString('contrato_id') || invoice.getString('contrato_id')
+          if (contratoIdProc) {
+            try {
+              const contr = $app.findRecordById('contracts', contratoIdProc)
+              const pidContr = contr.getString('link_proposta') || contr.getString('proposta')
+              if (pidContr) {
+                try {
+                  const propostaProc = $app.findRecordById('proposals', pidContr)
+                  propNumero = (propostaProc.getString('numero') || '').trim()
+                  propTitulo = (propostaProc.getString('descricao') || '').trim()
+                } catch (_) {}
+              }
+            } catch (_) {}
+          }
+        }
+        if (!propNumero) {
+          // Fallback: "Referente à Proposta Comercial PRP-258/26 — TÍTULO" nas observações (da fatura ou da mãe)
+          const obsProc = String(
+            (invoice.getString('observacoes') || '') +
+              ' ' +
+              (faturaProc.getString('observacoes') || ''),
+          )
+          const mObs = obsProc.match(/Proposta(?:\s+Comercial)?\s+([A-Za-z0-9.\-\/]+)/i)
+          if (mObs) {
+            propNumero = mObs[1]
+            const mTit = obsProc.match(/—\s*([^|\n\r]+)/)
+            if (mTit) propTitulo = mTit[1].trim()
+          }
+        }
+      }
+
+      const valorTotalProc = invoice ? invoice.getFloat('valor') : 0
+
+      // Vencimentos: duplicatas_json; fallback pagamento_parcelas_json; fallback vencimento único
+      const linhasVenc = []
+      if (invoice) {
+        try {
+          const dups = JSON.parse(invoice.getString('duplicatas_json') || '[]')
+          if (Array.isArray(dups)) {
+            for (let i = 0; i < dups.length; i++) {
+              const d = dups[i] || {}
+              const dt = fmtDataProc(d.data_vencimento || d.data || d.vencimento)
+              const vl = fmtBRLProc(d.valor != null ? d.valor : d.valor_parcela)
+              if (dt && vl) {
+                linhasVenc.push(
+                  '<li style="margin: 0 0 4px;">' +
+                    (d.numero ? escHtmlProc('Parcela ' + d.numero) + ' — ' : '') +
+                    escHtmlProc(dt) +
+                    ' — ' +
+                    escHtmlProc(vl) +
+                    '</li>',
+                )
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if (linhasVenc.length === 0 && invoice) {
+        try {
+          const pars = JSON.parse(invoice.getString('pagamento_parcelas_json') || '[]')
+          if (Array.isArray(pars)) {
+            for (let i = 0; 0 === 0 && i < pars.length; i++) {
+              const p = pars[i] || {}
+              const dt = fmtDataProc(p.data_vencimento || p.data || p.vencimento)
+              const vl = fmtBRLProc(p.valor != null ? p.valor : p.valor_parcela)
+              if (dt && vl) {
+                linhasVenc.push(
+                  '<li style="margin: 0 0 4px;">' +
+                    escHtmlProc(dt) +
+                    ' — ' +
+                    escHtmlProc(vl) +
+                    '</li>',
+                )
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if (linhasVenc.length === 0 && invoice) {
+        const dv = fmtDataProc(invoice.getString('data_vencimento'))
+        const vlU = fmtBRLProc(valorTotalProc)
+        if (dv && vlU) {
+          linhasVenc.push(
+            '<li style="margin: 0 0 4px;">' + escHtmlProc(dv) + ' — ' + escHtmlProc(vlU) + '</li>',
+          )
+        }
+      }
+
+      function linhaProcesso(rotulo, valor) {
+        if (!valor) return ''
+        return (
+          '<p style="margin: 0 0 6px; font-size: 13px;"><strong>' +
+          rotulo +
+          ':</strong> ' +
+          escHtmlProc(valor) +
+          '</p>'
+        )
+      }
+
+      let blocoProcesso =
+        '<p style="font-size: 14px; line-height: 1.6;">Você está recebendo uma nota fiscal de <strong>' +
+        escHtmlProc(emitenteNome) +
+        '</strong>, referente ao seguinte processo:</p>' +
+        '<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 20px 0;">'
+      blocoProcesso += linhaProcesso('Razão Social', razaoSocial)
+      blocoProcesso += linhaProcesso('Nome Fantasia', nomeFantasia)
+      blocoProcesso += linhaProcesso('Unidade', unidadeNome)
+      blocoProcesso += linhaProcesso('Número da Proposta', propNumero)
+      blocoProcesso += linhaProcesso('Assunto / Título da Proposta', propTitulo)
+      blocoProcesso += linhaProcesso('Valor Total', fmtBRLProc(valorTotalProc))
+      if (linhasVenc.length > 0) {
+        blocoProcesso +=
+          '<p style="margin: 0 0 6px; font-size: 13px;"><strong>Vencimentos:</strong></p>' +
+          '<ul style="margin: 0; padding-left: 18px; font-size: 13px;">' +
+          linhasVenc.join('') +
+          '</ul>'
+      }
+      blocoProcesso += '</div>'
+
       const htmlBody = `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 620px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
-          <h2 style="color: #0f172a; margin-top: 0; font-size: 20px;">Documento Fiscal Disponível</h2>
+          ${blocoProcesso}
           <p style="font-size: 14px; line-height: 1.6;">
-            Olá, <strong>${clienteNome || 'Cliente'}</strong>.
-          </p>
-          <p style="font-size: 14px; line-height: 1.6;">
-            Disponibilizamos o documento fiscal eletrônico (${tipoDocNome}) emitido pela <strong>RD Engenharia e Segurança</strong>${numFaturaStr ? ` referente à fatura <strong>${numFaturaStr}</strong>` : ''}.
+            Disponibilizamos o documento fiscal eletrônico (${tipoDocNome}) emitido pela <strong>RD Engenharia e Segurança</strong>.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 20px 0;">
             <p style="margin: 0 0 6px; font-size: 13px;"><strong>Tipo de Documento:</strong> ${tipoDocNome}</p>
