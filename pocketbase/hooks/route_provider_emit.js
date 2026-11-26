@@ -257,6 +257,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       delete p.tipo_imunidade
       delete p.codigo_imunidade
     }
+    // FIX E0160 (v0.0.828): canoniza a situação perante o Simples Nacional (opSimpNac) da DPS
+    // no PONTO DE MONTAGEM DO PAYLOAD (mesma correção já validada em lib_nfse_nacional.js).
+    // A emitente é OPTANTE do Simples e NÃO é MEI (BrasilAPI: opcao_pelo_simples=true,
+    // opcao_pelo_mei=false); o leiaute Focus /v2/nfsen carrega isso em
+    // codigo_opcao_simples_nacional (1=Não Optante, 2=MEI, 3=Optante ME/SME) e DEVE ir como
+    // STRING '3' — sair como número ou ausente faz a DPS nascer opSimpNac=1 (Não Optante) e a
+    // SEFAZ rejeita com E0160. Canonizado AQUI (único ponto que monta o payload) para valer
+    // tanto na emissão inicial quanto no "Tentar Novamente".
+    p.codigo_opcao_simples_nacional = '3'
+    p.optante_simples_nacional = '3'
+    console.log(
+      '[NFSEN][SIMPLES] opSimpNac canonizado para 3 (Optante ME/SME): optante_simples_nacional=' +
+        p.optante_simples_nacional +
+        ' codigo_opcao_simples_nacional=' +
+        p.codigo_opcao_simples_nacional,
+    )
     const isSimples =
       String(p.optante_simples_nacional) !== '1' ||
       String(p.codigo_opcao_simples_nacional || '') === '3'
