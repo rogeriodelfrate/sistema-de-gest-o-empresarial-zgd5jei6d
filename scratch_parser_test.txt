@@ -1,0 +1,9 @@
+beta
+>>>>>>> SEARCH
+gamma
+=======
+REPLACED
+=======
+beta
+>>>>>>> SEARCH
+gamma
