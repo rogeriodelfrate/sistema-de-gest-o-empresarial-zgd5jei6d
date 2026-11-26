@@ -160,6 +160,17 @@ export default function CustomerForm() {
       } else {
         if (isEditing && id) {
           await pb.collection('customers').update(id, { latitude: lat, longitude: lng })
+          // Endereço único: a unidade principal (client_addresses) é a fonte da
+          // coordenada para navegação e cruzamento de ponto. Sem este update,
+          // o pin ajustado só chegava ao client_addresses via sync do submit —
+          // e cadastros com 1 endereço ficavam sem o efeito imediato que as
+          // unidades extras (2+ endereços) já tinham. O pin do usuário é a
+          // fonte: geocodificação nunca sobrescreve (regra v0.0.816 mantida).
+          if (unidadePrincipalId) {
+            await pb
+              .collection('client_addresses')
+              .update(unidadePrincipalId, { latitude: lat, longitude: lng })
+          }
         }
         applyPinToState(lat, lng)
         if (!isEditing) {
