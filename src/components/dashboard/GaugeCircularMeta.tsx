@@ -32,24 +32,32 @@ export function hexPorAtingimento(percentual: number): string {
 /**
  * Medidor circular de meta com ponteiro dinâmico (agulha) sobre arco de 270°.
  * Substitui a antiga barra horizontal de percentual de meta.
+ *
+ * Orientação pedida pelo usuário: o arco INICIA no topo à DIREITA (-45°) e varre
+ * passando por baixo até o topo à ESQUERDA (225°). Assim, nas faixas altas
+ * (91–100%) o ponteiro aponta para cima/esquerda-cima, nunca para baixo.
  */
 export function GaugeCircularMeta({ percentual, size = 140, className }: GaugeCircularMetaProps) {
   const viewbox = 120
   const cx = 60
-  const cy = 62
+  const cy = 66
   const r = 44
 
-  // Arco de 270°: começa a 135° (canto inferior esquerdo) e termina a 405° (=45°, canto inferior direito)
   const grauParaPonto = (grau: number) => {
     const rad = (grau * Math.PI) / 180
     return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) }
   }
-  const inicio = grauParaPonto(135)
-  const fim = grauParaPonto(45)
+
+  // Arco de 270°: começa a -45° (topo direito) e termina a 225° (topo esquerdo), varrendo por baixo
+  const inicio = grauParaPonto(-45)
+  const fim = grauParaPonto(225)
   const arcoPath = `M ${inicio.x} ${inicio.y} A ${r} ${r} 0 1 1 ${fim.x} ${fim.y}`
 
   const frac = Math.min(Math.max(percentual, 0), 100) / 100
-  const anguloAgulha = frac * 270 - 135 // agulha desenhada apontando para cima, rotacionada
+  // Ângulo alvo da agulha: -45° (0%) até 225° (100%), no mesmo sentido do arco
+  const anguloAlvo = -45 + frac * 270
+  // Agulha é desenhada apontando para cima (270°); rotaciona até o ângulo alvo
+  const anguloAgulha = anguloAlvo - 270
   const cor = hexPorAtingimento(percentual)
   const segura = percentual >= 0 && Number.isFinite(percentual)
 
@@ -75,8 +83,8 @@ export function GaugeCircularMeta({ percentual, size = 140, className }: GaugeCi
         strokeDasharray={`${frac * 100} 100`}
         style={{ transition: 'stroke 500ms ease, stroke-dasharray 700ms ease' }}
       />
-      {/* Marcas de escala (0%, 50%, 100%) */}
-      {[135, 270, 405].map((grau) => {
+      {/* Marcas de escala (0%, 50%, 100%) — 0% topo direito, 50% embaixo, 100% topo esquerdo */}
+      {[-45, 90, 225].map((grau) => {
         const p1 = grauParaPonto(grau)
         const rad = (grau * Math.PI) / 180
         const p2 = { x: cx + (r - 8) * Math.cos(rad), y: cy + (r - 8) * Math.sin(rad) }
@@ -113,11 +121,11 @@ export function GaugeCircularMeta({ percentual, size = 140, className }: GaugeCi
         <circle cx={cx} cy={cy - (r - 6)} r={2.5} fill={cor} />
       </g>
       <circle cx={cx} cy={cy} r={5} fill="#1e293b" />
-      {/* Percentual no vão inferior do arco */}
-      <text x={cx} y={98} textAnchor="middle" fontSize={17} fontWeight={700} fill={cor}>
+      {/* Percentual no vão superior do arco (a agulha nunca aponta para o topo-centro) */}
+      <text x={cx} y={cy - 22} textAnchor="middle" fontSize={16} fontWeight={700} fill={cor}>
         {segura ? `${percentual}%` : '—'}
       </text>
-      <text x={cx} y={109} textAnchor="middle" fontSize={7.5} fill="#64748b">
+      <text x={cx} y={cy - 12} textAnchor="middle" fontSize={7} fill="#64748b">
         Meta
       </text>
     </svg>
