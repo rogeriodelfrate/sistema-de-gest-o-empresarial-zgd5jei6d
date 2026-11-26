@@ -1,6 +1,135 @@
-// pocketbase/hooks/route_provider_emit.js=======
+>>>>>>> SEARCH
+        email_tomador: tomadorEnvio.email || '',
+=======
+        // v0.0.840: tomadorEnvio NÃO tem mais o campo email — sai vazio para a Focus
+        // NÃO disparar o e-mail paralelo dela (nosso envio é pelo SMTP próprio).
+        email_tomador: tomadorEnvio.email || '',
+
+    // =========================================================================
+    // GUARDA DE ORDEM PÚBLICA (REGRA PERMANENTE DO USUÁRIO):
+    // Em faturas bipartidas (materiais + serviços), a emissão da nota de
+    // MATERIAIS DEVE SER SEMPRE PRIMEIRO, e a nota de SERVIÇO DEPOIS.
+    // O sistema RECUSA emitir a NFS-e de serviços enquanto a NF-e de materiais
+    // da mesma fatura não estiver comprovadamente AUTORIZADA na SEFAZ/Focus.
+    // =========================================================================
+    const isBipartidaFatura =
+      hasAmbos ||
+      (invoice.getFloat('valor_produtos') > 0 && invoice.getFloat('valor_servicos') > 0) ||
+      (itensProdutos.length > 0 && itensServicos.length > 0) ||
+      invoice.getString('nota_divisao') === 'mae'
+
+    // Se o pedido for explicitamente ou resolvido como 'servico' numa fatura bipartida:
+    if (
+      isBipartidaFatura &&
+      (targetTipo === 'servico' || (targetTipo === 'auto' && itensProdutos.length > 0))
+    ) {
+      // Se a NF-e de materiais NÃO estiver autorizada, BLOQUEAR E RECUSAR
+      if (!autorizadaNfeInfo) {
+        const msgOrdemPublica =
+          'A nota de materiais deve ser emitida primeiro. Em atendimento à ordem fiscal pública, ' +
+          'a NF-e de materiais precisa estar autorizada antes da emissão da NFS-e de serviços da fatura ' +
+          (invoice.getString('numero') || '') +
+          '.'
+        registrarFalhaFatura(invoice, 'Validação de Ordem Fiscal', msgOrdemPublica)
+        return e.json(400, {
+          ok: false,
+          error: msgOrdemPublica,
+          ordem_bloqueada: true,
       return payloadCopy
     }
+=======
+>>>>>>> SEARCH
+=======
+      return payloadCopy
+    }
+=======
+>>>>>>> SEARCH
+        email_tomador: tomadorEnvio.email || '',
+=======
+        // v0.0.840: tomadorEnvio NÃO tem mais o campo email — sai vazio para a Focus
+        // NÃO disparar o e-mail paralelo dela (nosso envio é pelo SMTP próprio).
+        email_tomador: tomadorEnvio.email || '',
+
+    // =========================================================================
+    // GUARDA DE ORDEM PÚBLICA (REGRA PERMANENTE DO USUÁRIO):
+    // Em faturas bipartidas (materiais + serviços), a emissão da nota de
+    // MATERIAIS DEVE SER SEMPRE PRIMEIRO, e a nota de SERVIÇO DEPOIS.
+    // O sistema RECUSA emitir a NFS-e de serviços enquanto a NF-e de materiais
+    // da mesma fatura não estiver comprovadamente AUTORIZADA na SEFAZ/Focus.
+    // =========================================================================
+    const isBipartidaFatura =
+      hasAmbos ||
+      (invoice.getFloat('valor_produtos') > 0 && invoice.getFloat('valor_servicos') > 0) ||
+      (itensProdutos.length > 0 && itensServicos.length > 0) ||
+      invoice.getString('nota_divisao') === 'mae'
+
+    // Se o pedido for explicitamente ou resolvido como 'servico' numa fatura bipartida:
+    if (
+      isBipartidaFatura &&
+      (targetTipo === 'servico' || (targetTipo === 'auto' && itensProdutos.length > 0))
+    ) {
+      // Se a NF-e de materiais NÃO estiver autorizada, BLOQUEAR E RECUSAR
+      if (!autorizadaNfeInfo) {
+        const msgOrdemPublica =
+          'A nota de materiais deve ser emitida primeiro. Em atendimento à ordem fiscal pública, ' +
+          'a NF-e de materiais precisa estar autorizada antes da emissão da NFS-e de serviços da fatura ' +
+          (invoice.getString('numero') || '') +
+          '.'
+        registrarFalhaFatura(invoice, 'Validação de Ordem Fiscal', msgOrdemPublica)
+        return e.json(400, {
+          ok: false,
+          error: msgOrdemPublica,
+          ordem_bloqueada: true,
+          requer: 'nfe_materiais_autorizada',
+        })
+      }
+    }
+=======// Endpoint oficial para emissão de notas fiscais via provedor (Focus NFe, Nuvem Fiscal, etc.)
+=======
+=======
+      return payloadCopy
+    }
+
+    // =========================================================================
+    // GUARDA DE ORDEM PÚBLICA (REGRA PERMANENTE DO USUÁRIO):
+    // Em faturas bipartidas (materiais + serviços), a emissão da nota de
+    // MATERIAIS DEVE SER SEMPRE PRIMEIRO, e a nota de SERVIÇO DEPOIS.
+    // O sistema RECUSA emitir a NFS-e de serviços enquanto a NF-e de materiais
+    // da mesma fatura não estiver comprovadamente AUTORIZADA na SEFAZ/Focus.
+    // =========================================================================
+    const isBipartidaFatura =
+      hasAmbos ||
+      (invoice.getFloat('valor_produtos') > 0 && invoice.getFloat('valor_servicos') > 0) ||
+      (itensProdutos.length > 0 && itensServicos.length > 0) ||
+      invoice.getString('nota_divisao') === 'mae'
+
+    // Se o pedido for explicitamente ou resolvido como 'servico' numa fatura bipartida:
+    if (
+      isBipartidaFatura &&
+      (targetTipo === 'servico' || (targetTipo === 'auto' && itensProdutos.length > 0))
+    ) {
+      // Se a NF-e de materiais NÃO estiver autorizada, BLOQUEAR E RECUSAR
+      if (!autorizadaNfeInfo) {
+        const msgOrdemPublica =
+          'A nota de materiais deve ser emitida primeiro. Em atendimento à ordem fiscal pública, ' +
+          'a NF-e de materiais precisa estar autorizada antes da emissão da NFS-e de serviços da fatura ' +
+          (invoice.getString('numero') || '') +
+          '.'
+        registrarFalhaFatura(invoice, 'Validação de Ordem Fiscal', msgOrdemPublica)
+        return e.json(400, {
+          ok: false,
+          error: msgOrdemPublica,
+          ordem_bloqueada: true,
+      return payloadCopy
+    }
+=======
+>>>>>>> SEARCH
+        email_tomador: tomadorEnvio.email || '',
+=======
+        // v0.0.840: tomadorEnvio NÃO tem mais o campo email — sai vazio para a Focus
+        // NÃO disparar o e-mail paralelo dela (nosso envio é pelo SMTP próprio).
+        email_tomador: tomadorEnvio.email || '',
+=======
 =======
 >>>>>>> SEARCH
         email_tomador: tomadorEnvio.email || '',
