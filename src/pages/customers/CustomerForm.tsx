@@ -166,10 +166,23 @@ export default function CustomerForm() {
           // e cadastros com 1 endereço ficavam sem o efeito imediato que as
           // unidades extras (2+ endereços) já tinham. O pin do usuário é a
           // fonte: geocodificação nunca sobrescreve (regra v0.0.816 mantida).
-          if (unidadePrincipalId) {
+          // Fallback de robustez: se o load não resolveu o id da unidade
+          // principal (falha transitória na listagem), busca na hora — o pin
+          // ajustado NUNCA pode chegar só ao customers e deixar a unidade
+          // (fonte da coordenada para navegação) para trás.
+          let alvoUnidadeId = unidadePrincipalId
+          if (!alvoUnidadeId) {
+            try {
+              const alvo = escolherUnidadePrincipal(await listClientAddresses(id))
+              alvoUnidadeId = alvo?.id || null
+            } catch {
+              alvoUnidadeId = null
+            }
+          }
+          if (alvoUnidadeId) {
             await pb
               .collection('client_addresses')
-              .update(unidadePrincipalId, { latitude: lat, longitude: lng })
+              .update(alvoUnidadeId, { latitude: lat, longitude: lng })
           }
         }
         applyPinToState(lat, lng)
