@@ -11,12 +11,19 @@ export interface LiveCameraCaptureModalProps {
   onClose: () => void
   onCapture: (photoDataUrl: string, geo?: GeoLocationResult, timestamp?: string) => void
   title?: string
+  /**
+   * false (padrão): renderiza SEM portal (fluxo normal, dentro do Dialog).
+   * true: portal em document.body — apenas para quem abria fora de Dialog e
+   * dependia do portal (fluxo de OS). Comportamento antigo preservado.
+   */
+  portal?: boolean
 }
 
 export default function LiveCameraCaptureModal({
   open,
   onCapture,
   onClose,
+  portal = false,
   title = 'Foto ao Vivo da OS (Câmera do Celular)',
 }: LiveCameraCaptureModalProps) {
   const { toast } = useToast()
@@ -478,7 +485,7 @@ export default function LiveCameraCaptureModal({
     </div>
   )
 
-  if (typeof document !== 'undefined' && document.body) {
+  if (portal && typeof document !== 'undefined' && document.body) {
     return createPortal(modalContent, document.body)
   }
 

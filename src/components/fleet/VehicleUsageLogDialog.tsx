@@ -3067,7 +3067,8 @@ export default function VehicleUsageLogDialog({
         </DialogContent>
       </Dialog>
 
-      {/* Modal de Câmera ao vivo para fotos de avarias */}
+      {/* Modal de Câmera ao vivo para fotos de avarias — dentro do Dialog pai
+          (sem portal): o clique de confirmar não se perde atrás do Radix */}
       <LiveCameraCaptureModal
         open={cameraModalOpen}
         onClose={() => setCameraModalOpen(false)}

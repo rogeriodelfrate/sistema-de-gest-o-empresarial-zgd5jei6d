@@ -38,7 +38,8 @@ import {
   ActiveVehicleSession,
 } from '@/services/vehicleFleetService'
 import { lerKmDoPainel, LeituraKmPainel } from '@/services/leituraKmPainelService'
-import { comprimirImagemParaDataUrl } from '@/lib/imagem'
+import { validarReciboAbastecimento } from '@/services/validarReciboService'
+import { comprimirImagemParaDataUrl, fileToDataUrl } from '@/lib/imagem'
 import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
@@ -76,6 +77,7 @@ export default function VehicleRefuelingDialog({
   const [postoCombustivel, setPostoCombustivel] = useState('')
   const [observacoes, setObservacoes] = useState('')
   const [fotoRecibo, setFotoRecibo] = useState<string | null>(null) // dataUrl
+  const [validandoRecibo, setValidandoRecibo] = useState(false)
   const [saving, setSaving] = useState(false)
 
   // Camera modal & file input — 'recibo' | 'painel' (foto p/ leitura do km)
@@ -163,32 +165,70 @@ export default function VehicleRefuelingDialog({
     }
   }
 
-  // Foto ao vivo via câmera
-  const handleCaptureLivePhoto = (photoDataUrl: string) => {
-    if (cameraModalOpen === 'painel') {
-      setFotoPainel(photoDataUrl)
-      setLeituraKm(null)
-      setErroLeituraKm(null)
-      toast({ title: 'Foto do painel anexada! Toque em "Ler km pela foto".' })
-      return
+  // Anexa/valida a foto do recibo: comprime (v0.0.813) e passa pela
+  // validação de conteúdo (rota /frota/abastecimento/validar-recibo, irmã
+  // da leitura de km) — foto que NÃO é recibo de posto é recusada com
+  // aviso, em vez de aceitar qualquer imagem como comprovante.
+  const validarFotoRecibo = async (dataUrl: string) => {
+    setValidandoRecibo(true)
+    try {
+      const comprimida = await comprimirImagemParaDataUrl(dataUrl)
+      setFotoRecibo(comprimida) // preview imediato enquanto a IA confere
+      const res = await validarReciboAbastecimento(comprimida)
+      if (res.cupom_posto) {
+        toast({ title: 'Foto do recibo anexada e verificada!' })
+      } else {
+        setFotoRecibo(null)
+        toast({
+          title: 'Esta foto não parece um recibo de posto',
+          description:
+            (res.motivo ? res.motivo + ' — ' : '') +
+            'Anexe a foto do cupom/recibo do abastecimento.',
+          variant: 'destructive',
+        })
+      }
+    } catch {
+      // Validador indisponível: não trava o trabalho em campo — avisa e segue.
+      toast({
+        title: 'Não foi possível verificar o recibo agora',
+        description: 'A foto foi anexada, mas confira se é o cupom do posto.',
+        variant: 'destructive',
+      })
+    } finally {
+      setValidandoRecibo(false)
     }
-    setFotoRecibo(photoDataUrl)
-    toast({ title: 'Foto do recibo anexada!' })
   }
 
-  // Upload de foto do recibo
+  // Foto ao vivo via câmera — recibo passa pela validação; painel só anexa.
+  // Ambas comprimem no anexo (foto em resolução cheia não renderiza bem no
+  // preview de celular e estoura payload — mesma correção da v0.0.813).
+  const handleCaptureLivePhoto = (photoDataUrl: string) => {
+    const modo = cameraModalOpen
+    setCameraModalOpen(false)
+    if (modo === 'painel') {
+      void (async () => {
+        try {
+          const comprimida = await comprimirImagemParaDataUrl(photoDataUrl)
+          setFotoPainel(comprimida)
+        } catch {
+          setFotoPainel(photoDataUrl)
+        }
+        setLeituraKm(null)
+        setErroLeituraKm(null)
+        toast({ title: 'Foto do painel anexada! Toque em "Ler km pela foto".' })
+      })()
+      return
+    }
+    void validarFotoRecibo(photoDataUrl)
+  }
+
+  // Upload de foto do recibo (galeria)
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = (ev) => {
-      const result = ev.target?.result as string
-      if (result) {
-        setFotoRecibo(result)
-        toast({ title: 'Foto do recibo carregada!' })
-      }
-    }
-    reader.readAsDataURL(file)
+    fileToDataUrl(file)
+      .then((dataUrl) => validarFotoRecibo(dataUrl))
+      .catch(() => toast({ title: 'Erro ao carregar foto', variant: 'destructive' }))
     e.target.value = ''
   }
 
@@ -196,17 +236,19 @@ export default function VehicleRefuelingDialog({
   const handleFileSelectPainel = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = (ev) => {
-      const result = ev.target?.result as string
-      if (result) {
-        setFotoPainel(result)
+    fileToDataUrl(file)
+      .then(async (dataUrl) => {
+        try {
+          const comprimida = await comprimirImagemParaDataUrl(dataUrl)
+          setFotoPainel(comprimida)
+        } catch {
+          setFotoPainel(dataUrl)
+        }
         setLeituraKm(null)
         setErroLeituraKm(null)
         toast({ title: 'Foto do painel anexada! Toque em "Ler km pela foto".' })
-      }
-    }
-    reader.readAsDataURL(file)
+      })
+      .catch(() => toast({ title: 'Erro ao carregar foto', variant: 'destructive' }))
     e.target.value = ''
   }
 
@@ -732,18 +774,28 @@ export default function VehicleRefuelingDialog({
 
               {fotoRecibo ? (
                 <div className="relative rounded-xl overflow-hidden border border-amber-300 aspect-16/9 bg-black/90 flex items-center justify-center">
+                  {validandoRecibo && (
+                    <span className="absolute top-2 left-2 z-10 flex items-center gap-1.5 text-[11px] font-bold text-amber-900 bg-amber-100 px-2.5 py-1 rounded-md">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Verificando a foto...
+                    </span>
+                  )}
+                  {/* Preview imediato da foto anexada (corrige "a foto do
+                      painel/recibo não fica visível em lugar nenhum") */}
                   <img
                     src={fotoRecibo}
-                    alt="Recibo do abastecimento"
+                    alt="Recibo do abastecimento anexado"
+                    width={1280}
+                    height={720}
                     className="max-h-full max-w-full object-contain"
                   />
                   <button
                     type="button"
                     onClick={() => setFotoRecibo(null)}
+                    aria-label="Remover a foto do recibo e tirar outra"
                     className="absolute top-2 right-2 p-2 bg-rose-600/90 hover:bg-rose-700 text-white rounded-full transition-all"
                     title="Remover e tirar outra foto"
                   >
-                    <X className="h-5 w-5" />
+                    <X className="h-5 w-5" aria-hidden="true" />
                   </button>
                 </div>
               ) : (
@@ -788,6 +840,13 @@ export default function VehicleRefuelingDialog({
               />
             </div>
 
+            {/* Motivo claro do desabilitado — corrige "botão de concluir não
+                estava habilitado sem indicar por quê" */}
+            {!fotoRecibo && (
+              <p className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-center">
+                Para salvar, anexe a foto do recibo/cupom do posto (botão acima).
+              </p>
+            )}
             <DialogFooter className="gap-3 pt-3 flex-col sm:flex-row pb-1 sm:pb-0">
               <Button
                 type="submit"
@@ -816,7 +875,9 @@ export default function VehicleRefuelingDialog({
         </DialogContent>
       </Dialog>
 
-      {/* Modal de Câmera ao Vivo — foto do recibo OU foto do painel (mesma câmera) */}
+      {/* Modal de Câmera ao Vivo — foto do recibo OU foto do painel (mesma câmera).
+          Sem modal={true}: o portal da câmera não fecha por trás do Dialog pai e
+          o clique de "Confirmar" não some (corrige "saíu da tela e não salvou"). */}
       <LiveCameraCaptureModal
         open={cameraModalOpen !== false}
         onClose={() => setCameraModalOpen(false)}

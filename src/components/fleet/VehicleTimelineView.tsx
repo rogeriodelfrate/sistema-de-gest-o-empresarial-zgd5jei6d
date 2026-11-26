@@ -843,13 +843,41 @@ export default function VehicleTimelineView({
                           </div>
                         )}
 
-                        {/* Foto do Recibo */}
+                        {/* Foto do Recibo — thumbnail VISÍVEL + botão ampliar
+                            (corrige "a foto do recibo não fica visível em
+                            lugar nenhum" no abastecimento salvo) */}
                         {item.foto_recibo && (
-                          <div className="pt-1 flex items-center gap-2">
-                            <span className="text-[11px] font-semibold text-amber-950 flex items-center gap-1">
-                              <Receipt className="h-3.5 w-3.5 text-amber-700" /> Comprovante /
-                              Recibo:
-                            </span>
+                          <div className="pt-1 flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const fullUrl = resolveFleetFileUrl(
+                                  'vehicle_refuelings',
+                                  item.id,
+                                  item.foto_recibo!,
+                                )
+                                handleOpenPhoto(
+                                  fullUrl,
+                                  `Recibo de Abastecimento - ${item.veiculoPlaca}`,
+                                )
+                              }}
+                              aria-label="Ampliar a foto do recibo do abastecimento"
+                              className="shrink-0 rounded-lg overflow-hidden border border-amber-300 bg-white hover:ring-2 hover:ring-amber-400 transition-all"
+                              title="Ampliar foto do recibo"
+                            >
+                              <img
+                                src={resolveFleetFileUrl(
+                                  'vehicle_refuelings',
+                                  item.id,
+                                  item.foto_recibo!,
+                                )}
+                                alt={`Recibo do abastecimento do veículo ${item.veiculoPlaca}`}
+                                width={112}
+                                height={84}
+                                loading="lazy"
+                                className="h-[84px] w-[112px] object-cover"
+                              />
+                            </button>
                             <Button
                               type="button"
                               size="sm"
@@ -867,7 +895,7 @@ export default function VehicleTimelineView({
                               }}
                               className="h-7 text-xs bg-white border-amber-300 text-amber-900 hover:bg-amber-100"
                             >
-                              <Eye className="h-3 w-3 mr-1" /> Ver Foto do Recibo
+                              <Eye className="h-3 w-3 mr-1" /> Ampliar Foto do Recibo
                             </Button>
                           </div>
                         )}
