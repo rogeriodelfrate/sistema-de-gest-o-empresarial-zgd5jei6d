@@ -189,9 +189,25 @@ function sanitizarPayloadNfseNacional(payload) {
   // REGRA E0712: para emitente Simples Nacional (opSimpNac=3), totTrib leva pTotTribSN
   // (percentual_total_tributos_simples_nacional) e indTotTrib (indicador_total_tributacao)
   // é PROIBIDO. Removemos tributos federais e IBS/CBS não aplicáveis, mantendo percentual_total_tributos_simples_nacional.
-  var isOptanteSimplesSanitize =
-    String(payload.optante_simples_nacional) !== '1' ||
-    String(payload.codigo_opcao_simples_nacional || '') === '3'
+  // FIX E0160 (v0.0.828): canoniza a situação perante o Simples Nacional (opSimpNac) da DPS.
+  // A emitente (RD ENGENHARIA E SEGURANÇA, CNPJ 34.324.237/0001-40) é OPTANTE do Simples
+  // Nacional e NÃO é MEI segundo o cadastro oficial da Receita (BrasilAPI:
+  // opcao_pelo_simples=true, opcao_pelo_mei=false). No leiaute Focus /v2/nfsen o campo que
+  // carrega o opSimpNac da DPS é codigo_opcao_simples_nacional (1=Não Optante, 2=MEI,
+  // 3=Optante ME/SME); o nome legado optante_simples_nacional (padrão ABRASF) não é
+  // suficiente. Quando o campo oficial falta, a DPS sai com opSimpNac=1 (Não Optante) e a
+  // SEFAZ rejeita com E0160 ("situação perante o Simples Nacional... não está de acordo com
+  // o cadastro"). Canonizado AQUI — ponto único por onde passam a emissão inicial e o
+  // "Tentar Novamente" — para valer para toda competência.
+  payload.optante_simples_nacional = '3'
+  payload.codigo_opcao_simples_nacional = '3'
+  console.log(
+    '[NFSEN][SIMPLES] opSimpNac canonizado para 3 (Optante ME/SME): optante_simples_nacional=' +
+      payload.optante_simples_nacional +
+      ' codigo_opcao_simples_nacional=' +
+      payload.codigo_opcao_simples_nacional,
+  )
+  var isOptanteSimplesSanitize = true
   if (isOptanteSimplesSanitize) {
     delete payload.indicador_total_tributacao
     if (!payload.percentual_total_tributos_simples_nacional) {
