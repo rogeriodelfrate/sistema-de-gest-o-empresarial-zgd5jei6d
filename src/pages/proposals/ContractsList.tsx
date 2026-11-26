@@ -39,6 +39,11 @@ import { RunRoutineModal } from '@/components/contracts/RunRoutineModal'
 import { ContractEncerrarModal } from '@/components/contracts/ContractEncerrarModal'
 import { contractRoutineService } from '@/services/contractRoutineService'
 import { nomeFantasiaCliente } from './nomeFantasiaCliente'
+import { unidadeDoEndereco, unidadePrincipalDaLista } from './unidadeCliente'
+import { listClientAddresses } from '@/services/clientAddressService'
+import { normalizeSearchText } from '@/lib/productSearch'
+import { Building2 } from 'lucide-react'
+import type { ClientAddressModel } from '@/types/erp'
 
 export default function ContractsList() {
   const [contracts, setContracts] = useState<ContractModel[]>([])
@@ -59,6 +64,10 @@ export default function ContractsList() {
   const [encerrarContract, setEncerrarContract] = useState<ContractModel | null>(null)
   const [cleaningUp, setCleaningUp] = useState(false)
 
+  // Unidades (endereços) dos clientes, para exibir a unidade junto ao nome fantasia.
+  // Somente leitura/exibição — nenhum dado é gravado (pedido do usuário, v0.0.819).
+  const [enderecosClientes, setEnderecosClientes] = useState<ClientAddressModel[]>([])
+
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
   const { toast } = useToast()
 
@@ -67,9 +76,16 @@ export default function ContractsList() {
     try {
       const res = await pb.collection('contracts').getFullList<ContractModel>({
         sort: '-created',
-        expand: 'cliente,vendedor',
+        // v0.0.819: expand da unidade (endereco_execucao) para exibir junto ao nome fantasia
+        expand: 'cliente,vendedor,endereco_execucao',
       })
       setContracts(res)
+      // Unidades dos clientes envolvidos (fallback: unidade principal quando o
+      // contrato não tem unidade própria). Carregadas em paralelo, sem bloquear a lista.
+      setEnderecosClientes([])
+      const clienteIds = Array.from(new Set(res.map((c) => c.expand?.cliente?.id || c.cliente)))
+      const listas = await Promise.all(clienteIds.map((id) => listClientAddresses(id)))
+      setEnderecosClientes(listas.flat())
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar contratos', variant: 'destructive' })
@@ -134,13 +150,22 @@ export default function ContractsList() {
     }
 
     // Busca por cliente aceita nome fantasia (identificação principal) OU razão social
+    // v0.0.819: também aceita o nome da UNIDADE (do contrato ou a principal do cliente),
+    // normalizada sem acentos/pontuação (mesmo padrão da aba de propostas)
     const searchLower = search.toLowerCase()
     const cliente = c.expand?.cliente
+    const clienteId = c.expand?.cliente?.id || c.cliente || ''
+    const nomeUnidade =
+      unidadeDoEndereco(c.expand?.endereco_execucao) ||
+      unidadePrincipalDaLista(enderecosClientes, clienteId)
+    const unidadeNormalizada = normalizeSearchText(nomeUnidade || '')
+    const buscaNormalizada = normalizeSearchText(search)
     const matchesSearch =
       c.numero.toLowerCase().includes(searchLower) ||
       (c.nome || '').toLowerCase().includes(searchLower) ||
       (cliente ? nomeFantasiaCliente(cliente).toLowerCase().includes(searchLower) : false) ||
-      (cliente?.nome_razao || '').toLowerCase().includes(searchLower)
+      (cliente?.nome_razao || '').toLowerCase().includes(searchLower) ||
+      (unidadeNormalizada ? unidadeNormalizada.includes(buscaNormalizada) : false)
     const matchesStatus = statusFilter === 'all' || c.status === statusFilter
     return matchesSearch && matchesStatus
   })
@@ -209,10 +234,12 @@ export default function ContractsList() {
             <div className="relative">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <Input
-                placeholder="Buscar por número, nome ou cliente..."
+                type="search"
+                placeholder="Buscar por número, nome, cliente ou unidade..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9 text-xs h-9"
+                aria-label="Buscar contratos"
               />
             </div>
             <div>
@@ -273,9 +300,29 @@ export default function ContractsList() {
                       )}
                     </td>
                     <td className="px-4 py-3.5 font-medium text-slate-800">
-                      <span className="block">
-                        {c.expand?.cliente ? nomeFantasiaCliente(c.expand.cliente) : '-'}
-                      </span>
+                      {(() => {
+                        const cliente = c.expand?.cliente
+                        const clienteId = cliente?.id || c.cliente || ''
+                        const nomeUnidade =
+                          unidadeDoEndereco(c.expand?.endereco_execucao) ||
+                          unidadePrincipalDaLista(enderecosClientes, clienteId)
+                        return (
+                          <>
+                            <span className="block">
+                              {cliente ? nomeFantasiaCliente(cliente) : '-'}
+                            </span>
+                            {nomeUnidade && (
+                              <span
+                                className="text-[10px] text-teal-700 font-medium flex items-center gap-1 mt-0.5"
+                                title={`Unidade: ${nomeUnidade}`}
+                              >
+                                <Building2 className="h-3 w-3 shrink-0" />
+                                {nomeUnidade}
+                              </span>
+                            )}
+                          </>
+                        )
+                      })()}
                       {c.expand?.cliente?.nome_razao?.trim() &&
                         c.expand.cliente.nome_razao.trim() !==
                           nomeFantasiaCliente(c.expand.cliente) && (
