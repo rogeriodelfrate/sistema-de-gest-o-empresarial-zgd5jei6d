@@ -231,8 +231,10 @@ export function DashboardOperacionalView() {
           sort: '-data',
         }),
         listPurchaseOrders(),
+        // Status reais da coleção proposals (Aprovado/Convertido não existem — cartão ficava vazio)
         pb.collection('proposals').getFullList<ProposalModel>({
-          filter: 'status = "Aprovado" || status = "Convertido"',
+          filter:
+            'status = "Aceita" || status = "Em Andamento" || status = "Concluída" || status = "Contrato Gerado"',
           sort: '-created',
           expand: 'cliente',
         }),

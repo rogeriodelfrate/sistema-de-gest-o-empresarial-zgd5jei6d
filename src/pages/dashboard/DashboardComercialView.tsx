@@ -58,6 +58,7 @@ import {
   DashboardKpiCard,
 } from '@/components/dashboard/DashboardDrilldownModal'
 import { PendingConditionsApprovalsCard } from '@/components/dashboard/PendingConditionsApprovalsCard'
+import { GaugeCircularMeta } from '@/components/dashboard/GaugeCircularMeta'
 import { ProvisionamentoComissoesCard } from '@/components/dashboard/ProvisionamentoComissoesCard'
 import { useAuth } from '@/contexts/AuthContext'
 import { listPriceTables } from '@/services/pricingService'
@@ -274,20 +275,25 @@ export function DashboardComercialView() {
     )
     const qtdRealizada = fechadas.length
 
-    // Meta correspondente: procura meta com mesmo ano e mês
+    // Meta correspondente: meta geral (mes=0, sem consultor) e, se houver, meta específica
+    // do consultor filtrado. Regra do usuário: usar a meta mais recente cadastrada (última
+    // gravada), não a mais antiga — evita exibir metas duplicadas defasadas.
     const mesNum = selectedMonth === 'all' ? 0 : Number(selectedMonth)
-    const matchedGoal = goals.find((g) => {
-      const matchAno = g.ano === selectedYear
-      const matchMes = mesNum === 0 ? g.mes === 0 || !g.mes : g.mes === mesNum
-      const matchConsultor =
-        consultantFilter === 'all' ? !g.consultor : g.consultor === consultantFilter
-      return matchAno && matchMes && matchConsultor
-    })
+    const goalsCandidatas = goals
+      .filter((g) => {
+        const matchAno = g.ano === selectedYear
+        const matchMes = mesNum === 0 ? g.mes === 0 || !g.mes : g.mes === mesNum
+        const matchConsultor =
+          consultantFilter === 'all' ? !g.consultor : g.consultor === consultantFilter
+        return matchAno && matchMes && matchConsultor
+      })
+      .sort((a, b) => (b.created || '').localeCompare(a.created || ''))
+    const matchedGoal = goalsCandidatas[0]
 
-    const valorMeta = matchedGoal?.meta_valor || 150000 // default sugerido para visualização
-    const qtdMeta = matchedGoal?.meta_quantidade || 15
+    const valorMeta = matchedGoal?.meta_valor || 0
+    const qtdMeta = matchedGoal?.meta_quantidade || 0
     const percentualAtingido =
-      valorMeta > 0 ? Math.min(100, Math.round((totalRealizado / valorMeta) * 100)) : 0
+      valorMeta > 0 ? Math.round((totalRealizado / valorMeta) * 1000) / 10 : 0
 
     return {
       totalRealizado,
@@ -296,6 +302,7 @@ export function DashboardComercialView() {
       qtdMeta,
       percentualAtingido,
       metaCustomizada: !!matchedGoal,
+      temMeta: !!matchedGoal,
     }
   }, [filteredProposals, goals, selectedYear, selectedMonth, consultantFilter])
 
@@ -721,53 +728,66 @@ export function DashboardComercialView() {
             Editar Meta
           </Button>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <DashboardKpiCard
-              title="Realizado Fechado"
-              value={formatCurrency(metasCalculadas.totalRealizado)}
-              subtitle={`${metasCalculadas.qtdRealizada} proposta(s) fechada(s)`}
-              icon={<TrendingUp className="h-4 w-4 text-emerald-600" />}
-              onClick={() => setDrilldownModal('propostas_fechadas')}
-              colorVariant="emerald"
-            />
-
-            <DashboardKpiCard
-              title="Meta Estabelecida"
-              value={formatCurrency(metasCalculadas.valorMeta)}
-              subtitle={`Alvo: ${metasCalculadas.qtdMeta} fechamentos`}
-              icon={<Target className="h-4 w-4 text-slate-500" />}
-              onClick={() => setGoalModalOpen(true)}
-            />
-
-            <DashboardKpiCard
-              title="% Atingimento"
-              value={`${metasCalculadas.percentualAtingido}%`}
-              subtitle={
-                metasCalculadas.percentualAtingido >= 100
-                  ? '🎉 Parabéns! Meta superada.'
-                  : `Faltam ${formatCurrency(Math.max(0, metasCalculadas.valorMeta - metasCalculadas.totalRealizado))}`
-              }
-              icon={<Trophy className="h-4 w-4 text-amber-500" />}
-              onClick={() => setDrilldownModal('propostas_fechadas')}
-              colorVariant={metasCalculadas.percentualAtingido >= 100 ? 'emerald' : 'amber'}
-            />
-          </div>
-
-          {/* Barra de Progresso da Meta */}
-          <div className="space-y-1">
-            <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-              <div
-                className={`h-full transition-all duration-500 ${
-                  metasCalculadas.percentualAtingido >= 100 ? 'bg-emerald-500' : 'bg-teal-600'
-                }`}
-                style={{ width: `${Math.min(100, metasCalculadas.percentualAtingido)}%` }}
-              />
+        <CardContent>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-center">
+            <div className="flex justify-center">
+              {metasCalculadas.temMeta ? (
+                <GaugeCircularMeta percentual={metasCalculadas.percentualAtingido} size={150} />
+              ) : (
+                <div className="w-[150px] h-[150px] rounded-full border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-center p-3">
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    Nenhuma meta cadastrada
+                  </span>
+                  <span className="text-[10px] text-slate-400 mt-0.5">
+                    Clique em &quot;Editar Meta&quot;
+                  </span>
+                </div>
+              )}
             </div>
-            <div className="flex justify-between text-[11px] text-slate-500">
-              <span>0%</span>
-              <span>50%</span>
-              <span>100% Meta</span>
+            <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <DashboardKpiCard
+                title="Realizado Fechado"
+                value={formatCurrency(metasCalculadas.totalRealizado)}
+                subtitle={`${metasCalculadas.qtdRealizada} proposta(s) fechada(s)`}
+                icon={<TrendingUp className="h-4 w-4 text-emerald-600" />}
+                onClick={() => setDrilldownModal('propostas_fechadas')}
+                colorVariant="emerald"
+              />
+
+              <DashboardKpiCard
+                title="Meta Estabelecida"
+                value={metasCalculadas.temMeta ? formatCurrency(metasCalculadas.valorMeta) : '—'}
+                subtitle={
+                  metasCalculadas.temMeta
+                    ? `Alvo: ${metasCalculadas.qtdMeta} fechamentos`
+                    : 'Cadastre uma meta'
+                }
+                icon={<Target className="h-4 w-4 text-slate-500" />}
+                onClick={() => setGoalModalOpen(true)}
+              />
+
+              <DashboardKpiCard
+                title="% Atingimento"
+                value={
+                  metasCalculadas.temMeta
+                    ? `${metasCalculadas.percentualAtingido.toLocaleString('pt-BR', {
+                        maximumFractionDigits: 1,
+                      })}%`
+                    : '—'
+                }
+                subtitle={
+                  !metasCalculadas.temMeta
+                    ? 'Cadastre uma meta para acompanhar'
+                    : metasCalculadas.percentualAtingido > 100
+                      ? '🎉 Parabéns! Meta superada.'
+                      : `Faltam ${formatCurrency(
+                          Math.max(0, metasCalculadas.valorMeta - metasCalculadas.totalRealizado),
+                        )}`
+                }
+                icon={<Trophy className="h-4 w-4 text-amber-500" />}
+                onClick={() => setDrilldownModal('propostas_fechadas')}
+                colorVariant={metasCalculadas.percentualAtingido > 100 ? 'emerald' : 'amber'}
+              />
             </div>
           </div>
         </CardContent>
