@@ -380,9 +380,11 @@
   // Cada fatura isolada em try/catch.
   // ===========================================================================
   cronAdd('vigilia_emissoes', '*/15 * * * *', () => {
-    var MAX_TENTATIVAS_C = MAX_TENTATIVAS
-    var USUARIO_VIGILIA_C = USUARIO_VIGILIA
-    var JANELA_HORAS_C = JANELA_HORAS
+    // Constantes DENTRO do callback (quirk JSVM: o callback do cron não enxerga o
+    // escopo externo — era a causa do ReferenceError de v0.0.833).
+    var MAX_TENTATIVAS_C = 3
+    var USUARIO_VIGILIA_C = 'vigilia_emissoes'
+    var JANELA_HORAS_C = 72
     var inicio = new Date()
     console.log('[VIGILIA] Varredura de emissões em erro iniciada (' + inicio.toISOString() + ').')
     var processadas = 0
