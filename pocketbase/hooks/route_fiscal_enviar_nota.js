@@ -110,7 +110,9 @@ routerAdd(
     }
 
     // E-MAIL — mesmo padrão da rota validada de Documentos (doc_share).
-    function enviarPorEmail(fsEmail, invoice, pdf, listaDest) {
+    // v0.0.839: recebe LISTA de PDFs (NFS-e de serviço + NF-e de produto do grupo da
+    // fatura) e anexa todos; o corpo só promete anexo que foi de fato anexado.
+    function enviarPorEmail(fsEmail, invoice, pdfs, listaDest, fsFiscal) {
       if (!fsEmail) {
         throw new Error(
           'Configurações de e-mail não encontradas. Configure o servidor em Configurações > E-mail.',
@@ -157,9 +159,11 @@ routerAdd(
         return m ? m[3] + '/' + m[2] + '/' + m[1] : String(s || '')
       }
 
-      // Emitente: nome pelo qual o cliente conhece a empresa (texto exato pedido pelo usuário;
-      // a razão social legal em fiscal_settings permanece intocada — é dado da NFS-e)
-      const emitenteNome = 'RDE de Almeida Engenharia e Segurança'
+      // Emitente (v0.0.839): nome vem do CADASTRO FISCAL (fiscal_settings.empresa_razao_social,
+      // o mesmo nome usado como emitente das notas). Fallback = nome histórico se cadastro vazio.
+      const emitenteNome =
+        (fsFiscal && String(fsFiscal.getString('empresa_razao_social') || '').trim()) ||
+        'RDE de Almeida Engenharia e Segurança'
 
       // Cliente: razão social e nome fantasia (mesma regra de exibição de Propostas & Contratos)
       let razaoSocial = ''
@@ -336,10 +340,20 @@ routerAdd(
       }
       blocoProcesso += '</div>'
 
+      // Em anexo (v0.0.839): lista APENAS os PDFs efetivamente anexados a este e-mail
+      const nomesAnexados = []
+      for (let na = 0; na < pdfs.length; na++) {
+        if (pdfs[na] && pdfs[na].nome) nomesAnexados.push(pdfs[na].nome)
+      }
+      const linhaAnexosHtml =
+        '<p style="font-size: 14px; line-height: 1.6;">Segue em <strong>anexo</strong> o PDF do(s) documento(s) fiscal(is): <strong>' +
+        escHtmlProc(nomesAnexados.join(', ')) +
+        '</strong>.</p>'
+
       const html =
         '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; max-width: 620px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">' +
         blocoProcesso +
-        '<p style="font-size: 14px; line-height: 1.6;">Segue em <strong>anexo</strong> o arquivo PDF do documento fiscal eletrônico correspondente.</p>' +
+        linhaAnexosHtml +
         '<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 20px 0;">' +
         '<p style="margin: 0 0 6px; font-size: 13px;"><strong>Número da Fatura RD:</strong> ' +
         numNota +
@@ -350,7 +364,7 @@ routerAdd(
             '</p>'
           : '') +
         '</div>' +
-        '<p style="font-size: 12px; color: #64748b; line-height: 1.5;">O PDF da nota segue anexo a este e-mail.</p>' +
+        '<p style="font-size: 12px; color: #64748b; line-height: 1.5;">O(s) PDF(s) da(s) nota(s) segue(m) em anexo a este e-mail.</p>' +
         '<hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;" />' +
         '<p style="font-size: 11px; color: #94a3b8; margin: 0;">RD ENGENHARIA E SEGURANÇA LTDA &bull; CNPJ 38.309.845/0001-40<br/>E-mail enviado automaticamente pelo sistema corporativo de gestão.</p>' +
         '</div>'
@@ -371,11 +385,17 @@ routerAdd(
         const meta = $app.settings().meta || {}
         const mailClient = $app.newMailClient()
         const anexos = {}
-        let reader = null
+        const readers = []
         try {
-          const file = $filesystem.fileFromBytes(pdf.bytes, pdf.nome)
-          reader = file.reader.open()
-          anexos[pdf.nome] = reader
+          for (let ia = 0; ia < pdfs.length; ia++) {
+            const pdfItem = pdfs[ia]
+            if (!pdfItem || !pdfItem.bytes || !pdfItem.nome) continue
+            if (String(pdfItem.bytes).substring(0, 5).indexOf('%PDF') < 0) continue
+            const fileA = $filesystem.fileFromBytes(pdfItem.bytes, pdfItem.nome)
+            const readerA = fileA.reader.open()
+            readers.push(readerA)
+            anexos[pdfItem.nome] = readerA
+          }
 
           const message = new MailerMessage({
             from: {
@@ -405,9 +425,9 @@ routerAdd(
             )
           }
         } finally {
-          if (reader) {
+          for (let ir = 0; ir < readers.length; ir++) {
             try {
-              reader.close()
+              readers[ir].close()
             } catch (_) {}
           }
         }
@@ -415,7 +435,17 @@ routerAdd(
         $app.settings().merge(originalSettings)
       }
 
-      return { assunto: assunto, nomeArquivo: pdf.nome, tamanho: String(pdf.bytes).length }
+      const nomesRet = Object.keys(anexos)
+      let tamanhoTotal = 0
+      for (let tr = 0; tr < pdfs.length; tr++) {
+        if (pdfs[tr] && pdfs[tr].bytes) tamanhoTotal += String(pdfs[tr].bytes).length
+      }
+      return {
+        assunto: assunto,
+        nomeArquivo: nomesRet.join(', '),
+        tamanho: tamanhoTotal,
+        anexos: nomesRet,
+      }
     }
 
     const db = $app.db()
@@ -624,9 +654,59 @@ routerAdd(
         fsEmail = db.findFirstRecordByData('email_settings', 'singleton_key', 'only')
       } catch (_) {}
 
-      const pdf = obterPdfDaNota(fs, invoice, refsProvedor)
-      const detalhe = enviarPorEmail(fsEmail, invoice, pdf, destinatariosValidos)
-      detalhe.tipo = pdf.tipo
+      // v0.0.839: anexar TODOS os PDFs do grupo da fatura (NF-e de produto + NFS-e de
+      // serviço). Refs da própria fatura + refs da fatura-mãe (desdobramento), dedup.
+      const refsGrupo = refsProvedor.slice()
+      const paiIdEnv = invoice.getString('fatura_pai')
+      if (paiIdEnv) {
+        try {
+          const paiEnv = db.findRecordById('invoices', paiIdEnv)
+          const refsPai = String(paiEnv.getString('numero_provedor') || '')
+            .split(';')
+            .map((r) => r.trim())
+            .filter(Boolean)
+          for (let rp = 0; rp < refsPai.length; rp++) {
+            if (refsGrupo.indexOf(refsPai[rp]) < 0) refsGrupo.push(refsPai[rp])
+          }
+        } catch (_) {}
+      }
+      const refsSrvGrupo = refsGrupo.filter(function (r) {
+        return r.indexOf('_SRV_') >= 0 || r.indexOf('NFS') >= 0
+      })
+      const refsPrdGrupo = refsGrupo.filter(function (r) {
+        return refsSrvGrupo.indexOf(r) < 0
+      })
+      const pdfsParaAnexar = []
+      const errosPdf = []
+      if (refsSrvGrupo.length) {
+        try {
+          pdfsParaAnexar.push(obterPdfDaNota(fs, invoice, refsSrvGrupo))
+        } catch (erSrv) {
+          errosPdf.push('NFS-e: ' + (erSrv && erSrv.message ? erSrv.message : String(erSrv)))
+        }
+      }
+      if (refsPrdGrupo.length) {
+        try {
+          pdfsParaAnexar.push(obterPdfDaNota(fs, invoice, refsPrdGrupo))
+        } catch (erPrd) {
+          errosPdf.push('NF-e: ' + (erPrd && erPrd.message ? erPrd.message : String(erPrd)))
+        }
+      }
+      if (!pdfsParaAnexar.length) {
+        throw new Error('PDFs das notas não obtidos da Focus. ' + errosPdf.join(' | '))
+      }
+      for (let ep = 0; ep < errosPdf.length; ep++) logMsg('AVISO PDF parcial: ' + errosPdf[ep])
+      for (let ip = 0; ip < pdfsParaAnexar.length; ip++) {
+        logMsg(
+          'PDF baixado da Focus: ' +
+            pdfsParaAnexar[ip].nome +
+            ' (' +
+            String(pdfsParaAnexar[ip].bytes).length +
+            ' bytes)',
+        )
+      }
+      const detalhe = enviarPorEmail(fsEmail, invoice, pdfsParaAnexar, destinatariosValidos, fs)
+      detalhe.tipo = pdfsParaAnexar.length > 1 ? 'ambos' : pdfsParaAnexar[0].tipo
       registrar(true, '', detalhe)
       logMsg(
         'E-MAIL enviado: fatura=' +
