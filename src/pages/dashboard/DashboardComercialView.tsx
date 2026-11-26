@@ -348,8 +348,25 @@ export function DashboardComercialView() {
   }, [rankingConsultores, commissions])
 
   // 5. Contratos Recorrentes por Modalidade
+  // Modalidade recorrente derivada: o campo modalidade_recorrente está vazio nos contratos
+  // reais, então deriva de tipo_contrato/tipo_locacao. Sem fallback 'Manutenção' — tipo não
+  // reconhecido cai em 'Outra' (nunca inventa modalidade).
+  const derivarModalidadeRecorrente = (c: ContractModel): string => {
+    const explicita = ((c as any).modalidade_recorrente || '').trim()
+    if (explicita) return explicita
+    const tipo = (c.tipo_contrato || '').toLowerCase()
+    if ((c as any).tipo_locacao === true || tipo.includes('locaç') || tipo.includes('locac')) {
+      return 'Locação'
+    }
+    if (tipo.includes('monitoramento')) return 'Monitoramento'
+    if (tipo.includes('manuten')) return 'Manutenção'
+    if (tipo.includes('portaria')) return 'Portaria Remota'
+    return 'Outra'
+  }
+
+  const contratosAtivos = useMemo(() => contracts.filter((c) => c.status === 'Ativo'), [contracts])
+
   const recorrentesPorModalidade = useMemo(() => {
-    const modalidades = ['Locação', 'Manutenção', 'Monitoramento', 'Portaria Remota']
     const counts: Record<string, { count: number; valorMensal: number }> = {
       Locação: { count: 0, valorMensal: 0 },
       Manutenção: { count: 0, valorMensal: 0 },
@@ -358,31 +375,16 @@ export function DashboardComercialView() {
       Outra: { count: 0, valorMensal: 0 },
     }
 
-    // Contabilizar de contratos ativos
-    contracts.forEach((c) => {
-      const mod = (c as any).modalidade_recorrente || 'Manutenção'
+    // Contabilizar SOMENTE contratos com status Ativo (Encerrados/Cancelados ficam de fora)
+    contratosAtivos.forEach((c) => {
+      const mod = derivarModalidadeRecorrente(c)
       const target = counts[mod] ? mod : 'Outra'
       counts[target].count += 1
       counts[target].valorMensal += Number(c.valor_mensal) || 0
     })
 
-    // Contabilizar também de propostas com modalidade locação/recorrente aprovadas se houver
-    proposals
-      .filter(
-        (p) =>
-          p.modalidade === 'Locação' &&
-          (p.status === 'Aceita' || p.status === 'Em Andamento' || p.status === 'Contrato Gerado'),
-      )
-      .forEach((p) => {
-        const mod = (p as any).modalidade_recorrente || 'Locação'
-        const target = counts[mod] ? mod : 'Locação'
-        counts[target].count += 1
-        counts[target].valorMensal +=
-          Number((p as any).total_servicos || (p as any).total || p.valor) || 0
-      })
-
     return counts
-  }, [contracts, proposals])
+  }, [contratosAtivos])
 
   // 5.5 Margem Real das Vendas Fechadas (Alimentada pelos Custos de Projetos / Obras)
   const margemObrasComercial = useMemo(() => {
@@ -945,7 +947,10 @@ export function DashboardComercialView() {
                 </CardDescription>
               </div>
             </div>
-            <Link to="/contratos" className="text-xs font-semibold text-indigo-700 hover:underline">
+            <Link
+              to="/propostas-contratos/contratos"
+              className="text-xs font-semibold text-indigo-700 hover:underline"
+            >
               Ver Contratos &rarr;
             </Link>
           </CardHeader>
@@ -1019,7 +1024,10 @@ export function DashboardComercialView() {
                 </CardDescription>
               </div>
             </div>
-            <Link to="/propostas" className="text-xs font-semibold text-teal-700 hover:underline">
+            <Link
+              to="/propostas-contratos"
+              className="text-xs font-semibold text-teal-700 hover:underline"
+            >
               Ver Propostas &rarr;
             </Link>
           </CardHeader>
@@ -1340,11 +1348,11 @@ export function DashboardComercialView() {
         ]}
         primaryAction={{
           label: 'Ver Proposta',
-          href: (p) => `/propostas/${p.id}`,
+          href: (p) => `/propostas-contratos/${p.id}/editar`,
         }}
         viewAllLink={{
           label: 'Módulo de Propostas',
-          href: '/propostas',
+          href: '/propostas-contratos',
         }}
       />
 
@@ -1396,11 +1404,11 @@ export function DashboardComercialView() {
         ]}
         primaryAction={{
           label: 'Ver Proposta',
-          href: (p) => `/propostas/${p.id}`,
+          href: (p) => `/propostas-contratos/${p.id}/editar`,
         }}
         viewAllLink={{
           label: 'Todas as Propostas',
-          href: '/propostas',
+          href: '/propostas-contratos',
         }}
       />
 
@@ -1410,7 +1418,7 @@ export function DashboardComercialView() {
         onOpenChange={(open) => !open && setDrilldownModal(null)}
         title="Contratos Recorrentes Ativos"
         subtitle="Locações, manutenções mensais, monitoramento e portaria remota"
-        data={contracts}
+        data={contratosAtivos}
         columns={[
           {
             header: 'Número',
@@ -1425,7 +1433,7 @@ export function DashboardComercialView() {
             header: 'Modalidade',
             render: (c) => (
               <Badge variant="outline" className="text-[10px]">
-                {(c as any).modalidade_recorrente || 'Manutenção'}
+                {derivarModalidadeRecorrente(c)}
               </Badge>
             ),
           },
@@ -1456,11 +1464,11 @@ export function DashboardComercialView() {
         ]}
         primaryAction={{
           label: 'Ver Contrato',
-          href: (c) => `/contratos/${c.id}`,
+          href: (c) => `/propostas-contratos/contratos/${c.id}/editar`,
         }}
         viewAllLink={{
           label: 'Módulo de Contratos',
-          href: '/contratos',
+          href: '/propostas-contratos/contratos',
         }}
       />
 
@@ -1519,11 +1527,11 @@ export function DashboardComercialView() {
         ]}
         primaryAction={{
           label: 'Ver Proposta',
-          href: (p) => `/propostas/${p.id}`,
+          href: (p) => `/propostas-contratos/${p.id}/editar`,
         }}
         viewAllLink={{
           label: 'Ir para Propostas',
-          href: '/propostas',
+          href: '/propostas-contratos',
         }}
       />
     </div>
