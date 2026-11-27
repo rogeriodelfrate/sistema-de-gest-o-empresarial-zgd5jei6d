@@ -66,6 +66,7 @@ import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
 import { extractCancelamentoInfo } from '@/services/invoiceCancelInfoService'
 import { LinkVerNotaNoFiscal } from '@/components/financial/LinkVerNotaNoFiscal'
 import { EnviarNotaDialog, EnviarNotaDialogInvoice } from '@/components/fiscal/EnviarNotaDialog'
+import { EmitirSubstitutivaModal } from '@/components/financial/EmitirSubstitutivaModal'
 
 export type InvoicesListModo = 'fiscal' | 'financeiro'
 
@@ -267,6 +268,15 @@ export default function InvoicesList({
   const [invoiceForObs, setInvoiceForObs] = useState<InvoiceModel | null>(null)
   const [obsText, setObsText] = useState('')
   const [savingObs, setSavingObs] = useState(false)
+
+  // NFS-e SUBSTITUTIVA (Padrão Nacional tpAtoDPS=4) — modal sobre nota AUTORIZADA
+  const [substitutivaModalOpen, setSubstitutivaModalOpen] = useState(false)
+  const [invoiceForSubstitutiva, setInvoiceForSubstitutiva] = useState<InvoiceModel | null>(null)
+
+  const handleAbrirSubstitutiva = (inv: InvoiceModel) => {
+    setInvoiceForSubstitutiva(inv)
+    setSubstitutivaModalOpen(true)
+  }
 
   // Modal de Inconsistências da Pré-Emissão Unificada (Regra 3)
   const [inconsistenciasModalOpen, setInconsistenciasModalOpen] = useState(false)
@@ -2394,6 +2404,28 @@ export default function InvoicesList({
                       <td className="px-4 py-3.5 text-center">
                         <div className="flex flex-col items-center justify-center gap-1">
                           <div className="flex items-center justify-center gap-1.5">
+                            {(inv as any).substituida && (
+                              <Badge
+                                className="bg-slate-100 text-slate-600 border border-slate-300 text-[10px] font-semibold gap-1"
+                                title="Nota original já substituída — verifique na nota correspondente o link e o número substituto"
+                              >
+                                <Ban className="h-2.5 w-2.5 text-slate-400" />
+                                Substituída
+                              </Badge>
+                            )}
+                            {(inv as any).substitutiva && (
+                              <Badge
+                                className="bg-cyan-100 text-cyan-900 border border-cyan-300 text-[10px] font-semibold gap-1"
+                                title={
+                                  (inv as any).substituindo_id
+                                    ? `Substitui a nota original ${String((inv as any).substituindo_id).slice(0, 8)}…`
+                                    : 'Nota emitida como NFS-e substitutiva (Padrão Nacional, tpAtoDPS=4)'
+                                }
+                              >
+                                <FileEdit className="h-2.5 w-2.5 text-cyan-700" />
+                                Substitutiva
+                              </Badge>
+                            )}
                             {getStatusBadge(inv.status, inv)}
                             {Array.isArray(inv.historico_status) &&
                               inv.historico_status.length > 0 && (
@@ -2688,6 +2720,23 @@ export default function InvoicesList({
                                               </Button>
                                             )}
 
+                                          {/* Emitir SUBSTITUTIVA desta parte (se autorizada) — Padrão Nacional tpAtoDPS=4 */}
+                                          {!isProd &&
+                                            isAutorizada &&
+                                            podeEmitir &&
+                                            hasPermission('financeiro', 'editar') && (
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() => handleAbrirSubstitutiva(inv)}
+                                                className="h-5 px-1.5 text-[10px] font-bold border-cyan-400 text-cyan-900 bg-cyan-50 hover:bg-cyan-100"
+                                                title={`Emitir NFS-e substitutiva (corrige o texto da discriminação) referenciando a NFS-e ${r}`}
+                                              >
+                                                <FileEdit className="h-2.5 w-2.5 mr-0.5" />
+                                                Substitutiva
+                                              </Button>
+                                            )}
+
                                           {/* Cancelar somente esta metade (se autorizada) */}
                                           {isAutorizada &&
                                             hasPermission('financeiro', 'alterar_status') && (
@@ -2829,6 +2878,23 @@ export default function InvoicesList({
                                 <span>Enviar</span>
                               </Button>
                             )}
+
+                            {/* 3.1.05 Emitir NFS-e SUBSTITUTIVA (Padrão Nacional tpAtoDPS=4) — somente Autorizada, modo fiscal */}
+                            {podeEmitir &&
+                              inv.tipo === 'servico' &&
+                              inv.status_servico === 'Autorizada' &&
+                              hasPermission('financeiro', 'editar') && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleAbrirSubstitutiva(inv)}
+                                  className="h-7 px-2 text-xs border-cyan-300 text-cyan-900 bg-cyan-50 hover:bg-cyan-100 font-semibold"
+                                  title="Emitir NFS-e substitutiva (corrige o texto da discriminação) referenciando esta nota autorizada"
+                                >
+                                  <FileEdit className="h-3 w-3 mr-1 text-cyan-700" />
+                                  <span className="hidden xl:inline">Emitir substitutiva</span>
+                                </Button>
+                              )}
 
                             {/* 3.1.1 Carta de Isenção (Órgão Público sem Retenção para NFS-e / Serviços) */}
                             {isCartaIsencaoApplicable(inv) && (
@@ -4324,6 +4390,20 @@ export default function InvoicesList({
           }}
           invoice={invoiceForSend}
           onEnviado={loadData}
+        />
+      )}
+
+      {/* NFS-e SUBSTITUTIVA (Padrão Nacional, tpAtoDPS=4) — rota backend
+          /backend/v1/fiscal/nfse/substitutiva; o retorno (ok/erro) é exibido no próprio modal */}
+      {invoiceForSubstitutiva && (
+        <EmitirSubstitutivaModal
+          open={substitutivaModalOpen}
+          onOpenChange={(open) => {
+            setSubstitutivaModalOpen(open)
+            if (!open) setInvoiceForSubstitutiva(null)
+          }}
+          invoice={invoiceForSubstitutiva}
+          onSucesso={() => loadData()}
         />
       )}
 

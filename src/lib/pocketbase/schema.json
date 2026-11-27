@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T19:15:44.759Z",
+  "generatedAt": "2026-11-27T20:47:29.496Z",
   "collections": [
     {
       "name": "users",
@@ -2603,7 +2603,13 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["unica", "desdobrada_produto", "desdobrada_servico", "mae"]
+          "selectValues": [
+            "unica",
+            "desdobrada_produto",
+            "desdobrada_servico",
+            "mae",
+            "substitutiva"
+          ]
         },
         {
           "name": "valor_produtos",
@@ -2872,6 +2878,62 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "substitutiva",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "substituindo_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "invoices"
+        },
+        {
+          "name": "substituida",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "substituida_por_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "invoices"
+        },
+        {
+          "name": "chave_acesso_nfse",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_nfse",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "url_pdf_provedor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "item_lista_servico",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_retencao_iss",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2879,7 +2941,9 @@
         "CREATE INDEX idx_invoices_cliente ON invoices (cliente)",
         "CREATE INDEX idx_invoices_status ON invoices (status)",
         "CREATE INDEX `idx_invoices_link_proposta` ON `invoices` (link_proposta)",
-        "CREATE INDEX `idx_invoices_fatura_pai` ON `invoices` (fatura_pai)"
+        "CREATE INDEX `idx_invoices_fatura_pai` ON `invoices` (fatura_pai)",
+        "CREATE INDEX `idx_invoices_substituindo_id` ON `invoices` (substituindo_id)",
+        "CREATE INDEX `idx_invoices_substituida_por_id` ON `invoices` (substituida_por_id)"
       ]
     },
     {
