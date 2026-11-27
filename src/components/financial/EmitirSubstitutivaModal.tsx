@@ -40,14 +40,51 @@ interface SubstitutivaResponse {
   ok?: boolean
   dry_run?: boolean
   mensagem?: string
+  /** campo padrão das rotas do projeto (hook: negar/status/rejeicao) */
+  error?: string
+  /** PocketBase devolve o motivo em message quando o hook usa e.json(status, {...}) */
+  message?: string
   erro?: string
   detalhe?: string
+  status?: string
+  motivo?: string
+  ref_focus?: string
   ambiente?: string
   caminho?: string
   forma_substituicao?: string
   substituta_id?: string
   numero_substituta?: string
   url_pdf?: string
+}
+
+/**
+ * REGRA PERMANENTE DO USUÁRIO: erros de endpoint aparecem com a MENSAGEM REAL no
+ * modal — nunca "Something went wrong" genérico. O pb.send lança ClientResponseError
+ * quando o status não é 2xx: o body JSON do hook (error/message/erro/motivo) fica em
+ * e.response; o e.message do SDK é justamente o genérico "Something went wrong."
+ */
+function extrairMensagemErro(e: any, json?: SubstitutivaResponse | null): string {
+  // ClientResponseError: o body JSON do hook pode chegar em e.response (objeto) ou,
+  // em algumas versões do SDK, serializado em e.response.data — cobrir os dois.
+  const doBody = json || e?.response || e?.response?.data || {}
+  const candidatos = [
+    doBody?.error,
+    doBody?.erro,
+    doBody?.motivo,
+    doBody?.message,
+    doBody?.mensagem,
+    doBody?.detalhe,
+    typeof doBody === 'string' ? doBody : '',
+    e?.originalError?.message,
+    e?.data?.message,
+  ].filter(
+    (v) => typeof v === 'string' && v.trim() !== '' && !/^something went wrong/i.test(v.trim()),
+  )
+  if (candidatos.length > 0) return String(candidatos[0])
+  // Último recurso antes do genérico: URL da rota dá contexto mínimo do que falhou
+  const rota = e?.url || e?.config?.url || ''
+  if (rota) return `Erro do backend (rota ${rota}, status ${e?.status ?? '?'})`
+  return e?.message || 'Erro desconhecido ao chamar o backend'
 }
 
 function clienteNome(inv: InvoiceModel): string {
@@ -62,7 +99,10 @@ function codigoServico(inv: InvoiceModel): string {
     : []
   const cands = [
     (inv as any)?.codigo_servico_municipal,
+    (inv as any)?.item_lista_servico,
     (inv as any)?.codigo_tributario_municipio,
+    // mesmo fallback do hook (fonte da verdade): invoice_items.codigo_municipal
+    itens[0]?.codigo_municipal,
     itens[0]?.codigo_servico_municipal,
     itens[0]?.item_codigo_tributario,
     itens[0]?.codigo_tributario,
@@ -136,23 +176,32 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
     setResultado(null)
     setErroRede(null)
     try {
-      const json = await pb.send<SubstitutivaResponse>(SUBSTITUTIVA_ENDPOINT, {
-        method: 'POST',
-        body: {
-          invoice_id: original.id,
-          nova_discriminacao: discriminacao.trim(),
-          justificativa: justificativa.trim(),
-        },
-      })
+      let json: SubstitutivaResponse | null = null
+      try {
+        json = await pb.send<SubstitutivaResponse>(SUBSTITUTIVA_ENDPOINT, {
+          method: 'POST',
+          body: {
+            invoice_id: original.id,
+            nova_discriminacao: discriminacao.trim(),
+            justificativa: justificativa.trim(),
+          },
+        })
+      } catch (e: any) {
+        // 4xx/5xx: o body JSON do hook vem em e.response — extrair a mensagem real
+        json = (e?.response as SubstitutivaResponse) || null
+        setErroRede(extrairMensagemErro(e, json))
+        setResultado(json)
+        return
+      }
       if (json && json.ok === false) {
         setResultado(json)
-        setErroRede(json.erro || json.mensagem || 'Falha ao emitir a substitutiva')
+        setErroRede(extrairMensagemErro(null, json))
       } else {
         setResultado(json)
         onSucesso?.()
       }
     } catch (e: any) {
-      setErroRede(e?.message || 'Erro ao chamar a rota backend da substitutiva')
+      setErroRede(extrairMensagemErro(e))
     } finally {
       setEnviando(false)
     }
@@ -262,8 +311,16 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
               Falha ao emitir a substitutiva
             </p>
             <p className="leading-relaxed break-words">
-              {erroRede || resultado?.erro || resultado?.mensagem || 'Erro desconhecido'}
+              {erroRede || extrairMensagemErro(null, resultado) || 'Erro desconhecido'}
             </p>
+            {(resultado?.status || resultado?.ref_focus) && (
+              <p className="text-[11px] break-words opacity-80">
+                {resultado?.status ? `status: ${resultado.status}` : ''}
+                {resultado?.ref_focus
+                  ? `${resultado?.status ? ' · ' : ''}ref: ${resultado.ref_focus}`
+                  : ''}
+              </p>
+            )}
             {resultado?.detalhe && (
               <p className="text-[11px] break-words opacity-80">{resultado.detalhe}</p>
             )}

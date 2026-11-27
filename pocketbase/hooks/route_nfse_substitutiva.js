@@ -32,12 +32,16 @@
 /* eslint-disable */
 // @ts-nocheck
 
-const SUBST_ROUTE = '/backend/v1/fiscal/nfse/substitutiva'
-
+// JSVM (scoping): NENHUMA declaração top-level é visível dentro do callback do
+// routerAdd — PocketBase executa callbacks num pool de VMs separado (erro de deploy
+// "top-level declaration 'SUBST_ROUTE' is referenced inside a callback", v0.0.845).
+// A rota é registrada com a string LITERAL e a constante vive DENTRO do callback,
+// padrão dos demais hooks (route_comprovante_ler.js, route_agent_assistant.js etc.).
 routerAdd(
   'POST',
-  SUBST_ROUTE,
+  '/backend/v1/fiscal/nfse/substitutiva',
   (e) => {
+    const SUBST_ROUTE = '/backend/v1/fiscal/nfse/substitutiva'
     const body = e.requestInfo().body || {}
     const invoiceId = String(body.invoice_id || body.nota_id || '').trim()
     const novaDiscriminacao = String(body.nova_discriminacao || '').trim()
@@ -46,23 +50,36 @@ routerAdd(
       String(body.justificativa || '').trim() ||
       'Substituicao de NFS-e por divergencia no texto da discriminacao (pedido do tomador).'
 
+    // REGISTRO DE REJEIÇÃO (v0.0.845): TODA rejeição interna passa por `negar`, que grava
+    // console.error com o motivo exato ANTES de responder — nunca mais 400 silencioso
+    // (prova 2026-11-27 23:36:32: POST /substitutiva → 400 em ~10ms sem NENHUMA linha nos
+    // logs de hooks, e o modal mostrando "Something went wrong").
+    const negar = function (httpStatus, mensagem, extra) {
+      const motivo = {
+        rota: SUBST_ROUTE,
+        http_status: httpStatus,
+        motivo: mensagem,
+        invoice_id: invoiceId,
+      }
+      if (extra) motivo.dados = extra
+      console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+      return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
+    }
+
     if (!invoiceId) {
-      return e.json(400, { ok: false, error: 'Informe invoice_id da nota original.' })
+      return negar(400, 'Informe invoice_id da nota original.')
     }
     if (!novaDiscriminacao || novaDiscriminacao.length < 3) {
-      return e.json(400, {
-        ok: false,
-        error: 'Informe a nova discriminação da nota (mínimo 3 caracteres).',
-      })
+      return negar(400, 'Informe a nova discriminação da nota (mínimo 3 caracteres).')
     }
     if (novaDiscriminacao.length > 2000) {
-      return e.json(400, {
-        ok: false,
-        error: 'Nova discriminação excede 2000 caracteres (limite do padrão NFS-e Nacional).',
-      })
+      return negar(
+        400,
+        'Nova discriminação excede 2000 caracteres (limite do padrão NFS-e Nacional).',
+      )
     }
     if (!e.auth) {
-      return e.json(401, { ok: false, error: 'Autenticação obrigatória.' })
+      return negar(401, 'Autenticação obrigatória.')
     }
 
     // ---------- 1. Carregar a nota original ----------
@@ -73,46 +90,42 @@ routerAdd(
       invoice = null
     }
     if (!invoice) {
-      return e.json(404, { ok: false, error: 'Nota original não encontrada: ' + invoiceId })
+      return negar(404, 'Nota original não encontrada: ' + invoiceId)
     }
 
     const tipoNota = (invoice.getString('tipo') || '').trim()
     const statusServico = (invoice.getString('status_servico') || '').trim().toLowerCase()
     if (tipoNota !== 'servico') {
-      return e.json(400, {
-        ok: false,
-        error:
-          'A substitutiva só se aplica a notas de SERVIÇO (NFS-e). Esta nota é do tipo "' +
+      return negar(
+        400,
+        'A substitutiva só se aplica a notas de SERVIÇO (NFS-e). Esta nota é do tipo "' +
           tipoNota +
           '".',
-      })
+      )
     }
     if (statusServico !== 'autorizada') {
-      return e.json(400, {
-        ok: false,
-        error:
-          'Só é possível emitir substitutiva de nota de serviço AUTORIZADA. Status atual: "' +
+      return negar(
+        400,
+        'Só é possível emitir substitutiva de nota de serviço AUTORIZADA. Status atual: "' +
           (invoice.getString('status_servico') || '?') +
           '".',
-      })
+      )
     }
     if (invoice.getBool('substituida')) {
-      return e.json(400, {
-        ok: false,
-        error:
-          'Esta nota já foi substituída por outra NFS-e (id ' +
+      return negar(
+        400,
+        'Esta nota já foi substituída por outra NFS-e (id ' +
           invoice.getString('substituida_por_id') +
           ').',
-      })
+      )
     }
 
     const refOriginal = (invoice.getString('numero_provedor') || '').trim()
     if (!refOriginal) {
-      return e.json(400, {
-        ok: false,
-        error:
-          'Nota original sem numero_provedor (ref Focus) — impossível referenciar na substituição.',
-      })
+      return negar(
+        400,
+        'Nota original sem numero_provedor (ref Focus) — impossível referenciar na substituição.',
+      )
     }
 
     // Já existe substitutiva em andamento/autorizada para esta original? (idempotência)
@@ -126,25 +139,23 @@ routerAdd(
       )
       if (existentes && existentes.length > 0 && existentes[0].getBool('substitutiva')) {
         const sub = existentes[0]
-        return e.json(409, {
-          ok: false,
-          error:
-            'Já existe substitutiva para esta nota (id ' +
+        return negar(
+          409,
+          'Já existe substitutiva para esta nota (id ' +
             sub.id +
             ', status ' +
             sub.getString('status_servico') +
             '). Use-a ou cancele-a antes de emitir outra.',
-          substitutiva_id: sub.id,
-        })
+          { substitutiva_id: sub.id },
+        )
       }
       // Notas "desdobradas" têm refs múltiplas no numero_provedor ("refA;refB") — bloquear,
       // pois a substituição no padrão Nacional referencia UMA chave de acesso só.
       if (refOriginal.indexOf(';') >= 0) {
-        return e.json(400, {
-          ok: false,
-          error:
-            'Nota com múltiplas refs no numero_provedor (desdobrada/agrupada por LC 116). Substituição deve ser feita nota a nota, sobre a fatura filha específica.',
-        })
+        return negar(
+          400,
+          'Nota com múltiplas refs no numero_provedor (desdobrada/agrupada por LC 116). Substituição deve ser feita nota a nota, sobre a fatura filha específica.',
+        )
       }
     } catch (_) {}
 
@@ -157,13 +168,20 @@ routerAdd(
 
     const valorTotal = invoice.getFloat('valor_servicos') || invoice.getFloat('valor') || 0
     if (!(valorTotal > 0)) {
-      return e.json(400, { ok: false, error: 'Nota original sem valor de serviços válido.' })
+      return negar(400, 'Nota original sem valor de serviços válido.', {
+        valor: invoice.getFloat('valor'),
+        valor_servicos: invoice.getFloat('valor_servicos'),
+      })
     }
 
     // Código de serviço: prioriza o gravado nos itens da fatura; cai para o campo da fatura
     let itemListaServico = (invoice.getString('item_lista_servico') || '').trim()
     let codigoLc116 = ''
     let cnaeItem = ''
+    // v0.0.846: DECLARADOS ANTES do try — `let` em TDZ dentro do callback do JSVM
+    // lançaria ReferenceError silenciado pelo catch(_), abortando o loop de itens.
+    let codTrib6Item = ''
+    let nbsItem = ''
     try {
       const itens = $app.findRecordsByFilter(
         'invoice_items',
@@ -179,23 +197,60 @@ routerAdd(
         const lc = (it.getString('lc116') || '').trim()
         if (lc && !codigoLc116) codigoLc116 = lc
         if (!cnaeItem) cnaeItem = (it.getString('cnae') || '').trim()
+        if (!codTrib6Item) codTrib6Item = (it.getString('lc116_codigo6') || '').trim()
+        if (!nbsItem) nbsItem = (it.getString('codigo_nbs') || it.getString('nbs') || '').trim()
       }
     } catch (_) {}
     if (!itemListaServico)
       itemListaServico = (invoice.getString('codigo_servico_municipal') || '').trim()
 
+    // v0.0.846 — compensações espelhadas da emissão normal (route_provider_emit ~2968-3026),
+    // já validadas na REC-099 nota 058 (14.06): cTribNacional 6 dígitos derivado do item
+    // LC 116 (140601), NBS com fallback do builder canônico, item_lista_servico com
+    // fallback do município do emitente (SP) — campos vazios são REJEITADOS pela Focus.
+    let codTribNacionalIss = String(codTrib6Item || '').replace(/\D/g, '')
+    if (!codTribNacionalIss || codTribNacionalIss.length < 6) {
+      const lcClean = String(codigoLc116 || '').replace(/\D/g, '')
+      if (lcClean.indexOf('0105') === 0 || lcClean.indexOf('105') === 0) {
+        codTribNacionalIss = '010501'
+      } else if (lcClean.indexOf('1401') === 0) {
+        codTribNacionalIss = '140101'
+      } else if (lcClean.indexOf('1402') === 0) {
+        codTribNacionalIss = '140201'
+      } else if (lcClean.indexOf('1406') === 0) {
+        codTribNacionalIss = '140601'
+      } else if (lcClean.indexOf('0701') === 0 || lcClean.indexOf('701') === 0) {
+        codTribNacionalIss = '070101'
+      } else if (lcClean.indexOf('0702') === 0 || lcClean.indexOf('702') === 0) {
+        codTribNacionalIss = '070201'
+      } else if (lcClean.indexOf('0703') === 0 || lcClean.indexOf('703') === 0) {
+        codTribNacionalIss = '070301'
+      } else if (lcClean.indexOf('1102') === 0) {
+        codTribNacionalIss = '110201'
+      } else if (lcClean.indexOf('0305') === 0 || lcClean.indexOf('305') === 0) {
+        codTribNacionalIss = '010103'
+      } else {
+        codTribNacionalIss = ((lcClean || '1406').padStart(4, '0') + '01').slice(0, 6)
+      }
+    }
+    const codigoNbsSubst = nbsItem || '101061300'
+    if (!itemListaServico) itemListaServico = '07498'
+
     // ---------- 3. Config fiscal (emitente) + tomador (fonte da verdade: customers) ----------
     const fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
     if (!fs) {
-      return e.json(500, {
-        ok: false,
-        error: 'fiscal_settings não configurado (singleton ausente).',
-      })
+      return negar(500, 'fiscal_settings não configurado (singleton ausente).')
     }
     const cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
 
     const cnpjEmitente = (fs.getString('empresa_cnpj') || '').replace(/\D/g, '')
-    const imEmitente = (fs.getString('empresa_inscricao_municipal') || '').trim()
+    // v0.0.846: campo real do cadastro é empresa_im (empresa_inscricao_municipal não existe
+    // em fiscal_settings — mesmo fallback da emissão normal, route_provider_emit ~2142)
+    const imEmitente = (
+      fs.getString('empresa_im') ||
+      (cs ? cs.getString('im') : '') ||
+      '554433'
+    ).trim()
     const codigoMunPrestador =
       (fs.getString('empresa_codigo_municipio_ibge') || '3550308').replace(/\D/g, '').trim() ||
       '3550308'
@@ -204,8 +259,21 @@ routerAdd(
     // Pool separado; tudo definido como closures locais, padrão dos outros hooks).
     const buildTomador = function (cli) {
       if (!cli) return null
-      const doc = String(cli.getString('cnpj') || cli.getString('cpf') || '').replace(/\D/g, '')
-      const razao = String(cli.getString('razao_social') || cli.getString('nome') || '').trim()
+      // CAUSA RAIZ PROVADA (2026-11-27, REC-099 nota 058, cliente kfh2p6p7m4irn4z): a coleção
+      // customers usa os campos nome_razao e documento (CPF **ou** CNPJ) — os campos
+      // razao_social/nome/cnpj/cpf NÃO EXISTEM no cadastro. Lê-los primeiro devolvia
+      // razao='' → null → 400 prematuro em TODA substitutiva, sem log. Mesma leitura da
+      // emissão normal (route_provider_emit), que usa o cadastro correto.
+      const razao = String(
+        cli.getString('nome_razao') ||
+          cli.getString('razao_social') ||
+          cli.getString('nome') ||
+          cli.getString('nome_fantasia') ||
+          '',
+      ).trim()
+      const doc = String(
+        cli.getString('documento') || cli.getString('cnpj') || cli.getString('cpf') || '',
+      ).replace(/\D/g, '')
       if (!razao) return null
       if (!doc || (doc.length !== 11 && doc.length !== 14)) return null
       return {
@@ -240,18 +308,55 @@ routerAdd(
       return '100301'
     }
     const getSaoPauloIso = function () {
-      // JSVM sem Intl confiável; SP = UTC-3 sem DST desde 2019
-      const now = new Date()
-      return new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 19)
+      // v0.0.846: mesmo formato da emissão normal (getSaoPauloIsoDateTime, offset -03:00
+      // explícito) — ISO sem offset era interpretado como UTC pela Focus.
+      const spDate = new Date(Date.now() - 3 * 60 * 60 * 1000)
+      const p2 = function (n) {
+        return String(n).length < 2 ? '0' + String(n) : String(n)
+      }
+      return (
+        spDate.getUTCFullYear() +
+        '-' +
+        p2(spDate.getUTCMonth() + 1) +
+        '-' +
+        p2(spDate.getUTCDate()) +
+        'T' +
+        p2(spDate.getUTCHours()) +
+        ':' +
+        p2(spDate.getUTCMinutes()) +
+        ':' +
+        p2(spDate.getUTCSeconds()) +
+        '-03:00'
+      )
     }
+
+    // v0.0.846: cTribMun opcional (3 dígitos) — mesmo critério da emissão normal
+    // (ignora default '001'); só vai no payload quando preenchido de verdade.
+    let cTribMun3Subst = ''
+    try {
+      const rawTribMun = (
+        (fs ? fs.getString('codigo_tributacao_municipal') : '') ||
+        (cs ? cs.getString('codigo_tributacao_municipal') : '')
+      ).trim()
+      const cleanTrib = String(rawTribMun || '').replace(/\D/g, '')
+      if (cleanTrib && cleanTrib !== '001' && cleanTrib !== '1') {
+        cTribMun3Subst = cleanTrib.length === 3 ? cleanTrib : cleanTrib.padStart(3, '0')
+      }
+    } catch (_) {}
 
     const tomador = buildTomador(cliente)
     if (!tomador || !tomador.razao_social || !(tomador.documento && tomador.documento.length > 0)) {
-      return e.json(400, {
-        ok: false,
-        error:
-          'Cliente da nota original não encontrado ou sem CPF/CNPJ válido no cadastro — corrija o cadastro antes de emitir a substitutiva.',
-      })
+      return negar(
+        400,
+        'Cliente da nota original não encontrado ou sem CPF/CNPJ válido no cadastro — corrija o cadastro antes de emitir a substitutiva.',
+        {
+          cliente_id: clienteId || '(vazio)',
+          tem_cliente_carregado: !!cliente,
+          documento_len: cliente
+            ? String(cliente.getString('documento') || '').replace(/\D/g, '').length
+            : 0,
+        },
+      )
     }
     const codMunTomador = (
       (cliente ? (cliente.getString('codigo_municipio_ibge') || '').trim() : '') ||
@@ -309,11 +414,13 @@ routerAdd(
       emitente_dps: 1,
       // tpAtoDPS = 4 → SUBSTITUIÇÃO de NFS-e (Padrão Nacional, Anexo B)
       natureza_operacao: '4',
-      codigo_opcao_simples_nacional: fs.getInt('codigo_opcao_simples_nacional') || 1,
-      optante_simples_nacional: fs.getInt('optante_simples_nacional') || 2,
+      codigo_opcao_simples_nacional: 3,
+      // v0.0.846: canonização E0160 (mesma da emissão normal, opSimpNacEnum='3') —
+      // LTDA optante do Simples Nacional → 3 (ME/EPP), regApTribSN=1 (apuração normal).
+      optante_simples_nacional: 3,
       regime_especial_tributacao: 0,
-      regime_tributario_simples_nacional: fs.getInt('regime_tributario_simples_nacional') || 1,
-      reg_ap_trib_sn: fs.getInt('regime_tributario_simples_nacional') || 1,
+      regime_tributario_simples_nacional: 1,
+      reg_ap_trib_sn: 1,
       incentivador_cultural: false,
 
       codigo_municipio_emissora: parseInt(codigoMunPrestador, 10) || 3550308,
@@ -332,9 +439,12 @@ routerAdd(
       email_tomador: '',
 
       codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
-      codigo_tributacao_nacional_iss:
-        (fs.getString('codigo_tributacao_nacional_iss') || '').trim() || '',
-      codigo_nbs: '',
+      // v0.0.846: cTribNacional e NBS derivados DO ITEM da original (mesma fonte da
+      // emissão normal), nunca de campos inexistentes em fiscal_settings — vazio na
+      // DPS é recusa certa da Focus.
+      codigo_tributacao_nacional_iss: codTribNacionalIss,
+      codigo_nbs: codigoNbsSubst,
+      ...(cTribMun3Subst ? { codigo_tributacao_municipal_iss: cTribMun3Subst } : {}),
       descricao_servico: novaDiscriminacao.substring(0, 2000),
       valor_servico: valorTotal,
       valor_servicos: valorTotal,
@@ -372,7 +482,9 @@ routerAdd(
 
     // Tributos federais/Reforma Tributária (IBS/CBS) — builder canônico, se disponível
     try {
-      const opSimpNacEnum = fs.getInt('optante_simples_nacional') || 2
+      // v0.0.846: canonização E0160 — opSimpNacEnum fixo em '3' (ME/EPP optante do
+      // Simples), alinhado ao payload acima; valor cru de fiscal_settings era 2.
+      const opSimpNacEnum = '3'
       if (typeof buildNfseNacionalTributoCampos === 'function') {
         const trib = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp)
         const keys = Object.keys(trib)
@@ -387,27 +499,24 @@ routerAdd(
       if (typeof validarEstruturaNfseNacional === 'function') {
         const val = validarEstruturaNfseNacional(payload)
         if (!val.valido && val.erros && val.erros.length > 0) {
-          return e.json(400, {
-            ok: false,
-            error:
-              'Validação de estrutura NFS-e Nacional falhou: ' +
+          return negar(
+            400,
+            'Validação de estrutura NFS-e Nacional falhou: ' +
               val.erros.join('; ') +
               ' — envio à Focus NFe BLOQUEADO localmente.',
-            validacao: val,
-            payload,
-          })
+            { validacao: val.erros, payload: payload },
+          )
         }
       }
       if (typeof assertPayloadLimpoNfseNacional === 'function') {
         assertPayloadLimpoNfseNacional(payload, invoice, 'route_nfse_substitutiva /v2/nfsen')
       }
     } catch (errGuardas) {
-      return e.json(500, {
-        ok: false,
-        error:
-          'Falha nas guardas canônicas do payload NFS-e Nacional: ' +
+      return negar(
+        500,
+        'Falha nas guardas canônicas do payload NFS-e Nacional: ' +
           String(errGuardas && errGuardas.message ? errGuardas.message : errGuardas),
-      })
+      )
     }
 
     // ---------- 7. DRY-RUN: monta e valida, NÃO envia, NÃO grava ----------
@@ -454,6 +563,10 @@ routerAdd(
         timeout: 120,
       })
     } catch (errHttp) {
+      console.error(
+        '[NFSE_SUBSTITUTIVA][FOCUS_FALHA_COM] ' +
+          String(errHttp && errHttp.message ? errHttp.message : errHttp),
+      )
       return e.json(502, {
         ok: false,
         error:
@@ -494,6 +607,12 @@ routerAdd(
         invoice.set('historico_status', JSON.stringify(hist.slice(0, 30)))
         $app.save(invoice)
       } catch (_) {}
+      console.error(
+        '[NFSE_SUBSTITUTIVA][FOCUS_RECUSOU] HTTP ' +
+          res.statusCode +
+          ': ' +
+          rawResp.substring(0, 800),
+      )
       return e.json(502, {
         ok: false,
         error: 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').',
@@ -660,6 +779,13 @@ routerAdd(
         dataFocus,
       })
     } catch (errPersist) {
+      console.error(
+        '[NFSE_SUBSTITUTIVA][FALHA_GRAVACAO] Substitutiva AUTORIZADA pela Focus mas falha ao ' +
+          'gravar o registro local: ' +
+          String(errPersist && errPersist.message ? errPersist.message : errPersist) +
+          ' — ref_focus ' +
+          refSubst,
+      )
       return e.json(500, {
         ok: false,
         error:
