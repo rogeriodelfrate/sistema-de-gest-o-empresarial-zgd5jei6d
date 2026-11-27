@@ -1,4 +1,28 @@
 >>>>>>> SEARCH
+        email_tomador: tomadorEnvio.email || '',
+=======
+        // v0.0.840: tomadorEnvio NÃO tem mais o campo email — sai vazio para a Focus
+        // NÃO disparar o e-mail paralelo dela (nosso envio é pelo SMTP próprio).
+        email_tomador: tomadorEnvio.email || '',
+
+=======
+      return payloadCopy
+    }
+=======
+>>>>>>> SEARCH
+        email_tomador: tomadorEnvio.email || '',
+=======
+        // v0.0.840: tomadorEnvio NÃO tem mais o campo email — sai vazio para a Focus
+        // NÃO disparar o e-mail paralelo dela (nosso envio é pelo SMTP próprio).
+        email_tomador: tomadorEnvio.email || '',
+=======
+>>>>>>> SEARCH
+        email_tomador: tomadorEnvio.email || '',
+=======
+        // v0.0.840: tomadorEnvio NÃO tem mais o campo email — sai vazio para a Focus
+        // NÃO disparar o e-mail paralelo dela (nosso envio é pelo SMTP próprio).
+        email_tomador: tomadorEnvio.email || '',
+
 =======
       return payloadCopy
     }
