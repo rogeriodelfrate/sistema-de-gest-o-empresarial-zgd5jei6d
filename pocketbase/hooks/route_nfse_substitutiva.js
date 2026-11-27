@@ -293,6 +293,12 @@ routerAdd(
 
     const refSubst = 'SUBST-' + (invoice.getString('numero') || invoice.id) + '-' + Date.now()
 
+    // Numeração da DPS: fonte canônica = fiscal_settings (mesma da emissão em
+    // route_provider_emit.js). proxRps/serieRps antes disso eram usados sem
+    // nunca terem sido definidos (ReferenceError em runtime — JSVM/Goja).
+    const proxRps = fs.getInt('proximo_numero_nfse') || 1
+    const serieRps = fs.getInt('serie_nfse') || 1
+
     const payload = {
       data_emissao: isoEmissao,
       data_competencia: dataCompetencia,
