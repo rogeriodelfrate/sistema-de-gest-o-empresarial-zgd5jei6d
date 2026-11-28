@@ -37,7 +37,10 @@ const TARGET = path.join(ROOT, 'pocketbase', 'hooks', 'route_provider_emit.js')
 
 function gitBlobSha1(buf) {
   const header = Buffer.from('blob ' + buf.length + '\0', 'utf8')
-  return crypto.createHash('sha1').update(Buffer.concat([header, buf])).digest('hex')
+  return crypto
+    .createHash('sha1')
+    .update(Buffer.concat([header, buf]))
+    .digest('hex')
 }
 
 async function fetchRaw(url, asJson) {
@@ -55,7 +58,10 @@ async function obterConteudoIntegro() {
   // 1ª via: raw.githubusercontent (bytes exatos, sem base64).
   try {
     const bytes = await fetchRaw(RAW_URL, false)
-    if (bytes.length === EXPECTED_SIZE && gitBlobSha1(Buffer.from(bytes)) === EXPECTED_GIT_BLOB_SHA1) {
+    if (
+      bytes.length === EXPECTED_SIZE &&
+      gitBlobSha1(Buffer.from(bytes)) === EXPECTED_GIT_BLOB_SHA1
+    ) {
       return bytes
     }
     console.log(
@@ -73,9 +79,7 @@ async function obterConteudoIntegro() {
     throw new Error('API contents não retornou content base64 como esperado')
   }
   if (meta.sha !== EXPECTED_GIT_BLOB_SHA1 || meta.size !== EXPECTED_SIZE) {
-    throw new Error(
-      'API contents devolveu sha/size inesperados: ' + meta.sha + ' / ' + meta.size,
-    )
+    throw new Error('API contents devolveu sha/size inesperados: ' + meta.sha + ' / ' + meta.size)
   }
   return Buffer.from(meta.content.replace(/\n/g, ''), 'base64')
 }

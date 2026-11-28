@@ -620,8 +620,18 @@ export default function InvoicesList({
         }
         loadData()
       } else {
+        // Faixa de bloqueio DINÂMICA (v0.0.855): o aviso "Emissão Fiscal Bloqueada" só aparece
+        // quando o backend realmente responde com o marcador HOOK_FISCAL_EM_RESTAURACAO
+        // (hook route_provider_emit em restauração, 503). Qualquer outro erro do provedor é
+        // exibido como falha comum, sem a faixa de bloqueio.
+        const textoErroRes = String(res?.error || '')
+        const marcadorRestauracao =
+          res?.code === 'HOOK_FISCAL_EM_RESTAURACAO' ||
+          textoErroRes.includes('HOOK_FISCAL_EM_RESTAURACAO') ||
+          textoErroRes.includes('temporariamente INDISPONÍVEL') ||
+          (textoErroRes.includes('restauração') && textoErroRes.includes('route_provider_emit'))
         toast({
-          title: 'Falha na emissão',
+          title: marcadorRestauracao ? 'Emissão Fiscal Bloqueada' : 'Falha na emissão',
           description: res.error || 'Erro no provedor fiscal.',
           variant: 'destructive',
         })
@@ -641,8 +651,17 @@ export default function InvoicesList({
         setInconsistenciasModalOpen(true)
       }
 
+      // Faixa de bloqueio DINÂMICA (v0.0.855): "Emissão Fiscal Bloqueada" apenas quando o
+      // backend devolve o marcador HOOK_FISCAL_EM_RESTAURACAO (503, hook em restauração).
+      // Erros comuns do provedor não recebem o título de bloqueio.
+      const textoErroCatch = String(errData?.error || err?.response?.error || err?.message || '')
+      const marcadorRestauracaoCatch =
+        String(errData?.code || '').includes('HOOK_FISCAL_EM_RESTAURACAO') ||
+        textoErroCatch.includes('HOOK_FISCAL_EM_RESTAURACAO') ||
+        textoErroCatch.includes('temporariamente INDISPONÍVEL') ||
+        (textoErroCatch.includes('restauração') && textoErroCatch.includes('route_provider_emit'))
       toast({
-        title: 'Emissão Fiscal Bloqueada',
+        title: marcadorRestauracaoCatch ? 'Emissão Fiscal Bloqueada' : 'Falha na emissão',
         description:
           Array.isArray(rawInconsistencias) && rawInconsistencias.length > 0
             ? `${rawInconsistencias.length} inconsistência(s) detectada(s). Corrija as pendências antes de emitir.`
