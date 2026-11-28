@@ -41,705 +41,154 @@ routerAdd(
   'POST',
   '/backend/v1/fiscal/nfse/substitutiva',
   (e) => {
+    // BLINDAGEM v0.0.849: QUALQUER exceção não tratada no corpo da rota é logada com a tag
+    // ([NFSE_SUBSTITUTIVA][EXCECAO]) e devolvida como 500 com a mensagem real — nunca mais
+    // status 0 / 400 opaco do PB em ~3ms sem NENHUM log (o modo de falha provado em
+    // 2026-11-28 00:10:16, ReferenceError __spreadValues, ver nota no spread removido abaixo).
+    // (callback único — o try/catch envolve TODO o corpo; nada de helper top-level, JSVM)
     const SUBST_ROUTE = '/backend/v1/fiscal/nfse/substitutiva'
-    const body = e.requestInfo().body || {}
-    const invoiceId = String(body.invoice_id || body.nota_id || '').trim()
-    const novaDiscriminacao = String(body.nova_discriminacao || '').trim()
-    const isDryRun = body.dry_run === true || String(body.dry_run) === 'true'
-    const justificativa =
-      String(body.justificativa || '').trim() ||
-      'Substituicao de NFS-e por divergencia no texto da discriminacao (pedido do tomador).'
-
-    // REGISTRO DE REJEIÇÃO (v0.0.845): TODA rejeição interna passa por `negar`, que grava
-    // console.error com o motivo exato ANTES de responder — nunca mais 400 silencioso
-    // (prova 2026-11-27 23:36:32: POST /substitutiva → 400 em ~10ms sem NENHUMA linha nos
-    // logs de hooks, e o modal mostrando "Something went wrong").
-    const negar = function (httpStatus, mensagem, extra) {
-      const motivo = {
-        rota: SUBST_ROUTE,
-        http_status: httpStatus,
-        motivo: mensagem,
-        invoice_id: invoiceId,
-      }
-      if (extra) motivo.dados = extra
-      console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
-      return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
-    }
-
-    if (!invoiceId) {
-      return negar(400, 'Informe invoice_id da nota original.')
-    }
-    if (!novaDiscriminacao || novaDiscriminacao.length < 3) {
-      return negar(400, 'Informe a nova discriminação da nota (mínimo 3 caracteres).')
-    }
-    if (novaDiscriminacao.length > 2000) {
-      return negar(
-        400,
-        'Nova discriminação excede 2000 caracteres (limite do padrão NFS-e Nacional).',
-      )
-    }
-    if (!e.auth) {
-      return negar(401, 'Autenticação obrigatória.')
-    }
-
-    // ---------- 1. Carregar a nota original ----------
-    let invoice = null
     try {
-      invoice = $app.findRecordById('invoices', invoiceId)
-    } catch (_) {
-      invoice = null
-    }
-    if (!invoice) {
-      return negar(404, 'Nota original não encontrada: ' + invoiceId)
-    }
+      const body = e.requestInfo().body || {}
+      const invoiceId = String(body.invoice_id || body.nota_id || '').trim()
+      const novaDiscriminacao = String(body.nova_discriminacao || '').trim()
+      const isDryRun = body.dry_run === true || String(body.dry_run) === 'true'
+      const justificativa =
+        String(body.justificativa || '').trim() ||
+        'Substituicao de NFS-e por divergencia no texto da discriminacao (pedido do tomador).'
 
-    const tipoNota = (invoice.getString('tipo') || '').trim()
-    const statusServico = (invoice.getString('status_servico') || '').trim().toLowerCase()
-    if (tipoNota !== 'servico') {
-      return negar(
-        400,
-        'A substitutiva só se aplica a notas de SERVIÇO (NFS-e). Esta nota é do tipo "' +
-          tipoNota +
-          '".',
-      )
-    }
-    if (statusServico !== 'autorizada') {
-      return negar(
-        400,
-        'Só é possível emitir substitutiva de nota de serviço AUTORIZADA. Status atual: "' +
-          (invoice.getString('status_servico') || '?') +
-          '".',
-      )
-    }
-    if (invoice.getBool('substituida')) {
-      return negar(
-        400,
-        'Esta nota já foi substituída por outra NFS-e (id ' +
-          invoice.getString('substituida_por_id') +
-          ').',
-      )
-    }
-
-    const refOriginal = (invoice.getString('numero_provedor') || '').trim()
-    if (!refOriginal) {
-      return negar(
-        400,
-        'Nota original sem numero_provedor (ref Focus) — impossível referenciar na substituição.',
-      )
-    }
-
-    // Já existe substitutiva em andamento/autorizada para esta original? (idempotência)
-    try {
-      const existentes = $app.findRecordsByFilter(
-        'invoices',
-        `substituindo_id = "${invoice.id}"`,
-        '-created',
-        1,
-        0,
-      )
-      if (existentes && existentes.length > 0 && existentes[0].getBool('substitutiva')) {
-        const sub = existentes[0]
-        return negar(
-          409,
-          'Já existe substitutiva para esta nota (id ' +
-            sub.id +
-            ', status ' +
-            sub.getString('status_servico') +
-            '). Use-a ou cancele-a antes de emitir outra.',
-          { substitutiva_id: sub.id },
-        )
+      // REGISTRO DE REJEIÇÃO (v0.0.845): TODA rejeição interna passa por `negar`, que grava
+      // console.error com o motivo exato ANTES de responder — nunca mais 400 silencioso
+      // (prova 2026-11-27 23:36:32: POST /substitutiva → 400 em ~10ms sem NENHUMA linha nos
+      // logs de hooks, e o modal mostrando "Something went wrong").
+      const negar = function (httpStatus, mensagem, extra) {
+        const motivo = {
+          rota: SUBST_ROUTE,
+          http_status: httpStatus,
+          motivo: mensagem,
+          invoice_id: invoiceId,
+        }
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+        return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
       }
-      // Notas "desdobradas" têm refs múltiplas no numero_provedor ("refA;refB") — bloquear,
-      // pois a substituição no padrão Nacional referencia UMA chave de acesso só.
-      if (refOriginal.indexOf(';') >= 0) {
+
+      if (!invoiceId) {
+        return negar(400, 'Informe invoice_id da nota original.')
+      }
+      if (!novaDiscriminacao || novaDiscriminacao.length < 3) {
+        return negar(400, 'Informe a nova discriminação da nota (mínimo 3 caracteres).')
+      }
+      if (novaDiscriminacao.length > 2000) {
         return negar(
           400,
-          'Nota com múltiplas refs no numero_provedor (desdobrada/agrupada por LC 116). Substituição deve ser feita nota a nota, sobre a fatura filha específica.',
+          'Nova discriminação excede 2000 caracteres (limite do padrão NFS-e Nacional).',
         )
       }
-    } catch (_) {}
-
-    // ---------- 2. Dados fiscais da original (mesmo tomador, mesmo código, mesmo valor) ----------
-    const clienteId = invoice.getString('cliente')
-    let cliente = null
-    try {
-      if (clienteId) cliente = $app.findRecordById('customers', clienteId)
-    } catch (_) {}
-
-    const valorTotal = invoice.getFloat('valor_servicos') || invoice.getFloat('valor') || 0
-    if (!(valorTotal > 0)) {
-      return negar(400, 'Nota original sem valor de serviços válido.', {
-        valor: invoice.getFloat('valor'),
-        valor_servicos: invoice.getFloat('valor_servicos'),
-      })
-    }
-
-    // Código de serviço: prioriza o gravado nos itens da fatura; cai para o campo da fatura
-    let itemListaServico = (invoice.getString('item_lista_servico') || '').trim()
-    let codigoLc116 = ''
-    let cnaeItem = ''
-    // v0.0.846: DECLARADOS ANTES do try — `let` em TDZ dentro do callback do JSVM
-    // lançaria ReferenceError silenciado pelo catch(_), abortando o loop de itens.
-    let codTrib6Item = ''
-    let nbsItem = ''
-    try {
-      const itens = $app.findRecordsByFilter(
-        'invoice_items',
-        `fatura = "${invoice.id}"`,
-        'created',
-        50,
-        0,
-      )
-      for (let i = 0; i < itens.length; i++) {
-        const it = itens[i]
-        const ils = (it.getString('codigo_municipal') || '').trim()
-        if (ils && !itemListaServico) itemListaServico = ils
-        const lc = (it.getString('lc116') || '').trim()
-        if (lc && !codigoLc116) codigoLc116 = lc
-        if (!cnaeItem) cnaeItem = (it.getString('cnae') || '').trim()
-        if (!codTrib6Item) codTrib6Item = (it.getString('lc116_codigo6') || '').trim()
-        if (!nbsItem) nbsItem = (it.getString('codigo_nbs') || it.getString('nbs') || '').trim()
+      if (!e.auth) {
+        return negar(401, 'Autenticação obrigatória.')
       }
-    } catch (_) {}
-    if (!itemListaServico)
-      itemListaServico = (invoice.getString('codigo_servico_municipal') || '').trim()
 
-    // v0.0.846 — compensações espelhadas da emissão normal (route_provider_emit ~2968-3026),
-    // já validadas na REC-099 nota 058 (14.06): cTribNacional 6 dígitos derivado do item
-    // LC 116 (140601), NBS com fallback do builder canônico, item_lista_servico com
-    // fallback do município do emitente (SP) — campos vazios são REJEITADOS pela Focus.
-    let codTribNacionalIss = String(codTrib6Item || '').replace(/\D/g, '')
-    if (!codTribNacionalIss || codTribNacionalIss.length < 6) {
-      const lcClean = String(codigoLc116 || '').replace(/\D/g, '')
-      if (lcClean.indexOf('0105') === 0 || lcClean.indexOf('105') === 0) {
-        codTribNacionalIss = '010501'
-      } else if (lcClean.indexOf('1401') === 0) {
-        codTribNacionalIss = '140101'
-      } else if (lcClean.indexOf('1402') === 0) {
-        codTribNacionalIss = '140201'
-      } else if (lcClean.indexOf('1406') === 0) {
-        codTribNacionalIss = '140601'
-      } else if (lcClean.indexOf('0701') === 0 || lcClean.indexOf('701') === 0) {
-        codTribNacionalIss = '070101'
-      } else if (lcClean.indexOf('0702') === 0 || lcClean.indexOf('702') === 0) {
-        codTribNacionalIss = '070201'
-      } else if (lcClean.indexOf('0703') === 0 || lcClean.indexOf('703') === 0) {
-        codTribNacionalIss = '070301'
-      } else if (lcClean.indexOf('1102') === 0) {
-        codTribNacionalIss = '110201'
-      } else if (lcClean.indexOf('0305') === 0 || lcClean.indexOf('305') === 0) {
-        codTribNacionalIss = '010103'
-      } else {
-        codTribNacionalIss = ((lcClean || '1406').padStart(4, '0') + '01').slice(0, 6)
-      }
-    }
-    const codigoNbsSubst = nbsItem || '101061300'
-    if (!itemListaServico) itemListaServico = '07498'
-
-    // ---------- 3. Config fiscal (emitente) + tomador (fonte da verdade: customers) ----------
-    const fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
-    if (!fs) {
-      return negar(500, 'fiscal_settings não configurado (singleton ausente).')
-    }
-    const cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
-
-    const cnpjEmitente = (fs.getString('empresa_cnpj') || '').replace(/\D/g, '')
-    // v0.0.846: campo real do cadastro é empresa_im (empresa_inscricao_municipal não existe
-    // em fiscal_settings — mesmo fallback da emissão normal, route_provider_emit ~2142)
-    const imEmitente = (
-      fs.getString('empresa_im') ||
-      (cs ? cs.getString('im') : '') ||
-      '554433'
-    ).trim()
-    const codigoMunPrestador =
-      (fs.getString('empresa_codigo_municipio_ibge') || '3550308').replace(/\D/g, '').trim() ||
-      '3550308'
-
-    // Helpers inline (JSVM: top-level functions não são visíveis dentro do callback —
-    // Pool separado; tudo definido como closures locais, padrão dos outros hooks).
-    const buildTomador = function (cli) {
-      if (!cli) return null
-      // CAUSA RAIZ PROVADA (2026-11-27, REC-099 nota 058, cliente kfh2p6p7m4irn4z): a coleção
-      // customers usa os campos nome_razao e documento (CPF **ou** CNPJ) — os campos
-      // razao_social/nome/cnpj/cpf NÃO EXISTEM no cadastro. Lê-los primeiro devolvia
-      // razao='' → null → 400 prematuro em TODA substitutiva, sem log. Mesma leitura da
-      // emissão normal (route_provider_emit), que usa o cadastro correto.
-      const razao = String(
-        cli.getString('nome_razao') ||
-          cli.getString('razao_social') ||
-          cli.getString('nome') ||
-          cli.getString('nome_fantasia') ||
-          '',
-      ).trim()
-      const doc = String(
-        cli.getString('documento') || cli.getString('cnpj') || cli.getString('cpf') || '',
-      ).replace(/\D/g, '')
-      if (!razao) return null
-      if (!doc || (doc.length !== 11 && doc.length !== 14)) return null
-      return {
-        razao_social: razao,
-        documento: doc,
-        telefone: String(cli.getString('telefone') || '').trim(),
-        endereco: {
-          cep: String(cli.getString('cep') || '').replace(/\D/g, ''),
-          logradouro: String(cli.getString('logradouro') || '').trim(),
-          numero: String(cli.getString('numero') || '').trim(),
-          complemento: String(cli.getString('complemento') || '').trim(),
-          bairro: String(cli.getString('bairro') || '').trim(),
-          codigo_municipio: String(cli.getString('codigo_municipio_ibge') || '')
-            .replace(/\D/g, '')
-            .trim(),
-        },
-      }
-    }
-    const resolveCIndOp = function (codigoLc116, inv) {
-      const clean = String(codigoLc116 || '').replace(/\D/g, '')
-      if (clean.indexOf('0305') === 0 || clean.indexOf('305') === 0) return '010103'
-      if (clean.indexOf('1401') === 0) return '140101'
-      if (clean.indexOf('0105') === 0 || clean.indexOf('105') === 0) return '010501'
+      // ---------- 1. Carregar a nota original ----------
+      let invoice = null
       try {
-        const contratoId = String(inv.getString('contrato_id') || '').trim()
-        if (contratoId) {
-          const contrato = $app.findRecordById('contracts', contratoId)
-          const tipo = String(contrato.getString('tipo_contrato') || '').toLowerCase()
-          if (tipo.indexOf('locacao') >= 0 || tipo.indexOf('locação') >= 0) return '010103'
-        }
-      } catch (_) {}
-      return '100301'
-    }
-    const getSaoPauloIso = function () {
-      // v0.0.846: mesmo formato da emissão normal (getSaoPauloIsoDateTime, offset -03:00
-      // explícito) — ISO sem offset era interpretado como UTC pela Focus.
-      const spDate = new Date(Date.now() - 3 * 60 * 60 * 1000)
-      const p2 = function (n) {
-        return String(n).length < 2 ? '0' + String(n) : String(n)
+        invoice = $app.findRecordById('invoices', invoiceId)
+      } catch (_) {
+        invoice = null
       }
-      return (
-        spDate.getUTCFullYear() +
-        '-' +
-        p2(spDate.getUTCMonth() + 1) +
-        '-' +
-        p2(spDate.getUTCDate()) +
-        'T' +
-        p2(spDate.getUTCHours()) +
-        ':' +
-        p2(spDate.getUTCMinutes()) +
-        ':' +
-        p2(spDate.getUTCSeconds()) +
-        '-03:00'
-      )
-    }
-
-    // v0.0.846: cTribMun opcional (3 dígitos) — mesmo critério da emissão normal
-    // (ignora default '001'); só vai no payload quando preenchido de verdade.
-    let cTribMun3Subst = ''
-    try {
-      const rawTribMun = (
-        (fs ? fs.getString('codigo_tributacao_municipal') : '') ||
-        (cs ? cs.getString('codigo_tributacao_municipal') : '')
-      ).trim()
-      const cleanTrib = String(rawTribMun || '').replace(/\D/g, '')
-      if (cleanTrib && cleanTrib !== '001' && cleanTrib !== '1') {
-        cTribMun3Subst = cleanTrib.length === 3 ? cleanTrib : cleanTrib.padStart(3, '0')
+      if (!invoice) {
+        return negar(404, 'Nota original não encontrada: ' + invoiceId)
       }
-    } catch (_) {}
 
-    const tomador = buildTomador(cliente)
-    if (!tomador || !tomador.razao_social || !(tomador.documento && tomador.documento.length > 0)) {
-      return negar(
-        400,
-        'Cliente da nota original não encontrado ou sem CPF/CNPJ válido no cadastro — corrija o cadastro antes de emitir a substitutiva.',
-        {
-          cliente_id: clienteId || '(vazio)',
-          tem_cliente_carregado: !!cliente,
-          documento_len: cliente
-            ? String(cliente.getString('documento') || '').replace(/\D/g, '').length
-            : 0,
-        },
-      )
-    }
-    const codMunTomador = (
-      (cliente ? (cliente.getString('codigo_municipio_ibge') || '').trim() : '') ||
-      (tomador.endereco && tomador.endereco.codigo_municipio) ||
-      '3550308'
-    ).trim()
-
-    // ---------- 5. Retenção de ISS: REPRODUZ o estado da original ----------
-    // A original autorizada já carrega o estado de retenção; a substitutiva deve manter
-    // o MESMO tratamento fiscal. Usa a lib canônica (mesma usada na emissão) quando
-    // resolvível; sem ela, cai no estado explícito da original.
-    let deveReter = false
-    let tipoRetencao = 1
-    let aliquotaIss = 2.0
-    try {
-      const fnRet =
-        typeof __inlineDeterminarRetencaoIss === 'function' ? __inlineDeterminarRetencaoIss : null
-      if (fnRet) {
-        // Sem itens completos aqui, usa apenas o cliente (regra "fora do município" etc.)
-        const analise = fnRet([], cliente)
-        deveReter = !!(analise && analise.deveReterIss)
-        tipoRetencao = analise && analise.tipoRetencao ? analise.tipoRetencao : 1
-        if (analise && Number(analise.aliquotaIss) > 0) aliquotaIss = Number(analise.aliquotaIss)
+      const tipoNota = (invoice.getString('tipo') || '').trim()
+      const statusServico = (invoice.getString('status_servico') || '').trim().toLowerCase()
+      if (tipoNota !== 'servico') {
+        return negar(
+          400,
+          'A substitutiva só se aplica a notas de SERVIÇO (NFS-e). Esta nota é do tipo "' +
+            tipoNota +
+            '".',
+        )
       }
-    } catch (_) {}
-    if (!deveReter) {
-      // fallback: estado da original (campos gravados na emissão)
-      const tr = invoice.getInt('tipo_retencao_iss') || 0
-      if (tr === 2 || tr === 3) {
-        deveReter = true
-        tipoRetencao = tr
+      if (statusServico !== 'autorizada') {
+        return negar(
+          400,
+          'Só é possível emitir substitutiva de nota de serviço AUTORIZADA. Status atual: "' +
+            (invoice.getString('status_servico') || '?') +
+            '".',
+        )
       }
-    }
-
-    // ---------- 6. Payload plano Focus /v2/nfsen (mesma forma do route_provider_emit) ----------
-    const isoEmissao = getSaoPauloIso()
-    const dataCompetencia = isoEmissao.slice(0, 10)
-    const cIndOp = resolveCIndOp(codigoLc116, invoice)
-
-    const refSubst = 'SUBST-' + (invoice.getString('numero') || invoice.id) + '-' + Date.now()
-
-    // Numeração da DPS: fonte canônica = fiscal_settings (mesma da emissão em
-    // route_provider_emit.js). proxRps/serieRps antes disso eram usados sem
-    // nunca terem sido definidos (ReferenceError em runtime — JSVM/Goja).
-    const proxRps = fs.getInt('proximo_numero_nfse') || 1
-    const serieRps = fs.getInt('serie_nfse') || 1
-
-    const payload = {
-      data_emissao: isoEmissao,
-      data_competencia: dataCompetencia,
-      serie_dps: String(serieRps),
-      numero_dps: String(proxRps),
-      numero_rps: String(proxRps),
-      serie_rps: String(serieRps),
-      emitente_dps: 1,
-      // tpAtoDPS = 4 → SUBSTITUIÇÃO de NFS-e (Padrão Nacional, Anexo B)
-      natureza_operacao: '4',
-      codigo_opcao_simples_nacional: 3,
-      // v0.0.846: canonização E0160 (mesma da emissão normal, opSimpNacEnum='3') —
-      // LTDA optante do Simples Nacional → 3 (ME/EPP), regApTribSN=1 (apuração normal).
-      optante_simples_nacional: 3,
-      regime_especial_tributacao: 0,
-      regime_tributario_simples_nacional: 1,
-      reg_ap_trib_sn: 1,
-      incentivador_cultural: false,
-
-      codigo_municipio_emissora: parseInt(codigoMunPrestador, 10) || 3550308,
-      cnpj_prestador: cnpjEmitente,
-      inscricao_municipal_prestador: imEmitente || '554433',
-
-      razao_social_tomador: tomador.razao_social,
-      codigo_municipio_tomador: parseInt(codMunTomador, 10) || 3550308,
-      cep_tomador: (tomador.endereco && tomador.endereco.cep) || '',
-      logradouro_tomador: (tomador.endereco && tomador.endereco.logradouro) || '',
-      numero_tomador: (tomador.endereco && tomador.endereco.numero) || '',
-      complemento_tomador: (tomador.endereco && tomador.endereco.complemento) || '',
-      bairro_tomador: (tomador.endereco && tomador.endereco.bairro) || '',
-      telefone_tomador: tomador.telefone || '',
-      // v0.0.840: sem e-mail no payload — o envio é pelo SMTP próprio (nunca o da Focus)
-      email_tomador: '',
-
-      codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
-      // v0.0.846: cTribNacional e NBS derivados DO ITEM da original (mesma fonte da
-      // emissão normal), nunca de campos inexistentes em fiscal_settings — vazio na
-      // DPS é recusa certa da Focus.
-      codigo_tributacao_nacional_iss: codTribNacionalIss,
-      codigo_nbs: codigoNbsSubst,
-      ...(cTribMun3Subst ? { codigo_tributacao_municipal_iss: cTribMun3Subst } : {}),
-      descricao_servico: novaDiscriminacao.substring(0, 2000),
-      valor_servico: valorTotal,
-      valor_servicos: valorTotal,
-      tributacao_iss: 1,
-      tipo_retencao_iss: tipoRetencao,
-      iss_retido: deveReter,
-      item_lista_servico: itemListaServico || '',
-      codigo_indicador_operacao: cIndOp,
-      indicador_destinatario: 0,
-
-      // ---- SUBSTITUIÇÃO (Padrão Nacional): referência à NFS-e original ----
-      // campo plano Focus = chave de acesso da NFS-e substituída (subst/chaveAcessoNFS-eSubstituida)
-      chave_acesso_nfse_substituida: (invoice.getString('chave_acesso_nfse') || '').trim() || '',
-      data_hora_evento_substituicao: isoEmissao,
-      justificativa_substituicao: justificativa.substring(0, 255),
-    }
-
-    if (tomador.documento.length === 11) {
-      payload.cpf_tomador = tomador.documento
-    } else {
-      payload.cnpj_tomador = tomador.documento
-    }
-
-    if (deveReter) {
-      payload.percentual_aliquota_relativa_municipio = aliquotaIss
-      payload.aliquota_iss_retida = aliquotaIss
-      payload.base_calculo_iss_retida = valorTotal
-      payload.valor_iss_retido = parseFloat(((valorTotal * aliquotaIss) / 100).toFixed(2))
-      payload.valor_iss = payload.valor_iss_retido
-    } else {
-      // E0625: sem retenção, NEM percentual_aliquota_relativa_municipio NEM valor_iss vão
-      delete payload.percentual_aliquota_relativa_municipio
-      delete payload.valor_iss
-    }
-
-    // Tributos federais/Reforma Tributária (IBS/CBS) — builder canônico, se disponível
-    try {
-      // v0.0.846: canonização E0160 — opSimpNacEnum fixo em '3' (ME/EPP optante do
-      // Simples), alinhado ao payload acima; valor cru de fiscal_settings era 2.
-      const opSimpNacEnum = '3'
-      if (typeof buildNfseNacionalTributoCampos === 'function') {
-        const trib = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp)
-        const keys = Object.keys(trib)
-        for (let k = 0; k < keys.length; k++) payload[keys[k]] = trib[keys[k]]
+      if (invoice.getBool('substituida')) {
+        return negar(
+          400,
+          'Esta nota já foi substituída por outra NFS-e (id ' +
+            invoice.getString('substituida_por_id') +
+            ').',
+        )
       }
-      // Guarda 7220: remove grupo IBS/CBS/totTrib residual e garante payload plano-limpo
-      if (typeof removerGrupoTotTribIbsCbsNfseNacional === 'function') {
-        removerGrupoTotTribIbsCbsNfseNacional(payload)
+
+      const refOriginal = (invoice.getString('numero_provedor') || '').trim()
+      if (!refOriginal) {
+        return negar(
+          400,
+          'Nota original sem numero_provedor (ref Focus) — impossível referenciar na substituição.',
+        )
       }
-      if (typeof sanitizarPayloadNfseNacional === 'function') sanitizarPayloadNfseNacional(payload)
-      if (typeof ordenarPayloadNfseNacional === 'function') ordenarPayloadNfseNacional(payload)
-      if (typeof validarEstruturaNfseNacional === 'function') {
-        const val = validarEstruturaNfseNacional(payload)
-        if (!val.valido && val.erros && val.erros.length > 0) {
+
+      // Já existe substitutiva em andamento/autorizada para esta original? (idempotência)
+      try {
+        const existentes = $app.findRecordsByFilter(
+          'invoices',
+          `substituindo_id = "${invoice.id}"`,
+          '-created',
+          1,
+          0,
+        )
+        if (existentes && existentes.length > 0 && existentes[0].getBool('substitutiva')) {
+          const sub = existentes[0]
           return negar(
-            400,
-            'Validação de estrutura NFS-e Nacional falhou: ' +
-              val.erros.join('; ') +
-              ' — envio à Focus NFe BLOQUEADO localmente.',
-            { validacao: val.erros, payload: payload },
+            409,
+            'Já existe substitutiva para esta nota (id ' +
+              sub.id +
+              ', status ' +
+              sub.getString('status_servico') +
+              '). Use-a ou cancele-a antes de emitir outra.',
+            { substitutiva_id: sub.id },
           )
         }
-      }
-      if (typeof assertPayloadLimpoNfseNacional === 'function') {
-        assertPayloadLimpoNfseNacional(payload, invoice, 'route_nfse_substitutiva /v2/nfsen')
-      }
-    } catch (errGuardas) {
-      return negar(
-        500,
-        'Falha nas guardas canônicas do payload NFS-e Nacional: ' +
-          String(errGuardas && errGuardas.message ? errGuardas.message : errGuardas),
-      )
-    }
-
-    // ---------- 7. DRY-RUN: monta e valida, NÃO envia, NÃO grava ----------
-    if (isDryRun) {
-      return e.json(200, {
-        ok: true,
-        dry_run: true,
-        original: {
-          id: invoice.id,
-          numero: invoice.getString('numero'),
-          ref_focus: refOriginal,
-          chave_acesso: invoice.getString('chave_acesso_nfse') || '',
-          status_servico: invoice.getString('status_servico'),
-          valor_servicos: valorTotal,
-          item_lista_servico: itemListaServico,
-          lc116: codigoLc116,
-        },
-        payload,
-      })
-    }
-
-    // ---------- 8. Envio real à Focus (/v2/nfsen) ----------
-    const token = $os.getenv('FOCUS_NFE_TOKEN') || ''
-    const ambiente = ($os.getenv('FOCUS_NFE_AMBIENTE') || 'homologacao').toLowerCase()
-    const isProducao = ambiente === 'producao' || ambiente === 'produção'
-    const baseUrl = isProducao
-      ? 'https://api.focusnfe.com.br'
-      : 'https://homologacao.focusnfe.com.br'
-    const endpoint = '/v2/nfsen?ref=' + encodeURIComponent(refSubst)
-    const authHeader = 'Basic ' + token + ':'
-
-    let res
-    try {
-      res = $http.send({
-        url: baseUrl + endpoint,
-        method: 'POST',
-        body: JSON.stringify(payload),
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional substitutiva /v2/nfsen)',
-        },
-        timeout: 120,
-      })
-    } catch (errHttp) {
-      console.error(
-        '[NFSE_SUBSTITUTIVA][FOCUS_FALHA_COM] ' +
-          String(errHttp && errHttp.message ? errHttp.message : errHttp),
-      )
-      return e.json(502, {
-        ok: false,
-        error:
-          'Falha de comunicação com a Focus NFe: ' +
-          String(errHttp && errHttp.message ? errHttp.message : errHttp),
-      })
-    }
-
-    const rawResp = String(res.raw || '')
-    let dataFocus = {}
-    try {
-      dataFocus = JSON.parse(rawResp)
-    } catch (_) {
-      dataFocus = { raw: rawResp }
-    }
-    const statusProvedor = String(dataFocus.status || '').toLowerCase()
-    const autorizado =
-      statusProvedor === 'autorizado' ||
-      statusProvedor === 'emitido' ||
-      statusProvedor === 'aprovado'
-
-    if (res.statusCode !== 200 && res.statusCode !== 201 && res.statusCode !== 202) {
-      // Erro da Focus: registrar falha na original e devolver no padrão dos modais
-      try {
-        const hist = []
-        try {
-          const rawH = invoice.getString('historico_status')
-          if (rawH) hist.push.apply(hist, JSON.parse(rawH))
-        } catch (_) {}
-        hist.unshift({
-          data: new Date().toISOString(),
-          usuario: e.auth.id,
-          usuario_nome: e.auth.getString('name') || e.auth.getString('email') || 'Substitutiva',
-          status_anterior: invoice.getString('status_servico'),
-          novo_status: invoice.getString('status_servico'),
-          motivo: 'Tentativa de SUBSTITUTIVA recusada pela Focus: ' + rawResp.substring(0, 500),
-        })
-        invoice.set('historico_status', JSON.stringify(hist.slice(0, 30)))
-        $app.save(invoice)
-      } catch (_) {}
-      console.error(
-        '[NFSE_SUBSTITUTIVA][FOCUS_RECUSOU] HTTP ' +
-          res.statusCode +
-          ': ' +
-          rawResp.substring(0, 800),
-      )
-      return e.json(502, {
-        ok: false,
-        error: 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').',
-        detalhes: dataFocus,
-      })
-    }
-
-    if (!autorizado) {
-      return e.json(202, {
-        ok: false,
-        pending: true,
-        error:
-          'Focus NFe aceitou o envio mas a nota ainda não está autorizada (status: ' +
-          (statusProvedor || 'desconhecido') +
-          '). Consulte a nota em /v2/nfsen/' +
-          refSubst,
-        detalhes: dataFocus,
-      })
-    }
-
-    const numNfseOficial = String(
-      (dataFocus && (dataFocus.numero || dataFocus.numero_nfse || dataFocus.numero_dps)) || '',
-    )
-    const chaveAcessoSubst = String(
-      (dataFocus && (dataFocus.chave_acesso || dataFocus.chaveAcesso || '')) || '',
-    )
-    const urlPdf = String((dataFocus && (dataFocus.pdf || dataFocus.url_pdf || '')) || '')
-
-    // ---------- 9. Gravar a SUBSTITUTIVA como nova fatura filha + marcar original ----------
-    try {
-      const invoicesCol = $app.findCollectionByNameOrId('invoices')
-      const novaNota = new Record(invoicesCol)
-      novaNota.set('numero', (invoice.getString('numero') || '') + '-SUBST')
-      novaNota.set('cliente', invoice.getString('cliente'))
-      novaNota.set('data_emissao', new Date().toISOString().slice(0, 10))
-      novaNota.set('data_vencimento', invoice.getString('data_vencimento'))
-      novaNota.set('carteira', invoice.getString('carteira'))
-      novaNota.set('link_os', invoice.getString('link_os'))
-      novaNota.set('link_proposta', invoice.getString('link_proposta'))
-      novaNota.set('link_orcamento', invoice.getString('link_orcamento'))
-      novaNota.set('contrato_id', invoice.getString('contrato_id'))
-      novaNota.set('endereco_execucao', invoice.getString('endereco_execucao'))
-      novaNota.set('fatura_pai', invoice.id)
-      novaNota.set('nota_divisao', 'substitutiva')
-      novaNota.set('tipo', 'servico')
-      novaNota.set('valor', valorTotal)
-      novaNota.set('valor_produtos', 0)
-      novaNota.set('valor_servicos', valorTotal)
-      novaNota.set('observacoes', novaDiscriminacao.substring(0, 2000))
-      novaNota.set('provedor', 'focus_nfe')
-      novaNota.set('numero_provedor', refSubst)
-      novaNota.set(
-        'url_provedor',
-        '/backend/v1/fiscal/nfe/' + encodeURIComponent(refSubst) + '/danfe',
-      )
-      novaNota.set('status', 'Emitida')
-      novaNota.set('status_servico', 'Autorizada')
-      novaNota.set('numero_rps', String(proxRps))
-      novaNota.set('serie_rps', String(serieRps))
-      if (numNfseOficial) novaNota.set('numero_nfse', numNfseOficial)
-      if (chaveAcessoSubst) novaNota.set('chave_acesso_nfse', chaveAcessoSubst)
-      if (urlPdf) novaNota.set('url_pdf_provedor', urlPdf)
-      novaNota.set('substituindo_id', invoice.id)
-      novaNota.set('substitutiva', true)
-      novaNota.set('lancamento_financeiro_auto', false)
-      novaNota.set(
-        'financeiro_status_detalhe',
-        'NFS-e SUBSTITUTIVA da ' +
-          (invoice.getString('numero') || invoice.id) +
-          ' — mesmo valor e mesmo código de serviço, apenas o texto da discriminação mudou. Sem novo lançamento financeiro (receita já lançada pela original).',
-      )
-      novaNota.set(
-        'historico_status',
-        JSON.stringify([
-          {
-            data: new Date().toISOString(),
-            usuario: e.auth.id,
-            usuario_nome: e.auth.getString('name') || e.auth.getString('email') || 'Substitutiva',
-            status_anterior: '—',
-            novo_status: 'Autorizada',
-            motivo:
-              'Substitutiva emitida em substituição à nota ' +
-              (invoice.getString('numero') || invoice.id) +
-              ' (ref Focus ' +
-              refOriginal +
-              '). Justificativa: ' +
-              justificativa,
-          },
-        ]),
-      )
-
-      $app.save(novaNota)
-
-      // Marca a ORIGINAL como substituída (sem alterar seu status fiscal)
-      invoice.set('substituida', true)
-      invoice.set('substituida_por_id', novaNota.id)
-      let histOrig = []
-      try {
-        const rawO = invoice.getString('historico_status')
-        if (rawO) histOrig = JSON.parse(rawO)
-      } catch (_) {}
-      histOrig.unshift({
-        data: new Date().toISOString(),
-        usuario: e.auth.id,
-        usuario_nome: e.auth.getString('name') || e.auth.getString('email') || 'Substitutiva',
-        status_anterior: invoice.getString('status_servico'),
-        novo_status: invoice.getString('status_servico') + ' (substituída)',
-        motivo:
-          'NFS-e SUBSTITUTIVA ' +
-          novaNota.getString('numero') +
-          ' emitida com o texto corrigido; original marcada como substituída (status fiscal inalterado).',
-      })
-      invoice.set('historico_status', JSON.stringify(histOrig.slice(0, 30)))
-      $app.save(invoice)
-
-      // Avança o contador de RPS usado
-      try {
-        const fsAvanco = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
-        if (fsAvanco) {
-          fsAvanco.set('proximo_numero_nfse', proxRps + 1)
-          $app.save(fsAvanco)
+        // Notas "desdobradas" têm refs múltiplas no numero_provedor ("refA;refB") — bloquear,
+        // pois a substituição no padrão Nacional referencia UMA chave de acesso só.
+        if (refOriginal.indexOf(';') >= 0) {
+          return negar(
+            400,
+            'Nota com múltiplas refs no numero_provedor (desdobrada/agrupada por LC 116). Substituição deve ser feita nota a nota, sobre a fatura filha específica.',
+          )
         }
       } catch (_) {}
 
-      // Copia os itens da original para a substitutiva (mesmos códigos)
+      // ---------- 2. Dados fiscais da original (mesmo tomador, mesmo código, mesmo valor) ----------
+      const clienteId = invoice.getString('cliente')
+      let cliente = null
       try {
-        const itensCol = $app.findCollectionByNameOrId('invoice_items')
+        if (clienteId) cliente = $app.findRecordById('customers', clienteId)
+      } catch (_) {}
+
+      const valorTotal = invoice.getFloat('valor_servicos') || invoice.getFloat('valor') || 0
+      if (!(valorTotal > 0)) {
+        return negar(400, 'Nota original sem valor de serviços válido.', {
+          valor: invoice.getFloat('valor'),
+          valor_servicos: invoice.getFloat('valor_servicos'),
+        })
+      }
+
+      // Código de serviço: prioriza o gravado nos itens da fatura; cai para o campo da fatura
+      let itemListaServico = (invoice.getString('item_lista_servico') || '').trim()
+      let codigoLc116 = ''
+      let cnaeItem = ''
+      // v0.0.846: DECLARADOS ANTES do try — `let` em TDZ dentro do callback do JSVM
+      // lançaria ReferenceError silenciado pelo catch(_), abortando o loop de itens.
+      let codTrib6Item = ''
+      let nbsItem = ''
+      try {
         const itens = $app.findRecordsByFilter(
           'invoice_items',
           `fatura = "${invoice.id}"`,
@@ -748,54 +197,646 @@ routerAdd(
           0,
         )
         for (let i = 0; i < itens.length; i++) {
-          const src = itens[i]
-          const novoItem = new Record(itensCol)
-          novoItem.set('fatura', novaNota.id)
-          novoItem.set('nome_item', src.getString('nome_item'))
-          novoItem.set('quantidade', src.getFloat('quantidade'))
-          novoItem.set('preco_unitario', src.getFloat('preco_unitario'))
-          novoItem.set('subtotal', src.getFloat('subtotal'))
-          novoItem.set('codigo_emissao', src.getString('codigo_emissao'))
-          novoItem.set('codigo_municipal', src.getString('codigo_municipal'))
-          novoItem.set('cnae', src.getString('cnae'))
-          novoItem.set('lc116', src.getString('lc116'))
-          novoItem.set('lc116_codigo6', src.getString('lc116_codigo6'))
-          $app.save(novoItem)
+          const it = itens[i]
+          const ils = (it.getString('codigo_municipal') || '').trim()
+          if (ils && !itemListaServico) itemListaServico = ils
+          const lc = (it.getString('lc116') || '').trim()
+          if (lc && !codigoLc116) codigoLc116 = lc
+          if (!cnaeItem) cnaeItem = (it.getString('cnae') || '').trim()
+          if (!codTrib6Item) codTrib6Item = (it.getString('lc116_codigo6') || '').trim()
+          if (!nbsItem) nbsItem = (it.getString('codigo_nbs') || it.getString('nbs') || '').trim()
+        }
+      } catch (_) {}
+      if (!itemListaServico)
+        itemListaServico = (invoice.getString('codigo_servico_municipal') || '').trim()
+
+      // ---------- v0.0.846 — compensações espelhadas da emissão normal (route_provider_emit) ----------
+      // já validadas na REC-099 nota 058 (14.06): cTribNacional 6 dígitos derivado do item
+      // LC 116 (140601), NBS com fallback do builder canônico, item_lista_servico com
+      // fallback do município do emitente (SP) — campos vazios são REJEITADOS pela Focus.
+      let codTribNacionalIss = String(codTrib6Item || '').replace(/\D/g, '')
+      if (!codTribNacionalIss || codTribNacionalIss.length < 6) {
+        const lcClean = String(codigoLc116 || '').replace(/\D/g, '')
+        // v0.0.849: LC 116 14.06 (item real da nota 058) → 140601; mapa expandido p/
+        // os demais grupos de serviço usados pelo ERP (14.01, 14.02, 17.01 etc.).
+        const mapaCtrib = {
+          14.06: '140601',
+          1406: '140601',
+          14.01: '140101',
+          1401: '140101',
+          14.02: '140201',
+          1402: '140201',
+          17.01: '170201',
+          1701: '170201',
+          11.02: '110201',
+          1102: '110201',
+          1.05: '010501',
+          '0105': '010501',
+          3.05: '010103',
+          '0305': '010103',
+        }
+        codTribNacionalIss = mapaCtrib[lcClean] || ''
+        if (!codTribNacionalIss) {
+          // fallback genérico: 4 dígitos do grupo + 01 (mesma regra de antes, p/ grupos não mapeados)
+          const quatro = (lcClean || '1406').replace(/\D/g, '').substring(0, 4)
+          codTribNacionalIss = (quatro.length === 4 ? quatro : '1406') + '01'
+        }
+      }
+      const codigoNbsSubst = nbsItem || '101061300'
+      if (!itemListaServico) itemListaServico = '07498'
+
+      // ---------- 3. Config fiscal (emitente) + tomador (fonte da verdade: customers) ----------
+      const fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+      if (!fs) {
+        return negar(500, 'fiscal_settings não configurado (singleton ausente).')
+      }
+      const cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
+
+      const cnpjEmitente = (fs.getString('empresa_cnpj') || '').replace(/\D/g, '')
+      // v0.0.846: campo real do cadastro é empresa_im (empresa_inscricao_municipal não existe
+      // em fiscal_settings — mesmo fallback da emissão normal, route_provider_emit ~2142)
+      const imEmitente = (
+        fs.getString('empresa_im') ||
+        (cs ? cs.getString('im') : '') ||
+        '554433'
+      ).trim()
+      const codigoMunPrestador =
+        (fs.getString('empresa_codigo_municipio_ibge') || '3550308').replace(/\D/g, '').trim() ||
+        '3550308'
+
+      // ---------- 3b. Helpers inline (JSVM: closures locais — nada de top-level) ----------
+      const buildTomador = function (cli) {
+        if (!cli) return null
+        // CAUSA RAIZ PROVADA (2026-11-27, REC-099 nota 058, cliente kfh2p6p7m4irn4z): a coleção
+        // customers usa os campos nome_razao e documento (CPF **ou** CNPJ) — os campos
+        // razao_social/nome/cnpj/cpf NÃO EXISTEM no cadastro. Lê-los primeiro devolvia
+        // razao='' → null → 400 prematuro em TODA substitutiva, sem log. Mesma leitura da
+        // emissão normal (route_provider_emit), que usa o cadastro correto.
+        const razao = String(
+          cli.getString('nome_razao') ||
+            cli.getString('razao_social') ||
+            cli.getString('nome') ||
+            cli.getString('nome_fantasia') ||
+            '',
+        ).trim()
+        const doc = String(
+          cli.getString('documento') || cli.getString('cnpj') || cli.getString('cpf') || '',
+        ).replace(/\D/g, '')
+        if (!razao) return null
+        if (!doc || (doc.length !== 11 && doc.length !== 14)) return null
+        return {
+          razao_social: razao,
+          documento: doc,
+          telefone: String(cli.getString('telefone') || '').trim(),
+          endereco: {
+            cep: String(cli.getString('cep') || '').replace(/\D/g, ''),
+            logradouro: String(cli.getString('logradouro') || '').trim(),
+            numero: String(cli.getString('numero') || '').trim(),
+            complemento: String(cli.getString('complemento') || '').trim(),
+            bairro: String(cli.getString('bairro') || '').trim(),
+            codigo_municipio: String(cli.getString('codigo_municipio_ibge') || '')
+              .replace(/\D/g, '')
+              .trim(),
+          },
+        }
+      }
+      const resolveCIndOp = function (codigoLc116, inv) {
+        const clean = String(codigoLc116 || '').replace(/\D/g, '')
+        if (clean.indexOf('0305') === 0 || clean.indexOf('305') === 0) return '010103'
+        if (clean.indexOf('1401') === 0 || clean.indexOf('1406') === 0) return '140101'
+        if (clean.indexOf('0105') === 0 || clean.indexOf('105') === 0) return '010501'
+        if (clean.indexOf('1701') === 0) return '170201'
+        try {
+          const contratoId = String(inv.getString('contrato_id') || '').trim()
+          if (contratoId) {
+            const contrato = $app.findRecordById('contracts', contratoId)
+            const tipo = String(contrato.getString('tipo_contrato') || '').toLowerCase()
+            if (tipo.indexOf('locacao') >= 0 || tipo.indexOf('locação') >= 0) return '010103'
+          }
+        } catch (_) {}
+        return '100301'
+      }
+      const getSaoPauloIso = function () {
+        // v0.0.846: mesmo formato da emissão normal (getSaoPauloIsoDateTime, offset -03:00
+        // explícito) — ISO sem offset era interpretado como UTC pela Focus.
+        const spDate = new Date(Date.now() - 3 * 60 * 60 * 1000)
+        const p2 = function (n) {
+          return String(n).length < 2 ? '0' + String(n) : String(n)
+        }
+        return (
+          spDate.getUTCFullYear() +
+          '-' +
+          p2(spDate.getUTCMonth() + 1) +
+          '-' +
+          p2(spDate.getUTCDate()) +
+          'T' +
+          p2(spDate.getUTCHours()) +
+          ':' +
+          p2(spDate.getUTCMinutes()) +
+          ':' +
+          p2(spDate.getUTCSeconds()) +
+          '-03:00'
+        )
+      }
+
+      // ---------- 4. cTribMun opcional (3 dígitos) — v0.0.846, mesmo critério da emissão normal
+      // (ignora default '001'); só vai no payload quando preenchido de verdade.
+      let cTribMun3Subst = ''
+      try {
+        const rawTribMun = (
+          (fs ? fs.getString('codigo_tributacao_municipal') : '') ||
+          (cs ? cs.getString('codigo_tributacao_municipal') : '')
+        ).trim()
+        const cleanTrib = String(rawTribMun || '').replace(/\D/g, '')
+        if (cleanTrib && cleanTrib !== '001' && cleanTrib !== '1') {
+          cTribMun3Subst = cleanTrib.length === 3 ? cleanTrib : cleanTrib.padStart(3, '0')
         }
       } catch (_) {}
 
-      return e.json(200, {
-        ok: true,
-        substitutiva: {
-          id: novaNota.id,
-          numero: novaNota.getString('numero'),
+      // ---------- 4b. Tomador final + validação ----------
+      const tomador = buildTomador(cliente)
+      if (
+        !tomador ||
+        !tomador.razao_social ||
+        !(tomador.documento && tomador.documento.length > 0)
+      ) {
+        return negar(
+          400,
+          'Cliente da nota original não encontrado ou sem CPF/CNPJ válido no cadastro — corrija o cadastro antes de emitir a substitutiva.',
+          {
+            cliente_id: clienteId || '(vazio)',
+            tem_cliente_carregado: !!cliente,
+            documento_len: cliente
+              ? String(cliente.getString('documento') || '').replace(/\D/g, '').length
+              : 0,
+          },
+        )
+      }
+      const codMunTomador = (
+        (cliente ? (cliente.getString('codigo_municipio_ibge') || '').trim() : '') ||
+        (tomador.endereco && tomador.endereco.codigo_municipio) ||
+        '3550308'
+      ).trim()
+
+      // ---------- 5. Retenção de ISS: reproduz o estado da original ----------
+      // A original autorizada já carrega o estado de retenção; a substitutiva deve manter
+      // o MESMO tratamento fiscal. Usa a lib canônica (mesma usada na emissão) quando
+      // resolvível; sem ela, cai no estado explícito da original.
+      let deveReter = false
+      let tipoRetencao = 1
+      let aliquotaIss = 2.0
+      try {
+        const fnRet =
+          typeof __inlineDeterminarRetencaoIss === 'function' ? __inlineDeterminarRetencaoIss : null
+        if (fnRet) {
+          // Sem itens completos aqui, usa apenas o cliente (regra "fora do município" etc.)
+          const analise = fnRet([], cliente)
+          deveReter = !!(analise && analise.deveReterIss)
+          tipoRetencao = analise && analise.tipoRetencao ? analise.tipoRetencao : 1
+          if (analise && Number(analise.aliquotaIss) > 0) aliquotaIss = Number(analise.aliquotaIss)
+        }
+      } catch (_) {}
+      if (!deveReter) {
+        // fallback: estado da original (campos gravados na emissão)
+        const tr = invoice.getInt('tipo_retencao_iss') || 0
+        if (tr === 2 || tr === 3) {
+          deveReter = true
+          tipoRetencao = tr
+        }
+      }
+
+      // ---------- 6. Payload plano Focus /v2/nfsen (mesma forma do route_provider_emit) ----------
+      const isoEmissao = getSaoPauloIso()
+      const dataCompetencia = isoEmissao.slice(0, 10)
+      const cIndOp = resolveCIndOp(codigoLc116, invoice)
+
+      const refSubst = 'SUBST-' + (invoice.getString('numero') || invoice.id) + '-' + Date.now()
+
+      // Numeração da DPS: fonte canônica = fiscal_settings (mesma da emissão em
+      // route_provider_emit.js). proxRps/serieRps antes disso eram usados sem
+      // nunca terem sido definidos (ReferenceError em runtime — JSVM/Goja).
+      const proxRps = fs.getInt('proximo_numero_nfse') || 1
+      const serieRps = fs.getInt('serie_nfse') || 1
+
+      const payload = {
+        data_emissao: isoEmissao,
+        data_competencia: dataCompetencia,
+        serie_dps: String(serieRps),
+        numero_dps: String(proxRps),
+        numero_rps: String(proxRps),
+        serie_rps: String(serieRps),
+        emitente_dps: 1,
+        // tpAtoDPS = 4 → SUBSTITUIÇÃO de NFS-e (Padrão Nacional, Anexo B)
+        natureza_operacao: '4',
+        codigo_opcao_simples_nacional: 3,
+        // v0.0.846: canonização E0160 (mesma da emissão normal, opSimpNacEnum='3') —
+        // LTDA optante do Simples Nacional → 3 (ME/EPP), regApTribSN=1 (apuração normal).
+        optante_simples_nacional: 3,
+        regime_especial_tributacao: 0,
+        regime_tributario_simples_nacional: 1,
+        reg_ap_trib_sn: 1,
+        incentivador_cultural: false,
+
+        codigo_municipio_emissora: parseInt(codigoMunPrestador, 10) || 3550308,
+        cnpj_prestador: cnpjEmitente,
+        inscricao_municipal_prestador: imEmitente || '554433',
+
+        razao_social_tomador: tomador.razao_social,
+        codigo_municipio_tomador: parseInt(codMunTomador, 10) || 3550308,
+        cep_tomador: (tomador.endereco && tomador.endereco.cep) || '',
+        logradouro_tomador: (tomador.endereco && tomador.endereco.logradouro) || '',
+        numero_tomador: (tomador.endereco && tomador.endereco.numero) || '',
+        complemento_tomador: (tomador.endereco && tomador.endereco.complemento) || '',
+        bairro_tomador: (tomador.endereco && tomador.endereco.bairro) || '',
+        telefone_tomador: tomador.telefone || '',
+        // v0.0.840: sem e-mail no payload — o envio é pelo SMTP próprio (nunca o da Focus)
+        email_tomador: '',
+
+        codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
+        // v0.0.846: cTribNacional e NBS derivados DO ITEM da original (mesma fonte da
+        // emissão normal), nunca de campos inexistentes em fiscal_settings — vazio na
+        // DPS é recusa certa da Focus.
+        codigo_tributacao_nacional_iss: codTribNacionalIss,
+        codigo_nbs: codigoNbsSubst,
+        valor_servico: valorTotal,
+        valor_servicos: valorTotal,
+        tributacao_iss: 1,
+        tipo_retencao_iss: tipoRetencao,
+        iss_retido: deveReter,
+        item_lista_servico: itemListaServico || '',
+        codigo_indicador_operacao: cIndOp,
+        indicador_destinatario: 0,
+
+        // ---- SUBSTITUIÇÃO (Padrão Nacional): referência à NFS-e original ----
+        // campo plano Focus = chave de acesso da NFS-e substituída (subst/chaveAcessoNFS-eSubstituida)
+        chave_acesso_nfse_substituida: (invoice.getString('chave_acesso_nfse') || '').trim() || '',
+        data_hora_evento_substituicao: isoEmissao,
+        justificativa_substituicao: justificativa.substring(0, 255),
+      }
+
+      // cTribMun opcional: adicionado APÓS o literal — spread no literal (`...(cond ? {...} : {})`)
+      // compilava para __spreadValues, inexistente no runtime do JSVM → ReferenceError ~3ms sem log
+      // (modo de falha provado em 2026-11-28 00:10). Regra: NUNCA usar spread de objeto neste hook.
+      if (cTribMun3Subst) {
+        payload.codigo_tributacao_municipal_iss = cTribMun3Subst
+      }
+      if (tomador.documento.length === 11) {
+        payload.cpf_tomador = tomador.documento
+      } else {
+        payload.cnpj_tomador = tomador.documento
+      }
+
+      if (deveReter) {
+        payload.percentual_aliquota_relativa_municipio = aliquotaIss
+        payload.aliquota_iss_retida = aliquotaIss
+        payload.base_calculo_iss_retida = valorTotal
+        payload.valor_iss_retido = parseFloat(((valorTotal * aliquotaIss) / 100).toFixed(2))
+        payload.valor_iss = payload.valor_iss_retido
+      } else {
+        // E0625: sem retenção, NEM percentual_aliquota_relativa_municipio NEM valor_iss vão
+        delete payload.percentual_aliquota_relativa_municipio
+        delete payload.valor_iss
+      }
+
+      // Tributos federais/Reforma Tributária (IBS/CBS) — builder canônico, se disponível
+      try {
+        // v0.0.846: canonização E0160 — opSimpNacEnum fixo em '3' (ME/EPP optante do
+        // Simples), alinhado ao payload acima; valor cru de fiscal_settings era 2.
+        const opSimpNacEnum = '3'
+        if (typeof buildNfseNacionalTributoCampos === 'function') {
+          const trib = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp)
+          const keys = Object.keys(trib)
+          for (let k = 0; k < keys.length; k++) payload[keys[k]] = trib[keys[k]]
+        }
+        // Guarda 7220: remove grupo IBS/CBS/totTrib residual e garante payload plano-limpo
+        if (typeof removerGrupoTotTribIbsCbsNfseNacional === 'function') {
+          removerGrupoTotTribIbsCbsNfseNacional(payload)
+        }
+        if (typeof sanitizarPayloadNfseNacional === 'function')
+          sanitizarPayloadNfseNacional(payload)
+        if (typeof ordenarPayloadNfseNacional === 'function') ordenarPayloadNfseNacional(payload)
+        if (typeof validarEstruturaNfseNacional === 'function') {
+          const val = validarEstruturaNfseNacional(payload)
+          if (!val.valido && val.erros && val.erros.length > 0) {
+            return negar(
+              400,
+              'Validação de estrutura NFS-e Nacional falhou: ' +
+                val.erros.join('; ') +
+                ' — envio à Focus NFe BLOQUEADO localmente.',
+              { validacao: val.erros, payload: payload },
+            )
+          }
+        }
+        if (typeof assertPayloadLimpoNfseNacional === 'function') {
+          assertPayloadLimpoNfseNacional(payload, invoice, 'route_nfse_substitutiva /v2/nfsen')
+        }
+      } catch (errGuardas) {
+        return negar(
+          500,
+          'Falha nas guardas canônicas do payload NFS-e Nacional: ' +
+            String(errGuardas && errGuardas.message ? errGuardas.message : errGuardas),
+        )
+      }
+
+      // ---------- 7. DRY-RUN: monta e valida, NÃO envia, NÃO grava ----------
+      if (isDryRun) {
+        return e.json(200, {
+          ok: true,
+          dry_run: true,
+          original: {
+            id: invoice.id,
+            numero: invoice.getString('numero'),
+            ref_focus: refOriginal,
+            chave_acesso: invoice.getString('chave_acesso_nfse') || '',
+            status_servico: invoice.getString('status_servico'),
+            valor_servicos: valorTotal,
+            item_lista_servico: itemListaServico,
+            lc116: codigoLc116,
+          },
+          payload,
+        })
+      }
+
+      // ---------- 8. Envio real à Focus (/v2/nfsen) ----------
+      const token = $os.getenv('FOCUS_NFE_TOKEN') || ''
+      const ambiente = ($os.getenv('FOCUS_NFE_AMBIENTE') || 'homologacao').toLowerCase()
+      const isProducao = ambiente === 'producao' || ambiente === 'produção'
+      const baseUrl = isProducao
+        ? 'https://api.focusnfe.com.br'
+        : 'https://homologacao.focusnfe.com.br'
+      const endpoint = '/v2/nfsen?ref=' + encodeURIComponent(refSubst)
+      const authHeader = 'Basic ' + token + ':'
+
+      let res
+      try {
+        res = $http.send({
+          url: baseUrl + endpoint,
+          method: 'POST',
+          body: JSON.stringify(payload),
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional substitutiva /v2/nfsen)',
+          },
+          timeout: 120,
+        })
+      } catch (errHttp) {
+        console.error(
+          '[NFSE_SUBSTITUTIVA][FOCUS_FALHA_COM] ' +
+            String(errHttp && errHttp.message ? errHttp.message : errHttp),
+        )
+        return e.json(502, {
+          ok: false,
+          error:
+            'Falha de comunicação com a Focus NFe: ' +
+            String(errHttp && errHttp.message ? errHttp.message : errHttp),
+        })
+      }
+
+      const rawResp = String(res.raw || '')
+      let dataFocus = {}
+      try {
+        dataFocus = JSON.parse(rawResp)
+      } catch (_) {
+        dataFocus = { raw: rawResp }
+      }
+      const statusProvedor = String(dataFocus.status || '').toLowerCase()
+      const autorizado =
+        statusProvedor === 'autorizado' ||
+        statusProvedor === 'emitido' ||
+        statusProvedor === 'aprovado'
+
+      if (res.statusCode !== 200 && res.statusCode !== 201 && res.statusCode !== 202) {
+        // Erro da Focus: registrar falha na original e devolver no padrão dos modais
+        try {
+          const hist = []
+          try {
+            const rawH = invoice.getString('historico_status')
+            if (rawH) hist.push.apply(hist, JSON.parse(rawH))
+          } catch (_) {}
+          hist.unshift({
+            data: new Date().toISOString(),
+            usuario: e.auth.id,
+            usuario_nome: e.auth.getString('name') || e.auth.getString('email') || 'Substitutiva',
+            status_anterior: invoice.getString('status_servico'),
+            novo_status: invoice.getString('status_servico'),
+            motivo: 'Tentativa de SUBSTITUTIVA recusada pela Focus: ' + rawResp.substring(0, 500),
+          })
+          invoice.set('historico_status', JSON.stringify(hist.slice(0, 30)))
+          $app.save(invoice)
+        } catch (_) {}
+        console.error(
+          '[NFSE_SUBSTITUTIVA][FOCUS_RECUSOU] HTTP ' +
+            res.statusCode +
+            ': ' +
+            rawResp.substring(0, 800),
+        )
+        return e.json(502, {
+          ok: false,
+          error: 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').',
+          detalhes: dataFocus,
+        })
+      }
+
+      if (!autorizado) {
+        // v0.0.849: log na tag antes de responder (regra: TODO 4xx/5xx logado)
+        console.error(
+          '[NFSE_SUBSTITUTIVA][PENDENTE] Focus aceitou o envio mas NÃO autorizou (status ' +
+            (statusProvedor || 'desconhecido') +
+            ') — ref ' +
+            refSubst +
+            ' : ' +
+            rawResp.substring(0, 500),
+        )
+        return e.json(202, {
+          ok: false,
+          pending: true,
+          error:
+            'Focus NFe aceitou o envio mas a nota ainda não está autorizada (status: ' +
+            (statusProvedor || 'desconhecido') +
+            '). Consulte a nota em /v2/nfsen/' +
+            refSubst,
+          detalhes: dataFocus,
+        })
+      }
+
+      const numNfseOficial = String(
+        (dataFocus && (dataFocus.numero || dataFocus.numero_nfse || dataFocus.numero_dps)) || '',
+      )
+      const chaveAcessoSubst = String(
+        (dataFocus && (dataFocus.chave_acesso || dataFocus.chaveAcesso || '')) || '',
+      )
+      const urlPdf = String((dataFocus && (dataFocus.pdf || dataFocus.url_pdf || '')) || '')
+
+      // ---------- 9. Gravar a SUBSTITUTIVA como nova fatura filha + marcar original ----------
+      try {
+        const invoicesCol = $app.findCollectionByNameOrId('invoices')
+        const novaNota = new Record(invoicesCol)
+        novaNota.set('numero', (invoice.getString('numero') || '') + '-SUBST')
+        novaNota.set('cliente', invoice.getString('cliente'))
+        novaNota.set('data_emissao', new Date().toISOString().slice(0, 10))
+        novaNota.set('data_vencimento', invoice.getString('data_vencimento'))
+        novaNota.set('carteira', invoice.getString('carteira'))
+        novaNota.set('link_os', invoice.getString('link_os'))
+        novaNota.set('link_proposta', invoice.getString('link_proposta'))
+        novaNota.set('link_orcamento', invoice.getString('link_orcamento'))
+        novaNota.set('contrato_id', invoice.getString('contrato_id'))
+        novaNota.set('endereco_execucao', invoice.getString('endereco_execucao'))
+        novaNota.set('fatura_pai', invoice.id)
+        novaNota.set('nota_divisao', 'substitutiva')
+        novaNota.set('tipo', 'servico')
+        novaNota.set('valor', valorTotal)
+        novaNota.set('valor_produtos', 0)
+        novaNota.set('valor_servicos', valorTotal)
+        novaNota.set('observacoes', novaDiscriminacao.substring(0, 2000))
+        novaNota.set('provedor', 'focus_nfe')
+        novaNota.set('numero_provedor', refSubst)
+        novaNota.set(
+          'url_provedor',
+          '/backend/v1/fiscal/nfe/' + encodeURIComponent(refSubst) + '/danfe',
+        )
+        novaNota.set('status', 'Emitida')
+        novaNota.set('status_servico', 'Autorizada')
+        novaNota.set('numero_rps', String(proxRps))
+        novaNota.set('serie_rps', String(serieRps))
+        if (numNfseOficial) novaNota.set('numero_nfse', numNfseOficial)
+        if (chaveAcessoSubst) novaNota.set('chave_acesso_nfse', chaveAcessoSubst)
+        if (urlPdf) novaNota.set('url_pdf_provedor', urlPdf)
+        novaNota.set('substituindo_id', invoice.id)
+        novaNota.set('substitutiva', true)
+        novaNota.set('lancamento_financeiro_auto', false)
+        novaNota.set(
+          'financeiro_status_detalhe',
+          'NFS-e SUBSTITUTIVA da ' +
+            (invoice.getString('numero') || invoice.id) +
+            ' — mesmo valor e mesmo código de serviço, apenas o texto da discriminação mudou. Sem novo lançamento financeiro (receita já lançada pela original).',
+        )
+        novaNota.set(
+          'historico_status',
+          JSON.stringify([
+            {
+              data: new Date().toISOString(),
+              usuario: e.auth.id,
+              usuario_nome: e.auth.getString('name') || e.auth.getString('email') || 'Substitutiva',
+              status_anterior: '—',
+              novo_status: 'Autorizada',
+              motivo:
+                'Substitutiva emitida em substituição à nota ' +
+                (invoice.getString('numero') || invoice.id) +
+                ' (ref Focus ' +
+                refOriginal +
+                '). Justificativa: ' +
+                justificativa,
+            },
+          ]),
+        )
+
+        $app.save(novaNota)
+
+        // Marca a ORIGINAL como substituída (sem alterar seu status fiscal)
+        invoice.set('substituida', true)
+        invoice.set('substituida_por_id', novaNota.id)
+        let histOrig = []
+        try {
+          const rawO = invoice.getString('historico_status')
+          if (rawO) histOrig = JSON.parse(rawO)
+        } catch (_) {}
+        histOrig.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth.id,
+          usuario_nome: e.auth.getString('name') || e.auth.getString('email') || 'Substitutiva',
+          status_anterior: invoice.getString('status_servico'),
+          novo_status: invoice.getString('status_servico') + ' (substituída)',
+          motivo:
+            'NFS-e SUBSTITUTIVA ' +
+            novaNota.getString('numero') +
+            ' emitida com o texto corrigido; original marcada como substituída (status fiscal inalterado).',
+        })
+        invoice.set('historico_status', JSON.stringify(histOrig.slice(0, 30)))
+        $app.save(invoice)
+
+        // Avança o contador de RPS usado
+        try {
+          const fsAvanco = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+          if (fsAvanco) {
+            fsAvanco.set('proximo_numero_nfse', proxRps + 1)
+            $app.save(fsAvanco)
+          }
+        } catch (_) {}
+
+        // Copia os itens da original para a substitutiva (mesmos códigos)
+        try {
+          const itensCol = $app.findCollectionByNameOrId('invoice_items')
+          const itens = $app.findRecordsByFilter(
+            'invoice_items',
+            `fatura = "${invoice.id}"`,
+            'created',
+            50,
+            0,
+          )
+          for (let i = 0; i < itens.length; i++) {
+            const src = itens[i]
+            const novoItem = new Record(itensCol)
+            novoItem.set('fatura', novaNota.id)
+            novoItem.set('nome_item', src.getString('nome_item'))
+            novoItem.set('quantidade', src.getFloat('quantidade'))
+            novoItem.set('preco_unitario', src.getFloat('preco_unitario'))
+            novoItem.set('subtotal', src.getFloat('subtotal'))
+            novoItem.set('codigo_emissao', src.getString('codigo_emissao'))
+            novoItem.set('codigo_municipal', src.getString('codigo_municipal'))
+            novoItem.set('cnae', src.getString('cnae'))
+            novoItem.set('lc116', src.getString('lc116'))
+            novoItem.set('lc116_codigo6', src.getString('lc116_codigo6'))
+            $app.save(novoItem)
+          }
+        } catch (_) {}
+
+        return e.json(200, {
+          ok: true,
+          substitutiva: {
+            id: novaNota.id,
+            numero: novaNota.getString('numero'),
+            ref_focus: refSubst,
+            numero_nfse: numNfseOficial,
+            chave_acesso: chaveAcessoSubst,
+            url_pdf: urlPdf,
+            valor: valorTotal,
+          },
+          original: { id: invoice.id, numero: invoice.getString('numero') },
+          dataFocus,
+        })
+      } catch (errPersist) {
+        console.error(
+          '[NFSE_SUBSTITUTIVA][FALHA_GRAVACAO] Substitutiva AUTORIZADA pela Focus mas falha ao ' +
+            'gravar o registro local: ' +
+            String(errPersist && errPersist.message ? errPersist.message : errPersist) +
+            ' — ref_focus ' +
+            refSubst,
+        )
+        return e.json(500, {
+          ok: false,
+          error:
+            'Substitutiva AUTORIZADA pela Focus mas falha ao gravar o registro local: ' +
+            String(errPersist && errPersist.message ? errPersist.message : errPersist),
           ref_focus: refSubst,
-          numero_nfse: numNfseOficial,
-          chave_acesso: chaveAcessoSubst,
-          url_pdf: urlPdf,
-          valor: valorTotal,
-        },
-        original: { id: invoice.id, numero: invoice.getString('numero') },
-        dataFocus,
-      })
-    } catch (errPersist) {
+          dataFocus,
+        })
+      }
+    } catch (errFatal) {
+      // fecha o try da BLINDAGEM v0.0.849 (corpo inteiro da rota)
+      const msgFatal = String(errFatal && errFatal.message ? errFatal.message : errFatal)
+      const stackFatal = String(errFatal && errFatal.stack ? errFatal.stack : '')
       console.error(
-        '[NFSE_SUBSTITUTIVA][FALHA_GRAVACAO] Substitutiva AUTORIZADA pela Focus mas falha ao ' +
-          'gravar o registro local: ' +
-          String(errPersist && errPersist.message ? errPersist.message : errPersist) +
-          ' — ref_focus ' +
-          refSubst,
+        '[NFSE_SUBSTITUTIVA][EXCECAO] ' + msgFatal + ' | stack: ' + stackFatal.substring(0, 600),
       )
       return e.json(500, {
         ok: false,
-        error:
-          'Substitutiva AUTORIZADA pela Focus mas falha ao gravar o registro local: ' +
-          String(errPersist && errPersist.message ? errPersist.message : errPersist),
-        ref_focus: refSubst,
-        dataFocus,
+        error: 'Erro interno do hook de substitutiva: ' + msgFatal,
       })
     }
   },
+  // (fim do callback — middlewares abaixo)
   // Middlewares: exige autenticação (mesmo padrão das rotas fiscais existentes)
   $apis.requireAuth(),
 )
