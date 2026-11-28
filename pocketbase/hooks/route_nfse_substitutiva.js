@@ -565,7 +565,44 @@ routerAdd(
         ? 'https://api.focusnfe.com.br'
         : 'https://homologacao.focusnfe.com.br'
       const endpoint = '/v2/nfsen?ref=' + encodeURIComponent(refSubst)
-      const authHeader = 'Basic ' + token + ':'
+      // Base64 do "token:" — autenticação HTTP Basic EXIGE as credenciais codificadas.
+      // Mesma cascata de fallbacks de cron_invoices.js (base64EncodeUtf8): btoa → Buffer →
+      // $security.base64Encode (JSVM não expõe as três em todos os contextos).
+      const base64EncodeUtf8 = function (str) {
+        if (typeof btoa === 'function') {
+          try {
+            return btoa(str)
+          } catch (_) {}
+        }
+        if (typeof Buffer !== 'undefined') {
+          try {
+            return Buffer.from(str).toString('base64')
+          } catch (_) {}
+        }
+        try {
+          if (typeof $security !== 'undefined' && $security.base64Encode) {
+            return $security.base64Encode(str)
+          }
+        } catch (_) {}
+        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+        let output = ''
+        let chr1, chr2, chr3, enc1, enc2, enc3, enc4
+        let i = 0
+        const input = String(str)
+        while (i < input.length) {
+          chr1 = input.charCodeAt(i++)
+          chr2 = input.charCodeAt(i++)
+          chr3 = input.charCodeAt(i++)
+          enc1 = chr1 >> 2
+          enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+          enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+          enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+          output +=
+            chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+        }
+        return output
+      }
+      const authHeader = 'Basic ' + base64EncodeUtf8(token + ':')
 
       let res
       try {
