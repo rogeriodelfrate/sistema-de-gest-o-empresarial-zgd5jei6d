@@ -624,16 +624,22 @@ export default function InvoicesList({
         // quando o backend realmente responde com o marcador HOOK_FISCAL_EM_RESTAURACAO
         // (hook route_provider_emit em restauração, 503). Qualquer outro erro do provedor é
         // exibido como falha comum, sem a faixa de bloqueio.
+        // v0.0.857: gatilho ESTRITO — somente o marcador exato do hook (503 +
+        // HOOK_FISCAL_EM_RESTAURACAO) recebe o título "Emissão Fiscal Bloqueada".
+        // As heurísticas textuais largas ("temporariamente INDISPONÍVEL",
+        // "restauração"+"route_provider_emit") geravam FALSO POSITIVO: qualquer erro
+        // contendo essas palavras (resposta cacheada, falha de rede, texto do provedor)
+        // exibia a faixa de bloqueio como se o hook estivesse em restauração.
         const textoErroRes = String(res?.error || '')
         const marcadorRestauracao =
           res?.code === 'HOOK_FISCAL_EM_RESTAURACAO' ||
-          textoErroRes.includes('HOOK_FISCAL_EM_RESTAURACAO') ||
-          textoErroRes.includes('temporariamente INDISPONÍVEL') ||
-          (textoErroRes.includes('restauração') && textoErroRes.includes('route_provider_emit'))
+          textoErroRes.includes('HOOK_FISCAL_EM_RESTAURACAO')
         toast({
           title: marcadorRestauracao ? 'Emissão Fiscal Bloqueada' : 'Falha na emissão',
           description: res.error || 'Erro no provedor fiscal.',
           variant: 'destructive',
+          // Nunca fica preso como faixa permanente (o toast padrão demora ~16 min a sumir)
+          duration: marcadorRestauracao ? 12000 : 7000,
         })
       }
     } catch (err: any) {
@@ -654,12 +660,12 @@ export default function InvoicesList({
       // Faixa de bloqueio DINÂMICA (v0.0.855): "Emissão Fiscal Bloqueada" apenas quando o
       // backend devolve o marcador HOOK_FISCAL_EM_RESTAURACAO (503, hook em restauração).
       // Erros comuns do provedor não recebem o título de bloqueio.
+      // v0.0.857: mesmo gatilho ESTRITO do bloco acima — apenas o marcador exato
+      // HOOK_FISCAL_EM_RESTAURACAO; erros comuns mostram a mensagem real do backend.
       const textoErroCatch = String(errData?.error || err?.response?.error || err?.message || '')
       const marcadorRestauracaoCatch =
         String(errData?.code || '').includes('HOOK_FISCAL_EM_RESTAURACAO') ||
-        textoErroCatch.includes('HOOK_FISCAL_EM_RESTAURACAO') ||
-        textoErroCatch.includes('temporariamente INDISPONÍVEL') ||
-        (textoErroCatch.includes('restauração') && textoErroCatch.includes('route_provider_emit'))
+        textoErroCatch.includes('HOOK_FISCAL_EM_RESTAURACAO')
       toast({
         title: marcadorRestauracaoCatch ? 'Emissão Fiscal Bloqueada' : 'Falha na emissão',
         description:
@@ -667,6 +673,7 @@ export default function InvoicesList({
             ? `${rawInconsistencias.length} inconsistência(s) detectada(s). Corrija as pendências antes de emitir.`
             : errDetail,
         variant: 'destructive',
+        duration: marcadorRestauracaoCatch ? 12000 : 7000,
       })
       loadData()
     } finally {
