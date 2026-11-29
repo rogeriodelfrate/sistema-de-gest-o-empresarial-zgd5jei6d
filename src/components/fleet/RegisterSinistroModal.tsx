@@ -8,7 +8,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { comprimirImagemParaDataUrl } from '@/lib/imagem'
+import { comprimirImagemParaArquivo, comprimirImagemParaDataUrl } from '@/lib/imagem'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'

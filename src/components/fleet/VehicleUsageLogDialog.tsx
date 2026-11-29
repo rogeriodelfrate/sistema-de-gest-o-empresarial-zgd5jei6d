@@ -78,6 +78,7 @@ import {
 } from '@/services/vehicleLocationCheck'
 import LocationChip from '@/components/common/LocationChip'
 
+import { comprimirImagemParaDataUrl } from '@/lib/imagem'
 import { useToast } from '@/hooks/use-toast'
 import { compareStringsPtBr, sortByNome } from '@/lib/sortUtils'
 import { ShieldAlert, MapPin, CheckCircle, Info } from 'lucide-react'
