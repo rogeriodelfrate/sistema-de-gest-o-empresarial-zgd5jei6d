@@ -49,6 +49,12 @@ import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
 import { MOBILE_TOUCH_TARGET, MOBILE_INPUT_CLASS } from '@/components/mobile/MobileErgonomics'
+import VehicleFluidLevelsDialog, {
+  type NivelFluido,
+  nivelTemPendencia,
+  nivelCritico,
+} from '@/components/fleet/VehicleFluidLevelsDialog'
+import VehicleFluidCriticalModal from '@/components/fleet/VehicleFluidCriticalModal'
 
 /* Câmera NATIVA do dispositivo (input file capture="environment"): o Android
  * abre a câmera pela intenção do sistema — sem getUserMedia. O overlay
@@ -91,6 +97,13 @@ export default function VehicleRefuelingDialog({
   const [validandoRecibo, setValidandoRecibo] = useState(false)
   const [saving, setSaving] = useState(false)
 
+  // v0.0.865 — Verificação de níveis (óleo / líquido do radiador)
+  const [fluidLevelsOpen, setFluidLevelsOpen] = useState(false)
+  const [criticalModalOpen, setCriticalModalOpen] = useState(false)
+  const [nivelOleo, setNivelOleo] = useState<NivelFluido>('ok')
+  const [nivelRadiador, setNivelRadiador] = useState<NivelFluido>('ok')
+  const [fluidosResolvido, setFluidosResolvido] = useState(false)
+
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const cameraReciboInputRef = useRef<HTMLInputElement | null>(null)
   const cameraPainelInputRef = useRef<HTMLInputElement | null>(null)
@@ -126,6 +139,11 @@ export default function VehicleRefuelingDialog({
       setLeituraKm(null)
       setErroLeituraKm(null)
       setLendoKm(false)
+      setNivelOleo('ok')
+      setNivelRadiador('ok')
+      setFluidosResolvido(false)
+      setFluidLevelsOpen(false)
+      setCriticalModalOpen(false)
 
       if (initialVehicle) {
         fetchLastKm(initialVehicle)
@@ -367,6 +385,14 @@ export default function VehicleRefuelingDialog({
       return
     }
 
+    // v0.0.865 — Verificação de níveis: após quantidade/valor + foto do
+    // comprovante, abre o modal de níveis antes de salvar. Se algum fluido
+    // estiver CRÍTICO, o pop vermelho exige o clique em "Concluído" antes de
+    // liberar o salvamento (fluidosResolvido).
+    setFluidLevelsOpen(true)
+  }
+
+  const executarSalvamento = async (kmNumber: number) => {
     setSaving(true)
     try {
       const resultado = await createVehicleRefueling({
@@ -381,6 +407,9 @@ export default function VehicleRefuelingDialog({
         fotoReciboDataUrl: fotoRecibo,
         tipoPagamento,
         reembolsavel,
+        nivelOleo,
+        nivelRadiador,
+        fluidosResolvido,
       })
 
       toast({
@@ -401,6 +430,31 @@ export default function VehicleRefuelingDialog({
     } finally {
       setSaving(false)
     }
+  }
+
+  // Usuário confirmou a verificação de níveis no modal
+  const handleFluidLevelsConfirm = () => {
+    setFluidLevelsOpen(false)
+    if (nivelCritico(nivelOleo) || nivelCritico(nivelRadiador)) {
+      if (!fluidosResolvido) {
+        // Exige o pop vermelho com "Concluído" antes de salvar
+        setCriticalModalOpen(true)
+        return
+      }
+    }
+    void executarSalvamento(Number(km))
+  }
+
+  // "Concluído" no pop vermelho: marca resolvido e libera o salvamento
+  const handleFluidCriticalConcluido = () => {
+    setFluidosResolvido(true)
+    setCriticalModalOpen(false)
+    void executarSalvamento(Number(km))
+  }
+
+  // "Verificar depois" / fechar do modal de níveis: volta ao formulário
+  const handleFluidLevelsCancel = () => {
+    setFluidLevelsOpen(false)
   }
 
   const sortedVehicles = React.useMemo(
@@ -948,6 +1002,22 @@ export default function VehicleRefuelingDialog({
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* v0.0.865 — Modal de níveis de óleo e líquido do radiador, e pop
+          vermelho crítico. O salvamento só acontece após os dois fluxos. */}
+      <VehicleFluidLevelsDialog
+        open={fluidLevelsOpen}
+        nivelOleo={nivelOleo}
+        nivelRadiador={nivelRadiador}
+        onNivelOleoChange={setNivelOleo}
+        onNivelRadiadorChange={setNivelRadiador}
+        onConfirm={handleFluidLevelsConfirm}
+        onCancel={handleFluidLevelsCancel}
+      />
+      <VehicleFluidCriticalModal
+        open={criticalModalOpen}
+        onConcluido={handleFluidCriticalConcluido}
+      />
     </>
   )
 }

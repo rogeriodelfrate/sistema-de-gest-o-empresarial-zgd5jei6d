@@ -16,6 +16,7 @@ import { sanitizeText } from '@/lib/pocketbase/payload'
 import { compressImageToJpegFile, dataURLtoFile } from '@/services/serviceOrderFiles'
 import { criarDespesaOperacionalAbastecimento } from '@/services/despesaOperacionalAbastecimento'
 import type { RefuelingPaymentType } from '@/services/despesaOperacionalAbastecimento'
+import { nivelTemPendencia } from '@/components/fleet/VehicleFluidLevelsDialog'
 
 export interface CreateUsageLogInput {
   veiculoId: string
@@ -90,6 +91,11 @@ export interface CreateRefuelingInput {
   tipoPagamento?: RefuelingPaymentType
   /** Indica se o valor é reembolsável (usado só no pagamento direto) */
   reembolsavel?: boolean
+  /** v0.0.865 — níveis de fluidos verificados no abastecimento */
+  nivelOleo?: 'ok' | 'necessita_completar' | 'critico'
+  nivelRadiador?: 'ok' | 'necessita_completar' | 'critico'
+  /** v0.0.865 — "Concluído" no pop vermelho do nível crítico */
+  fluidosResolvido?: boolean
 }
 
 export interface CreateRefuelingResult {
@@ -1104,6 +1110,10 @@ export async function createVehicleRefueling(
   fd.append('data_hora', dataHoraISO)
   // v0.0.860 — tipo de pagamento (default: cartão de abastecimento = comportamento antigo)
   fd.append('tipo_pagamento', input.tipoPagamento || 'cartao')
+  // v0.0.865 — níveis de fluidos verificados (óleo do motor e líquido do radiador)
+  fd.append('nivel_oleo', input.nivelOleo || 'ok')
+  fd.append('nivel_radiador', input.nivelRadiador || 'ok')
+  fd.append('fluidos_resolvido', String(Boolean(input.fluidosResolvido)))
   if (input.postoCombustivel) {
     fd.append('posto_combustivel', sanitizeText(input.postoCombustivel) || '')
   }
@@ -1140,6 +1150,38 @@ export async function createVehicleRefueling(
   const created = await pb.collection('vehicle_refuelings').create<VehicleRefuelingModel>(fd, {
     expand: 'veiculo,usuario',
   })
+
+  // v0.0.865 — Níveis de fluidos pendentes ("necessita completar" ou "crítico"):
+  // alerta operacional no MESMO mecanismo das avarias de frota (in_app_notifications
+  // tipo 'frota_avaria', para_gestores), avisando o gestor para organizar a troca
+  // ou completar os fluidos. Vinculado ao veículo e ao abastecimento.
+  // Não-bloqueante: falha de notificação nunca impede o abastecimento.
+  if (nivelTemPendencia(input.nivelOleo) || nivelTemPendencia(input.nivelRadiador)) {
+    try {
+      const v = await getVehicleById(input.veiculoId).catch(() => null)
+      const placa = v?.placa || 'Veículo'
+      const itens: string[] = []
+      if (input.nivelOleo === 'critico') itens.push('óleo do motor em nível CRÍTICO')
+      else if (input.nivelOleo === 'necessita_completar')
+        itens.push('óleo do motor necessitando completar')
+      if (input.nivelRadiador === 'critico') itens.push('líquido do radiador em nível CRÍTICO')
+      else if (input.nivelRadiador === 'necessita_completar')
+        itens.push('líquido do radiador necessitando completar')
+      await pb.collection('in_app_notifications').create({
+        para_gestores: true,
+        titulo: `Fluidos pendentes na Frota: ${placa}`,
+        mensagem:
+          `Abastecimento registrado pelo condutor com ${itens.join(' e ')}. ` +
+          `Organize a troca ou completar dos fluidos. Verifique no Dashboard Operacional/Frota.`,
+        tipo: 'frota_avaria',
+        link_acao: '/dashboard/operacional',
+        referencia_id: created.id,
+        lida: false,
+      })
+    } catch (notifErr) {
+      console.warn('Falha informativa ao criar notificação de fluidos pendentes:', notifErr)
+    }
+  }
 
   // Atualiza km_atual do veículo
   try {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T16:08:33.457Z",
+  "generatedAt": "2026-11-29T17:58:09.531Z",
   "collections": [
     {
       "name": "users",
@@ -8506,6 +8506,26 @@
           "required": false,
           "system": false,
           "collectionRef": "expense_entries"
+        },
+        {
+          "name": "nivel_oleo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["ok", "necessita_completar", "critico"]
+        },
+        {
+          "name": "nivel_radiador",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["ok", "necessita_completar", "critico"]
+        },
+        {
+          "name": "fluidos_resolvido",
+          "type": "bool",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

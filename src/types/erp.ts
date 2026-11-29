@@ -732,6 +732,11 @@ export interface VehicleRefuelingModel extends RecordModel {
   tipo_pagamento?: 'cartao' | 'direto' | 'particular'
   /** v0.0.860 — despesa operacional de origem (pagamento direto) */
   despesa_origem?: string
+  /** v0.0.865 — níveis de fluidos verificados no abastecimento */
+  nivel_oleo?: 'ok' | 'necessita_completar' | 'critico'
+  nivel_radiador?: 'ok' | 'necessita_completar' | 'critico'
+  /** v0.0.865 — "Concluído" no pop vermelho do nível crítico */
+  fluidos_resolvido?: boolean
   expand?: {
     veiculo?: VehicleModel
     usuario?: { id: string; name?: string; email: string; avatar?: string }
