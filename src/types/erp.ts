@@ -728,6 +728,10 @@ export interface VehicleRefuelingModel extends RecordModel {
   data_hora: string
   posto_combustivel?: string
   observacoes?: string
+  /** v0.0.860 — tipo de pagamento: cartao | direto | particular */
+  tipo_pagamento?: 'cartao' | 'direto' | 'particular'
+  /** v0.0.860 — despesa operacional de origem (pagamento direto) */
+  despesa_origem?: string
   expand?: {
     veiculo?: VehicleModel
     usuario?: { id: string; name?: string; email: string; avatar?: string }

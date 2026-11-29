@@ -30,6 +30,7 @@ import {
   ScanLine,
   RefreshCw,
 } from 'lucide-react'
+import { Checkbox } from '@/components/ui/checkbox'
 import { VehicleModel, VehicleFuelType } from '@/types/erp'
 import { sortByNome } from '@/lib/sortUtils'
 import {
@@ -38,6 +39,10 @@ import {
   ActiveVehicleSession,
 } from '@/services/vehicleFleetService'
 import { lerKmDoPainel, LeituraKmPainel } from '@/services/leituraKmPainelService'
+import {
+  REFUELING_PAYMENT_OPTIONS,
+  type RefuelingPaymentType,
+} from '@/services/despesaOperacionalAbastecimento'
 import { validarReciboAbastecimento } from '@/services/validarReciboService'
 import { comprimirImagemParaDataUrl, fileToDataUrl } from '@/lib/imagem'
 import { Car } from 'lucide-react'
@@ -76,7 +81,9 @@ export default function VehicleRefuelingDialog({
   const [litros, setLitros] = useState<number | ''>('')
   const [postoCombustivel, setPostoCombustivel] = useState('')
   const [observacoes, setObservacoes] = useState('')
-  const [fotoRecibo, setFotoRecibo] = useState<string | null>(null) // dataUrl
+  const [fotoRecibo, setFotoRecibo] = useState<string | null>(null)
+  const [tipoPagamento, setTipoPagamento] = useState<RefuelingPaymentType>('cartao')
+  const [reembolsavel, setReembolsavel] = useState(true)
   const [validandoRecibo, setValidandoRecibo] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -109,6 +116,8 @@ export default function VehicleRefuelingDialog({
       setPostoCombustivel('')
       setObservacoes('')
       setFotoRecibo(null)
+      setTipoPagamento('cartao')
+      setReembolsavel(true)
       setFotoPainel(null)
       setLeituraKm(null)
       setErroLeituraKm(null)
@@ -367,7 +376,7 @@ export default function VehicleRefuelingDialog({
 
     setSaving(true)
     try {
-      await createVehicleRefueling({
+      const resultado = await createVehicleRefueling({
         veiculoId,
         usuarioId: userId,
         km: kmNumber,
@@ -377,11 +386,16 @@ export default function VehicleRefuelingDialog({
         postoCombustivel: postoCombustivel.trim() || undefined,
         observacoes: observacoes.trim() || undefined,
         fotoReciboDataUrl: fotoRecibo,
+        tipoPagamento,
+        reembolsavel,
       })
 
       toast({
         title: 'Abastecimento registrado com sucesso!',
-        description: `R$ ${Number(valorTotal).toFixed(2)} (${litros}L) registrado para o veículo.`,
+        description:
+          tipoPagamento === 'direto' && resultado?.despesaId
+            ? `R$ ${Number(valorTotal).toFixed(2)} (${litros}L) registrado. Despesa operacional criada para aprovação do gestor.`
+            : `R$ ${Number(valorTotal).toFixed(2)} (${litros}L) registrado para o veículo.`,
       })
       onSuccess()
       onClose()
@@ -702,6 +716,62 @@ export default function VehicleRefuelingDialog({
                   </SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+
+            {/* ——— Tipo de pagamento (v0.0.860) ——— */}
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="tipo-pagamento-abastecimento"
+                className="text-xs font-semibold text-slate-700"
+              >
+                Tipo de pagamento *
+              </Label>
+              <Select
+                value={tipoPagamento}
+                onValueChange={(val: RefuelingPaymentType) => setTipoPagamento(val)}
+              >
+                <SelectTrigger
+                  id="tipo-pagamento-abastecimento"
+                  className="min-h-[48px] h-12 text-base lg:text-xs font-semibold"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REFUELING_PAYMENT_OPTIONS.map((opt) => (
+                    <SelectItem
+                      key={opt.value}
+                      value={opt.value}
+                      className="text-base lg:text-xs py-2.5"
+                    >
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {tipoPagamento === 'direto' && (
+                <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-2">
+                  <p className="text-[11px] text-emerald-900 leading-snug flex items-start gap-1.5">
+                    <DollarSign className="h-3.5 w-3.5 shrink-0 mt-0.5 text-emerald-600" />
+                    <span>
+                      O valor será lançado automaticamente como <strong>despesa operacional</strong>
+                      , pendente de aprovação do gestor.
+                    </span>
+                  </p>
+                  <div className="flex items-center gap-2 pl-5">
+                    <Checkbox
+                      id="reembolsavel-abastecimento"
+                      checked={reembolsavel}
+                      onCheckedChange={(val) => setReembolsavel(val === true)}
+                    />
+                    <Label
+                      htmlFor="reembolsavel-abastecimento"
+                      className="text-[11px] font-medium text-emerald-900 cursor-pointer"
+                    >
+                      Valor reembolsável ao motorista
+                    </Label>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Valor (R$) e Litros em 2 colunas mobile */}

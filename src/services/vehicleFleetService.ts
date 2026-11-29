@@ -14,6 +14,8 @@ import {
 } from '@/types/erp'
 import { sanitizeText } from '@/lib/pocketbase/payload'
 import { compressImageToJpegFile, dataURLtoFile } from '@/services/serviceOrderFiles'
+import { criarDespesaOperacionalAbastecimento } from '@/services/despesaOperacionalAbastecimento'
+import type { RefuelingPaymentType } from '@/services/despesaOperacionalAbastecimento'
 
 export interface CreateUsageLogInput {
   veiculoId: string
@@ -84,6 +86,16 @@ export interface CreateRefuelingInput {
   fotoReciboFile?: File | null
   fotoReciboDataUrl?: string | null
   dataHora?: string
+  /** Tipo de pagamento do abastecimento (v0.0.860) */
+  tipoPagamento?: RefuelingPaymentType
+  /** Indica se o valor é reembolsável (usado só no pagamento direto) */
+  reembolsavel?: boolean
+}
+
+export interface CreateRefuelingResult {
+  refueling: VehicleRefuelingModel
+  /** Id da despesa operacional criada (apenas pagamento direto) */
+  despesaId?: string
 }
 
 export interface CombinedTimelineItem {
@@ -1028,7 +1040,7 @@ export async function createVehicleUsageLog(
  */
 export async function createVehicleRefueling(
   input: CreateRefuelingInput,
-): Promise<VehicleRefuelingModel> {
+): Promise<CreateRefuelingResult> {
   if (!input.veiculoId) {
     throw new Error('Veículo é obrigatório.')
   }
@@ -1090,6 +1102,8 @@ export async function createVehicleRefueling(
   fd.append('valor_total', String(input.valorTotal))
   fd.append('litros', String(input.litros))
   fd.append('data_hora', dataHoraISO)
+  // v0.0.860 — tipo de pagamento (default: cartão de abastecimento = comportamento antigo)
+  fd.append('tipo_pagamento', input.tipoPagamento || 'cartao')
   if (input.postoCombustivel) {
     fd.append('posto_combustivel', sanitizeText(input.postoCombustivel) || '')
   }
@@ -1098,6 +1112,29 @@ export async function createVehicleRefueling(
   }
   if (reciboFile) {
     fd.append('foto_recibo', reciboFile)
+  }
+
+  // Regra: só 'direto' cria despesa operacional. 'cartao' e 'particular' são
+  // apenas custo de deslocamento (comportamento atual mantido).
+  const tipoPagamento: RefuelingPaymentType = input.tipoPagamento || 'cartao'
+  const criaDespesa = tipoPagamento === 'direto'
+  // despesaOrigemId: id de despesa já criada para ESTE abastecimento (re-save)
+  let despesaOrigemId = ''
+  if (criaDespesa && !despesaOrigemId) {
+    // dedupe: busca por abastecimento já salvo anteriormente com despesa criada
+    try {
+      const existing = await pb
+        .collection('vehicle_refuelings')
+        .getList<VehicleRefuelingModel>(1, 1, {
+          filter: `veiculo = "${input.veiculoId}" && km = ${input.km} && data_hora = "${dataHoraISO}" && despesa_origem != ""`,
+        })
+      if (existing.items.length > 0) {
+        // Registro anterior já teve a despesa criada (re-save/edit): não duplicar
+        despesaOrigemId = existing.items[0].despesa_origem || ''
+      }
+    } catch {
+      // dedupe best-effort
+    }
   }
 
   const created = await pb.collection('vehicle_refuelings').create<VehicleRefuelingModel>(fd, {
@@ -1111,6 +1148,57 @@ export async function createVehicleRefueling(
     })
   } catch (updErr) {
     console.warn('Falha ao atualizar km do veículo após abastecimento:', updErr)
+  }
+
+  // v0.0.860 — PAGAMENTO DIRETO: cria automaticamente a DESPESA OPERACIONAL
+  // (expense_entries, status 'lancada' = pendente de aprovação do gestor,
+  // flag 'reembolso' indicando reembolsável). A despesa referencia o
+  // abastecimento de origem (campo relation despesa_origem) e NÃO é criada em
+  // duplicidade se o abastecimento for re-salvo (flag já gravada). Falha na
+  // criação da despesa NUNCA bloqueia o abastecimento (comportamento não-
+  // bloqueante igual ao espelho de vehicle_expenses abaixo).
+  let despesaId: string | undefined
+  if (criaDespesa) {
+    if (despesaOrigemId) {
+      // Já existe despesa para este abastecimento (re-salvamento) — não duplicar
+      despesaId = despesaOrigemId
+      try {
+        await pb.collection('vehicle_refuelings').update(created.id, {
+          despesa_origem: despesaOrigemId,
+        })
+      } catch (linkErr) {
+        console.warn('Falha ao vincular despesa_origem no abastecimento:', linkErr)
+      }
+    } else {
+      try {
+        const v = await getVehicleById(input.veiculoId)
+        despesaId = await criarDespesaOperacionalAbastecimento({
+          usuarioId: input.usuarioId,
+          valor: input.valorTotal,
+          dataHoraISO: dataHoraISO,
+          veiculoPlaca: v.placa || '-',
+          postoCombustivel: input.postoCombustivel,
+          observacoes: input.observacoes,
+          reembolsavel: input.reembolsavel !== false,
+          litros: input.litros,
+          km: input.km,
+          tipoCombustivel: input.tipoCombustivel,
+        })
+        // Vincula a despesa de origem no abastecimento (rastreabilidade/dedupe)
+        try {
+          await pb.collection('vehicle_refuelings').update(created.id, {
+            despesa_origem: despesaId,
+          })
+        } catch (linkErr) {
+          console.warn('Falha ao vincular despesa_origem no abastecimento:', linkErr)
+        }
+      } catch (despErr) {
+        console.warn(
+          'Não foi possível criar a despesa operacional do pagamento direto (não-bloqueante):',
+          despErr,
+        )
+      }
+    }
   }
 
   // Opcional integrado: também registra uma entrada em vehicle_expenses para manter relatórios financeiros alinhados
@@ -1135,7 +1223,7 @@ export async function createVehicleRefueling(
     )
   }
 
-  return created
+  return { refueling: created, despesaId }
 }
 
 /**
