@@ -167,8 +167,15 @@ export default function VehicleRefuelingDialog({
 
   // Anexa/valida a foto do recibo: comprime (v0.0.813) e passa pela
   // validação de conteúdo (rota /frota/abastecimento/validar-recibo, irmã
-  // da leitura de km) — foto que NÃO é recibo de posto é recusada com
-  // aviso, em vez de aceitar qualquer imagem como comprovante.
+  // da leitura de km). A validação é AUXILIAR: nunca recusa nem descarta
+  // a foto — em caso de "não confirmado" ou erro, a foto permanece anexada
+  // e o usuário preenche os dados manualmente.
+  // A FOTO NUNCA MAIS É DESCARTADA PELA VALIDAÇÃO: a leitura por IA virou
+  // auxiliar. Com o backend com hooks congelados, o validador responde
+  // cupom_posto=false (não-JSON/falha) e o descarte antigo deixava o
+  // abastecimento sem foto — e sem foto o salvamento é bloqueado. Agora:
+  // confirmado → aviso de sucesso; não confirmado/erro → foto PERMANECE
+  // anexada (anexo) e o usuário preenche km/valor/litros/posto manualmente.
   const validarFotoRecibo = async (dataUrl: string) => {
     setValidandoRecibo(true)
     try {
@@ -178,20 +185,21 @@ export default function VehicleRefuelingDialog({
       if (res.cupom_posto) {
         toast({ title: 'Foto do recibo anexada e verificada!' })
       } else {
-        setFotoRecibo(null)
         toast({
-          title: 'Esta foto não parece um recibo de posto',
+          title: 'Leitura do recibo não confirmada — foto mantida',
           description:
             (res.motivo ? res.motivo + ' — ' : '') +
-            'Anexe a foto do cupom/recibo do abastecimento.',
-          variant: 'destructive',
+            'A foto continua anexada como comprovante. Confira se é o cupom do posto e preencha km, valor e litros manualmente.',
         })
       }
     } catch {
-      // Validador indisponível: não trava o trabalho em campo — avisa e segue.
+      // Validador indisponível (rede/413/4xx/5xx/timeout): não trava o
+      // trabalho em campo — mantém a foto (comprimida se a compressão
+      // conseguiu; senão a original) e o usuário segue no manual.
+      setFotoRecibo((prev) => prev ?? dataUrl)
       toast({
         title: 'Não foi possível verificar o recibo agora',
-        description: 'A foto foi anexada, mas confira se é o cupom do posto.',
+        description: 'A foto foi mantida anexada; preencha os dados manualmente e salve.',
         variant: 'destructive',
       })
     } finally {
@@ -762,7 +770,8 @@ export default function VehicleRefuelingDialog({
                     Cupom Fiscal *
                   </Label>
                   <p className="text-sm lg:text-[11px] text-amber-800 leading-tight">
-                    Tire uma foto nítida do recibo emitido pela bomba/posto.
+                    Tire uma foto nítida do recibo emitido pela bomba/posto. Se a leitura não
+                    funcionar, a foto fica anexada e você digita os dados manualmente.
                   </p>
                 </div>
                 {fotoRecibo && (
