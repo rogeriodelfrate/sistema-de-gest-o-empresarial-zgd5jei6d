@@ -104,6 +104,10 @@ export default function VehicleRefuelingDialog({
   const [nivelRadiador, setNivelRadiador] = useState<NivelFluido>('ok')
   const [fluidosResolvido, setFluidosResolvido] = useState(false)
 
+  // v0.0.868 — Peça 2: Valores dos fluidos comprados no abastecimento
+  const [valorFluidoRadiador, setValorFluidoRadiador] = useState<number | ''>('')
+  const [valorOleoMotor, setValorOleoMotor] = useState<number | ''>('')
+
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const cameraReciboInputRef = useRef<HTMLInputElement | null>(null)
   const cameraPainelInputRef = useRef<HTMLInputElement | null>(null)
@@ -144,6 +148,8 @@ export default function VehicleRefuelingDialog({
       setFluidosResolvido(false)
       setFluidLevelsOpen(false)
       setCriticalModalOpen(false)
+      setValorFluidoRadiador('')
+      setValorOleoMotor('')
 
       if (initialVehicle) {
         fetchLastKm(initialVehicle)
@@ -410,6 +416,14 @@ export default function VehicleRefuelingDialog({
         nivelOleo,
         nivelRadiador,
         fluidosResolvido,
+        valorFluidoRadiador:
+          valorFluidoRadiador !== '' && !isNaN(Number(valorFluidoRadiador))
+            ? Number(valorFluidoRadiador)
+            : undefined,
+        valorOleoMotor:
+          valorOleoMotor !== '' && !isNaN(Number(valorOleoMotor))
+            ? Number(valorOleoMotor)
+            : undefined,
       })
 
       toast({
@@ -855,6 +869,67 @@ export default function VehicleRefuelingDialog({
                   placeholder="Ex: 45.2"
                   className="h-11 text-base font-mono text-slate-900"
                 />
+              </div>
+            </div>
+
+            {/* Fluidos adquiridos no posto (Peça 2 — Despesa Operacional) */}
+            <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                  <Droplet className="h-4 w-4 text-blue-700" /> Fluidos Adicionais no Posto
+                  (Opcional)
+                </Label>
+                <span className="text-[10px] text-blue-700 font-medium bg-blue-100/80 px-2 py-0.5 rounded">
+                  Gera despesa operacional
+                </span>
+              </div>
+              <p className="text-[11px] text-blue-800 leading-tight">
+                Se completou ou comprou aditivo do radiador ou óleo no posto, informe os valores
+                abaixo para lançamento como despesa operacional para aprovação do gestor:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="valor-fluido-radiador"
+                    className="text-[11px] font-semibold text-slate-700"
+                  >
+                    Valor do Fluido do Radiador (R$)
+                  </Label>
+                  <Input
+                    id="valor-fluido-radiador"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={valorFluidoRadiador}
+                    onChange={(e) =>
+                      setValorFluidoRadiador(
+                        e.target.value === '' ? '' : parseFloat(e.target.value),
+                      )
+                    }
+                    placeholder="0,00"
+                    className="h-10 text-xs font-mono font-bold bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="valor-oleo-motor"
+                    className="text-[11px] font-semibold text-slate-700"
+                  >
+                    Valor do Óleo do Motor (R$)
+                  </Label>
+                  <Input
+                    id="valor-oleo-motor"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={valorOleoMotor}
+                    onChange={(e) =>
+                      setValorOleoMotor(e.target.value === '' ? '' : parseFloat(e.target.value))
+                    }
+                    placeholder="0,00"
+                    className="h-10 text-xs font-mono font-bold bg-white"
+                  />
+                </div>
               </div>
             </div>
 

@@ -95,6 +95,8 @@ export const NotificationBellPopover: React.FC = () => {
     const targetLink = notif.link_acao || notif.link
     if (targetLink) {
       navigate(targetLink)
+    } else if (notif.tipo === 'frota_avaria') {
+      navigate('/frota')
     } else if (notif.tipo === 'proposta_aprovada' || notif.tipo === 'proposta_recusada') {
       navigate('/propostas')
     } else {
@@ -173,6 +175,7 @@ export const NotificationBellPopover: React.FC = () => {
               const isQuote = notif.tipo === 'orcamento_servico'
               const isApprovedProposal = notif.tipo === 'proposta_aprovada'
               const isRejectedProposal = notif.tipo === 'proposta_recusada'
+              const isFrota = notif.tipo === 'frota_avaria'
 
               // Estilo de borda lateral quando não lida
               let unreadBorderClass = 'bg-amber-50/40 border-l-4 border-amber-500'
@@ -180,6 +183,8 @@ export const NotificationBellPopover: React.FC = () => {
                 unreadBorderClass = 'bg-emerald-50/40 border-l-4 border-emerald-500'
               } else if (isRejectedProposal) {
                 unreadBorderClass = 'bg-rose-50/40 border-l-4 border-rose-500'
+              } else if (isFrota) {
+                unreadBorderClass = 'bg-amber-50/60 border-l-4 border-amber-600'
               }
 
               // Estilo do ícone e container
@@ -195,13 +200,18 @@ export const NotificationBellPopover: React.FC = () => {
               } else if (isQuote) {
                 iconBgClass = 'bg-amber-100 text-amber-800'
                 iconElement = <FileSpreadsheet className="h-4 w-4" />
+              } else if (isFrota) {
+                iconBgClass = 'bg-amber-100 text-amber-900'
+                iconElement = <AlertCircle className="h-4 w-4 text-amber-700" />
               }
 
               const actionColorClass = isApprovedProposal
                 ? 'text-emerald-700'
                 : isRejectedProposal
                   ? 'text-rose-700'
-                  : 'text-teal-700'
+                  : isFrota
+                    ? 'text-amber-800'
+                    : 'text-teal-700'
 
               return (
                 <div

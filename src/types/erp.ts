@@ -773,7 +773,7 @@ export interface VehicleOilChangeModel extends RecordModel {
   expand?: {
     veiculo?: VehicleModel
     usuario?: { id: string; name?: string; email: string; avatar?: string }
-    despesa_origem?: ExpenseEntryModel
+    despesa_origem?: any
   }
 }
 

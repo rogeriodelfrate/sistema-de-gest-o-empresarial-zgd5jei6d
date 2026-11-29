@@ -28,6 +28,7 @@ import {
 } from '@/services/vehicleFleetService'
 import VehicleUsageLogDialog from '@/components/fleet/VehicleUsageLogDialog'
 import VehicleRefuelingDialog from '@/components/fleet/VehicleRefuelingDialog'
+import VehicleOilChangeDialog from '@/components/fleet/VehicleOilChangeDialog'
 import { fetchAllKnownLocations, type KnownLocation } from '@/services/geolocationService'
 import { RegisterSinistroModal } from '@/components/fleet/RegisterSinistroModal'
 import { BUILD_INFO } from '@/lib/pwa-register'
@@ -51,6 +52,7 @@ export default function DiarioBordoMobileHub() {
   const [usageDialogOpen, setUsageDialogOpen] = useState(false)
   const [usageDialogType, setUsageDialogType] = useState<VehicleUsageLogType>('Início de Trajeto')
   const [refuelDialogOpen, setRefuelDialogOpen] = useState(false)
+  const [oilChangeDialogOpen, setOilChangeDialogOpen] = useState(false)
   const [sinistroModalOpen, setSinistroModalOpen] = useState(false)
 
   // Locais conhecidos (clientes/unidades/fornecedores) p/ coordenada salva do destino
@@ -374,27 +376,56 @@ export default function DiarioBordoMobileHub() {
             <span className="text-xs font-mono font-bold bg-white/20 px-2 py-1 rounded-lg">3</span>
           </button>
 
-          {/* 4. Abastecer — Vermelho / Laranja Avermelhado */}
-          <button
-            type="button"
-            onClick={handleOpenRefuel}
-            className="w-full min-h-[72px] px-5 py-3.5 rounded-2xl bg-gradient-to-r from-rose-600 to-orange-700 hover:from-rose-500 hover:to-orange-600 active:scale-[0.99] transition-all text-white shadow-lg shadow-rose-950/40 border border-rose-400/40 flex items-center justify-between gap-4 text-left"
-          >
-            <div className="flex items-center gap-4">
-              <div className="h-12 w-12 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0 shadow-inner">
-                <Fuel className="h-6 w-6 text-white" />
+          {/* 4 e 5: Abastecer e Troca de Óleo lado a lado */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* 4. Abastecer — Vermelho / Laranja Avermelhado */}
+            <button
+              type="button"
+              onClick={handleOpenRefuel}
+              className="w-full min-h-[72px] px-5 py-3.5 rounded-2xl bg-gradient-to-r from-rose-600 to-orange-700 hover:from-rose-500 hover:to-orange-600 active:scale-[0.99] transition-all text-white shadow-lg shadow-rose-950/40 border border-rose-400/40 flex items-center justify-between gap-4 text-left"
+            >
+              <div className="flex items-center gap-4">
+                <div className="h-12 w-12 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0 shadow-inner">
+                  <Fuel className="h-6 w-6 text-white" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-lg font-black tracking-tight text-white leading-tight">
+                    Abastecer
+                  </span>
+                  <span className="text-xs text-rose-100/90 font-medium mt-0.5">
+                    Km, R$, L e foto
+                  </span>
+                </div>
               </div>
-              <div className="flex flex-col">
-                <span className="text-lg font-black tracking-tight text-white leading-tight">
-                  Abastecer
-                </span>
-                <span className="text-xs text-rose-100/90 font-medium mt-0.5">
-                  Km, R$, L e foto
-                </span>
+              <span className="text-xs font-mono font-bold bg-white/20 px-2 py-1 rounded-lg">
+                4
+              </span>
+            </button>
+
+            {/* 5. Troca de Óleo — Âmbar / Dourado */}
+            <button
+              type="button"
+              onClick={() => setOilChangeDialogOpen(true)}
+              className="w-full min-h-[72px] px-5 py-3.5 rounded-2xl bg-gradient-to-r from-amber-600 to-yellow-700 hover:from-amber-500 hover:to-yellow-600 active:scale-[0.99] transition-all text-white shadow-lg shadow-amber-950/40 border border-amber-400/40 flex items-center justify-between gap-4 text-left"
+            >
+              <div className="flex items-center gap-4">
+                <div className="h-12 w-12 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0 shadow-inner">
+                  <Droplet className="h-6 w-6 text-white" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-lg font-black tracking-tight text-white leading-tight">
+                    Troca de Óleo
+                  </span>
+                  <span className="text-xs text-amber-100/90 font-medium mt-0.5">
+                    Marca, tipo, km e foto
+                  </span>
+                </div>
               </div>
-            </div>
-            <span className="text-xs font-mono font-bold bg-white/20 px-2 py-1 rounded-lg">4</span>
-          </button>
+              <span className="text-xs font-mono font-bold bg-white/20 px-2 py-1 rounded-lg">
+                5
+              </span>
+            </button>
+          </div>
 
           {/* Lançamento de Despesas NÃO pertence ao Frota/abastecimento: o botão dedicado
               ficou no bloco Operacional do Menu Mobile (MobileMenuPage > operacionalCards). */}
@@ -463,6 +494,16 @@ export default function DiarioBordoMobileHub() {
       <VehicleRefuelingDialog
         open={refuelDialogOpen}
         onClose={() => setRefuelDialogOpen(false)}
+        onSuccess={handleLogSuccess}
+        vehicles={vehicles}
+        userId={user?.id || ''}
+        selectedVehicleId={activeSession?.vehicle.id}
+      />
+
+      {/* Diálogo de Troca de Óleo (Marca, Tipo, Km, Intervalo e Foto) */}
+      <VehicleOilChangeDialog
+        open={oilChangeDialogOpen}
+        onClose={() => setOilChangeDialogOpen(false)}
         onSuccess={handleLogSuccess}
         vehicles={vehicles}
         userId={user?.id || ''}
