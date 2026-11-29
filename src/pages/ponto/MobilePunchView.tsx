@@ -34,6 +34,7 @@ import {
 } from '@/services/timeClockService'
 import { formatDateTime, formatTime, TIMEZONE_SP, getSaoPauloDateYMD } from '@/lib/formatters'
 import { useRealtime } from '@/hooks/use-realtime'
+import { comprimirImagemParaArquivo, comprimirImagemParaDataUrl } from '@/lib/imagem'
 
 export function MobilePunchView() {
   const { user } = useAuth()
@@ -42,18 +43,14 @@ export function MobilePunchView() {
   const [isLoadingEntries, setIsLoadingEntries] = useState<boolean>(true)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
 
-  // Câmera & Foto
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const streamRef = useRef<MediaStream | null>(null)
+  // Câmera & Foto — captura via câmera NATIVA do aparelho (input capture="user",
+  // intenção do sistema Android), mesmo padrão validado em OS/Sinistros/Atestados/
+  // Abastecimento/Diário de Bordo (v0.0.861/v0.0.863). Sem getUserMedia: o preview
+  // em tempo real via webcam do navegador crasha o webview do PWA Android.
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [cameraActive, setCameraActive] = useState<boolean>(false)
-  const [isInitializingCamera, setIsInitializingCamera] = useState<boolean>(false)
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState<boolean>(false)
   const [capturedPhotoUrl, setCapturedPhotoUrl] = useState<string | null>(null)
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null)
-  const [cameraError, setCameraError] = useState<string | null>(null)
-  const [cameraPermissionDenied, setCameraPermissionDenied] = useState<boolean>(false)
-  const [usingNativeFallback, setUsingNativeFallback] = useState<boolean>(false)
   const [selectedType, setSelectedType] = useState<TimeClockType | null>(null)
 
   // GPS
@@ -112,285 +109,56 @@ export function MobilePunchView() {
     }
   })
 
-  // Para qualquer stream ativo
-  const stopCamera = () => {
-    if (streamRef.current) {
-      try {
-        streamRef.current.getTracks().forEach((track) => {
-          track.stop()
-        })
-      } catch (err) {
-        console.warn('Erro ao parar tracks de câmera:', err)
-      }
-      streamRef.current = null
-    }
-    if (videoRef.current) {
-      try {
-        videoRef.current.srcObject = null
-      } catch {
-        // ignore
-      }
-    }
-    setCameraActive(false)
-    setIsInitializingCamera(false)
-  }
-
-  // Abre o seletor nativo da câmera como fallback
+  // Abre a câmera nativa do aparelho (intenção do sistema — mesma estável dos
+  // demais módulos migrados).
   const triggerNativeCamera = () => {
-    stopCamera()
-    setUsingNativeFallback(true)
     if (fileInputRef.current) {
       fileInputRef.current.click()
     }
   }
 
-  // Processa o arquivo selecionado ou tirado via input file capture
-  const handleNativeFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Processa a foto tirada via input capture="user": comprime ANTES de virar
+  // preview/anexo (lib/imagem — 1600px, JPEG 0.75, orçamento de bytes). Sem essa
+  // compressão, a leitura por IA do backend falha com 413 (data URL gigante).
+  const handleNativeFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-
-    // Converte / redimensiona usando canvas para garantir formato e tamanho leve
-    const img = new Image()
-    const reader = new FileReader()
-
-    reader.onload = (readEvent) => {
-      const src = readEvent.target?.result as string
-      if (!src) return
-
-      img.onload = () => {
-        const canvas = document.createElement('canvas')
-        const MAX_WIDTH = 1280
-        const MAX_HEIGHT = 1280
-        let width = img.width
-        let height = img.height
-
-        if (width > height) {
-          if (width > MAX_WIDTH) {
-            height = Math.round((height * MAX_WIDTH) / width)
-            width = MAX_WIDTH
-          }
-        } else {
-          if (height > MAX_HEIGHT) {
-            width = Math.round((width * MAX_HEIGHT) / height)
-            height = MAX_HEIGHT
-          }
-        }
-
-        canvas.width = width
-        canvas.height = height
-        const ctx = canvas.getContext('2d')
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height)
-          canvas.toBlob(
-            (blob) => {
-              if (blob) {
-                setCapturedBlob(blob)
-                const url = URL.createObjectURL(blob)
-                setCapturedPhotoUrl(url)
-                setCameraError(null)
-                setCameraActive(false)
-                setIsInitializingCamera(false)
-              }
-            },
-            'image/jpeg',
-            0.85,
-          )
-        }
-      }
-      img.src = src
-    }
-
-    reader.readAsDataURL(file)
-    // Reseta o input para permitir selecionar novamente
+    // Reseta o input para permitir tirar outra foto com o mesmo input
     e.target.value = ''
-  }
 
-  // Efeito para conectar stream ao elemento <video> assim que ele for montado no DOM
-  useEffect(() => {
-    if (cameraActive && streamRef.current && videoRef.current) {
-      const video = videoRef.current
-      if (video.srcObject !== streamRef.current) {
-        video.srcObject = streamRef.current
-        video.play().catch((playErr) => {
-          console.warn('Falha no play do vídeo após montagem:', playErr)
-        })
-      }
-    }
-  }, [cameraActive, selectedType])
-
-  // Cleanup ao desmontar o componente
-  useEffect(() => {
-    return () => {
-      stopCamera()
-    }
-  }, [])
-
-  // Inicia Câmera Frontal (Selfie)
-  const startCamera = async () => {
-    setCameraError(null)
-    setCameraPermissionDenied(false)
-    setCapturedPhotoUrl(null)
-    setCapturedBlob(null)
-    setIsInitializingCamera(true)
-
-    // Checagem de suporte
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia
-    ) {
-      const msg =
-        'Câmera em tempo real não suportada neste navegador ou ambiente. Usando câmera nativa do celular.'
-      setCameraError(msg)
-      setIsInitializingCamera(false)
-      // Dispara fallback nativo imediatamente
-      triggerNativeCamera()
-      return
-    }
-
+    setIsProcessingPhoto(true)
     try {
-      // 1ª tentativa: câmera frontal do usuário com constraints flexíveis
-      let stream: MediaStream | null = null
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: 'user',
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-          },
-          audio: false,
-        })
-      } catch (errUserFacing) {
-        console.warn('Tentativa 1 (facingMode: user) falhou:', errUserFacing)
-        // 2ª tentativa: qualquer câmera sem restrição de resolução
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'user' },
-            audio: false,
-          })
-        } catch (errUserFacingOnly) {
-          console.warn('Tentativa 2 (facingMode sem resolução) falhou:', errUserFacingOnly)
-          // 3ª tentativa: vídeo genérico true
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: false,
-          })
-        }
-      }
+      // Mesmo utilitário dos demais fluxos: 1600px, JPEG 0.75, degrada qualidade
+      // até caber no orçamento de bytes.
+      const fotoComprimida = await comprimirImagemParaArquivo(file)
+      const previewUrl = await comprimirImagemParaDataUrl(file)
 
-      if (!stream) {
-        throw new Error('Não foi possível obter o fluxo da câmera')
-      }
-
-      streamRef.current = stream
-
-      // Se o elemento de vídeo já estiver no DOM, vincula e reproduz
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        try {
-          await videoRef.current.play()
-        } catch (playErr) {
-          console.warn('Aviso ao iniciar reprodução do vídeo:', playErr)
-        }
-      }
-
-      setCameraActive(true)
-      setIsInitializingCamera(false)
-    } catch (err: unknown) {
-      console.warn('Erro ao abrir câmera via getUserMedia:', err)
-      setIsInitializingCamera(false)
-      setCameraActive(false)
-
-      const errName = (err as { name?: string })?.name || ''
-      const isDenied =
-        errName === 'NotAllowedError' ||
-        errName === 'PermissionDeniedError' ||
-        errName === 'SecurityError'
-
-      if (isDenied) {
-        setCameraPermissionDenied(true)
-        setCameraError(
-          'Permissão de câmera negada no navegador. Habilite o acesso à câmera nas configurações do seu navegador para continuar, ou utilize a câmera nativa do celular.',
-        )
-      } else {
-        const msg =
-          err instanceof Error ? err.message : 'Câmera indisponível ou em uso por outro aplicativo.'
-        setCameraError(
-          `${msg}. Você pode tentar novamente ou acionar a câmera nativa do celular abaixo.`,
-        )
-      }
-
-      // Dispara automaticamente a câmera nativa do celular para não bloquear o colaborador
+      setCapturedBlob(fotoComprimida)
+      setCapturedPhotoUrl(previewUrl)
+    } catch (err) {
+      console.warn('Erro ao processar a foto da batida:', err)
       toast({
-        title: isDenied ? 'Permissão de Câmera Necessária' : 'Câmera em Tempo Real Indisponível',
-        description:
-          'Abrindo câmera do celular como alternativa para captura da selfie obrigatória.',
+        title: 'Erro ao processar a foto',
+        description: 'Tente tirar a selfie novamente.',
+        variant: 'destructive',
       })
-      setTimeout(() => {
-        triggerNativeCamera()
-      }, 350)
+    } finally {
+      setIsProcessingPhoto(false)
     }
   }
 
-  // Tira foto do frame do vídeo
-  const capturePhoto = () => {
-    if (!videoRef.current || !canvasRef.current) {
-      toast({
-        title: 'Aviso',
-        description: 'Aguarde o carregamento do preview da câmera.',
-      })
-      return
-    }
-    const video = videoRef.current
-    const canvas = canvasRef.current
-
-    // Garante dimensões válidas
-    const width = video.videoWidth || 640
-    const height = video.videoHeight || 480
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    // Desenha o frame atual
-    ctx.drawImage(video, 0, 0, width, height)
-
-    canvas.toBlob(
-      (blob) => {
-        if (blob) {
-          setCapturedBlob(blob)
-          const url = URL.createObjectURL(blob)
-          setCapturedPhotoUrl(url)
-          stopCamera()
-        } else {
-          toast({
-            title: 'Erro ao gerar foto',
-            description: 'Tente novamente ou utilize a câmera nativa.',
-            variant: 'destructive',
-          })
-        }
-      },
-      'image/jpeg',
-      0.85,
-    )
-  }
-
-  // Retomar Câmera se foto não ficou boa
+  // Tirar outra foto (retake)
   const retakePhoto = () => {
     setCapturedPhotoUrl(null)
     setCapturedBlob(null)
-    setUsingNativeFallback(false)
-    startCamera()
+    triggerNativeCamera()
   }
 
   // Aciona marcação de ponto
   const handleInitiatePunch = async (tipo: TimeClockType) => {
     setSelectedType(tipo)
-    setCameraError(null)
-    setCameraPermissionDenied(false)
     setCapturedPhotoUrl(null)
     setCapturedBlob(null)
-    setUsingNativeFallback(false)
 
     // Dispara busca de GPS imediatamente em segundo plano
     setIsGettingLocation(true)
@@ -399,20 +167,16 @@ export function MobilePunchView() {
       setIsGettingLocation(false)
     })
 
-    // Abre a câmera imediatamente para a selfie
-    await startCamera()
+    // Abre imediatamente a câmera nativa do celular para a selfie
+    triggerNativeCamera()
   }
 
   // Cancela marcação em andamento
   const handleCancelPunch = () => {
-    stopCamera()
     setSelectedType(null)
     setCapturedPhotoUrl(null)
     setCapturedBlob(null)
     setCurrentLocation(null)
-    setCameraError(null)
-    setCameraPermissionDenied(false)
-    setUsingNativeFallback(false)
   }
 
   // Confirma e Envia Marcação
@@ -423,7 +187,7 @@ export function MobilePunchView() {
     }
     if (!selectedType) return
 
-    if (!capturedBlob && !cameraError) {
+    if (!capturedBlob) {
       toast({
         title: 'Foto obrigatória',
         description:
@@ -819,7 +583,7 @@ export function MobilePunchView() {
           </CardHeader>
 
           <CardContent className="p-4 space-y-4">
-            {/* INPUT DE CÂMERA NATIVA (FALLBACK ROBUSTO PWA MOBILE) */}
+            {/* INPUT DE CÂMERA NATIVA — intenção do sistema, sem getUserMedia */}
             <input
               ref={fileInputRef}
               type="file"
@@ -846,76 +610,28 @@ export function MobilePunchView() {
                     <span className="font-mono text-[10px] text-slate-300">Portaria 671</span>
                   </div>
                 </div>
+              ) : isProcessingPhoto ? (
+                <div className="text-center text-slate-400 text-xs p-4">
+                  <RefreshCw className="w-7 h-7 mx-auto animate-spin mb-2 text-teal-500" />
+                  <p className="font-semibold text-slate-200">Processando foto...</p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Comprimindo a selfie para anexo.
+                  </p>
+                </div>
               ) : (
-                /* SEMPRE mantém o elemento <video> montado no DOM para garantir ref ativo */
-                <>
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className={`w-full h-full object-cover ${cameraActive ? 'block' : 'hidden'}`}
-                    style={{ transform: 'scaleX(-1)' }}
-                  />
-
-                  {cameraActive ? null : isInitializingCamera ? (
-                    <div className="text-center text-slate-400 text-xs p-4">
-                      <RefreshCw className="w-7 h-7 mx-auto animate-spin mb-2 text-teal-500" />
-                      <p className="font-semibold text-slate-200">Iniciando câmera...</p>
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Solicitando acesso para captura da selfie.
-                      </p>
-                    </div>
-                  ) : cameraError ? (
-                    <div className="p-4 text-center text-slate-200 text-xs space-y-2.5 max-w-xs">
-                      <AlertTriangle className="w-8 h-8 mx-auto text-amber-400" />
-                      <p className="font-bold text-sm text-amber-300">
-                        {cameraPermissionDenied ? 'Permissão de Câmera Negada' : 'Aviso da Câmera'}
-                      </p>
-                      <p className="text-[11px] text-slate-300 leading-relaxed">
-                        {cameraPermissionDenied
-                          ? 'Para permitir, toque no ícone de cadeado/configurações na barra do navegador e libere a Câmera. Você também pode acionar a câmera nativa do celular pelo botão abaixo.'
-                          : cameraError}
-                      </p>
-                      <div className="flex flex-col gap-2 pt-1">
-                        <Button
-                          size="sm"
-                          type="button"
-                          onClick={triggerNativeCamera}
-                          className="text-xs bg-teal-600 hover:bg-teal-700 text-white font-bold gap-1.5 shadow-md"
-                        >
-                          <Camera className="w-4 h-4" />
-                          Abrir Câmera do Celular
-                        </Button>
-                        <Button
-                          size="sm"
-                          type="button"
-                          variant="outline"
-                          onClick={startCamera}
-                          className="text-xs border-slate-700 text-slate-300 hover:text-white"
-                        >
-                          Tentar Preview Novamente
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-4 text-center text-slate-300 text-xs space-y-2">
-                      <Camera className="w-8 h-8 mx-auto text-slate-500" />
-                      <p>Pronto para tirar a selfie de ponto</p>
-                      <Button
-                        size="sm"
-                        type="button"
-                        onClick={startCamera}
-                        className="text-xs bg-teal-600 hover:bg-teal-700 text-white"
-                      >
-                        Iniciar Câmera
-                      </Button>
-                    </div>
-                  )}
-                </>
+                <div className="p-4 text-center text-slate-300 text-xs space-y-2">
+                  <Camera className="w-8 h-8 mx-auto text-slate-500" />
+                  <p>Pronto para tirar a selfie de ponto</p>
+                  <Button
+                    size="sm"
+                    type="button"
+                    onClick={triggerNativeCamera}
+                    className="text-xs bg-teal-600 hover:bg-teal-700 text-white"
+                  >
+                    Abrir Câmera do Celular
+                  </Button>
+                </div>
               )}
-
-              <canvas ref={canvasRef} className="hidden" />
             </div>
 
             {/* STATUS GPS */}
@@ -948,42 +664,18 @@ export function MobilePunchView() {
                     <RotateCcw className="w-4 h-4" />
                     Tirar Outra Foto
                   </Button>
-                ) : cameraActive ? (
-                  <Button
-                    type="button"
-                    onClick={capturePhoto}
-                    className="flex-1 text-sm bg-teal-600 hover:bg-teal-700 text-white gap-2 font-bold py-6 shadow-md"
-                    disabled={isSubmitting}
-                  >
-                    <Camera className="w-5 h-5" />
-                    Capturar Selfie
-                  </Button>
                 ) : (
                   <Button
                     type="button"
                     onClick={triggerNativeCamera}
                     className="flex-1 text-sm bg-teal-600 hover:bg-teal-700 text-white gap-2 font-bold py-6 shadow-md"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isProcessingPhoto}
                   >
                     <Camera className="w-5 h-5" />
                     Tirar Selfie com Câmera Nativa
                   </Button>
                 )}
               </div>
-
-              {/* Botão alternativo discreto para câmera nativa se getUserMedia estiver ativo mas falhar */}
-              {cameraActive && !capturedPhotoUrl && (
-                <div className="text-center">
-                  <button
-                    type="button"
-                    onClick={triggerNativeCamera}
-                    className="text-[11px] text-teal-600 dark:text-teal-400 hover:underline inline-flex items-center gap-1 font-medium"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    Problemas com o vídeo? Abrir câmera nativa do aparelho
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* BOTÕES FINAIS: CONFIRMAR / CANCELAR */}
