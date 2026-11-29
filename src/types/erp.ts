@@ -492,6 +492,13 @@ export interface VehicleModel extends RecordModel {
   uso_iniciado_em?: string
   uso_km_inicial?: number
   uso_origem_log_id?: string
+  /** v0.0.868 — Peça 2: Troca de óleo e custo por km */
+  proxima_troca_oleo_km?: number
+  ultima_troca_oleo_km?: number
+  ultima_troca_oleo_data?: string
+  custo_total_acumulado?: number
+  km_total_rodado?: number
+  custo_por_km?: number
   expand?: {
     usuario_em_uso?: { id: string; name?: string; email: string; avatar?: string }
     funcionario_vinculado?: EmployeeModel
@@ -589,6 +596,7 @@ export interface VehicleUsageLogModel extends RecordModel {
   custo_deslocamento?: number
   tipo_custo_deslocamento?: 'projeto' | 'operacional'
   custo_lancamento_id?: string
+  custo_km_utilizado?: number
   dentro_rodizio?: boolean
   destino_dentro_rodizio?: boolean
   rodizio_origem_ciencia?: string
@@ -737,9 +745,35 @@ export interface VehicleRefuelingModel extends RecordModel {
   nivel_radiador?: 'ok' | 'necessita_completar' | 'critico'
   /** v0.0.865 — "Concluído" no pop vermelho do nível crítico */
   fluidos_resolvido?: boolean
+  /** v0.0.868 — Peça 2: valores de fluidos e despesa vinculada */
+  valor_fluido_radiador?: number
+  valor_oleo_motor?: number
+  despesa_fluidos_origem?: string
+  tipo_pagamento_fluidos?: 'cartao' | 'direto' | 'particular'
   expand?: {
     veiculo?: VehicleModel
     usuario?: { id: string; name?: string; email: string; avatar?: string }
+  }
+}
+
+export interface VehicleOilChangeModel extends RecordModel {
+  veiculo: string
+  usuario: string
+  data_hora: string
+  km_troca: number
+  intervalo_km: number
+  proxima_troca_km: number
+  marca_oleo: string
+  tipo_oleo: string
+  valor_total?: number
+  comprovante?: string
+  tipo_pagamento?: 'cartao' | 'direto' | 'particular'
+  despesa_origem?: string
+  observacoes?: string
+  expand?: {
+    veiculo?: VehicleModel
+    usuario?: { id: string; name?: string; email: string; avatar?: string }
+    despesa_origem?: ExpenseEntryModel
   }
 }
 

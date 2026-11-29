@@ -96,11 +96,38 @@ export interface CreateRefuelingInput {
   nivelRadiador?: 'ok' | 'necessita_completar' | 'critico'
   /** v0.0.865 — "Concluído" no pop vermelho do nível crítico */
   fluidosResolvido?: boolean
+  /** v0.0.868 — Peça 2: valores dos fluidos */
+  valorFluidoRadiador?: number
+  valorOleoMotor?: number
+  tipoPagamentoFluidos?: RefuelingPaymentType
 }
 
 export interface CreateRefuelingResult {
   refueling: VehicleRefuelingModel
   /** Id da despesa operacional criada (apenas pagamento direto) */
+  despesaId?: string
+  /** Id da despesa operacional dos fluidos (radiador/óleo) */
+  despesaFluidosId?: string
+}
+
+export interface CreateOilChangeInput {
+  veiculoId: string
+  usuarioId: string
+  kmTroca: number
+  intervaloKm: number
+  marcaOleo: string
+  tipoOleo: string
+  valorTotal?: number
+  tipoPagamento?: RefuelingPaymentType
+  reembolsavel?: boolean
+  comprovanteFile?: File | null
+  comprovanteDataUrl?: string | null
+  dataHora?: string
+  observacoes?: string
+}
+
+export interface CreateOilChangeResult {
+  oilChange: VehicleOilChangeModel
   despesaId?: string
 }
 
@@ -1037,6 +1064,13 @@ export async function createVehicleUsageLog(
     console.warn('Falha ao atualizar km/status/sessão do veículo (não-bloqueante):', updErr)
   }
 
+  // v0.0.868 — Peça 2: verifica alerta de troca de óleo (faltando <= 300 km)
+  try {
+    await verificarAlertaTrocaOleo(input.veiculoId, input.km)
+  } catch (alertErr) {
+    console.warn('Falha informativa ao verificar alerta de troca de óleo:', alertErr)
+  }
+
   return created
 }
 
@@ -1114,6 +1148,16 @@ export async function createVehicleRefueling(
   fd.append('nivel_oleo', input.nivelOleo || 'ok')
   fd.append('nivel_radiador', input.nivelRadiador || 'ok')
   fd.append('fluidos_resolvido', String(Boolean(input.fluidosResolvido)))
+  // v0.0.868 — Peça 2: valores de fluidos
+  if (input.valorFluidoRadiador !== undefined && input.valorFluidoRadiador !== null) {
+    fd.append('valor_fluido_radiador', String(input.valorFluidoRadiador))
+  }
+  if (input.valorOleoMotor !== undefined && input.valorOleoMotor !== null) {
+    fd.append('valor_oleo_motor', String(input.valorOleoMotor))
+  }
+  if (input.tipoPagamentoFluidos) {
+    fd.append('tipo_pagamento_fluidos', input.tipoPagamentoFluidos)
+  }
   if (input.postoCombustivel) {
     fd.append('posto_combustivel', sanitizeText(input.postoCombustivel) || '')
   }
@@ -1243,6 +1287,72 @@ export async function createVehicleRefueling(
     }
   }
 
+  // v0.0.868 — Peça 2: Valores de fluidos (radiador + óleo) computados como despesa operacional
+  // Mesma regra do "pagamento direto": cria despesa pendente de aprovação do gestor (status 'lancada').
+  // Idempotente (não duplica ao re-salvar).
+  let despesaFluidosId: string | undefined
+  const totalFluidos =
+    (Number(input.valorFluidoRadiador) || 0) + (Number(input.valorOleoMotor) || 0)
+  if (totalFluidos > 0) {
+    try {
+      // Dedupe: verifica se já existe despesa_fluidos_origem gravada ou se já foi criada
+      let jaCriouFluidos = false
+      try {
+        const existingFluidos = await pb
+          .collection('vehicle_refuelings')
+          .getList<VehicleRefuelingModel>(1, 1, {
+            filter: `veiculo = "${input.veiculoId}" && km = ${input.km} && data_hora = "${dataHoraISO}" && despesa_fluidos_origem != ""`,
+          })
+        if (existingFluidos.items.length > 0) {
+          despesaFluidosId = existingFluidos.items[0].despesa_fluidos_origem || ''
+          jaCriouFluidos = true
+        }
+      } catch {
+        /* best-effort */
+      }
+
+      if (!jaCriouFluidos) {
+        const v = await getVehicleById(input.veiculoId)
+        const partesDesc: string[] = []
+        if (Number(input.valorFluidoRadiador) > 0) {
+          partesDesc.push(
+            `Líquido de radiador (R$ ${Number(input.valorFluidoRadiador).toFixed(2)})`,
+          )
+        }
+        if (Number(input.valorOleoMotor) > 0) {
+          partesDesc.push(`Óleo de motor (R$ ${Number(input.valorOleoMotor).toFixed(2)})`)
+        }
+
+        const dataDesp = dataHoraISO.split('T')[0]
+        const dataBR = dataDesp.split('-').reverse().join('/')
+        const descFluidos = `Fluidos no abastecimento — ${v.placa || '-'} — ${dataBR} — ${partesDesc.join(', ')}`
+
+        const despFluidosRecord = await pb.collection('expense_entries').create<{ id: string }>({
+          usuario: input.usuarioId,
+          categoria: 'Outros',
+          descricao: descFluidos,
+          valor: totalFluidos,
+          data_despesa: dataDesp,
+          vinculo_tipo: 'operacional',
+          status: 'lancada',
+          reembolso: input.reembolsavel !== false,
+          vinculo_outro_texto: `Abastecimento Ref ID: ${created.id} @ ${input.km} km`,
+        })
+        despesaFluidosId = despFluidosRecord.id
+
+        // Vincula a despesa_fluidos_origem no registro de abastecimento
+        await pb.collection('vehicle_refuelings').update(created.id, {
+          despesa_fluidos_origem: despesaFluidosId,
+        })
+      }
+    } catch (fluidErr) {
+      console.warn(
+        'Não foi possível criar despesa operacional dos fluidos (não-bloqueante):',
+        fluidErr,
+      )
+    }
+  }
+
   // Opcional integrado: também registra uma entrada em vehicle_expenses para manter relatórios financeiros alinhados
   try {
     const v = await getVehicleById(input.veiculoId)
@@ -1258,6 +1368,20 @@ export async function createVehicleRefueling(
       motorista_responsavel: '',
       observacoes: input.observacoes || '',
     })
+
+    if (totalFluidos > 0) {
+      await pb.collection('vehicle_expenses').create({
+        veiculo: input.veiculoId,
+        tipo: 'Manutenção Preventiva',
+        data: dataHoraISO.split('T')[0],
+        valor: totalFluidos,
+        km_registro: input.km,
+        descricao: `Fluidos (radiador/óleo) - ${v.placa}`,
+        fornecedor: input.postoCombustivel || 'Posto de Combustível',
+        motorista_responsavel: '',
+        observacoes: input.observacoes || '',
+      })
+    }
   } catch (expErr) {
     console.warn(
       'Não foi possível espelhar abastecimento em vehicle_expenses (não-bloqueante):',
@@ -1265,7 +1389,17 @@ export async function createVehicleRefueling(
     )
   }
 
-  return { refueling: created, despesaId }
+  // v0.0.868 — Peça 2: atualiza o custo por km do veículo após nova despesa
+  try {
+    await recalcularCustoPorKmVeiculo(input.veiculoId)
+  } catch (recalcErr) {
+    console.warn(
+      'Falha informativa ao recalcular custo/km do veículo após abastecimento:',
+      recalcErr,
+    )
+  }
+
+  return { refueling: created, despesaId, despesaFluidosId }
 }
 
 /**
@@ -1718,8 +1852,16 @@ export async function processMileageCostAllocation(params: {
     }
   }
 
-  // 1. Obter parâmetro único custo_deslocamento_km configurado na empresa (default R$ 1,20/km)
-  const custoPorKm = await getCustoDeslocamentoKm()
+  // 1. v0.0.868 — Peça 2: Obter custo por km real do histórico do veículo; fallback para parâmetro da empresa
+  let custoPorKm = await getCustoDeslocamentoKm()
+  try {
+    const v = await pb.collection('vehicles').getOne<VehicleModel>(veiculoId)
+    if (v.custo_por_km && Number(v.custo_por_km) > 0) {
+      custoPorKm = Number(v.custo_por_km)
+    }
+  } catch {
+    /* fallback mantido */
+  }
 
   // Se kmSegmento for 0 (ex.: Início de Trajeto, ausência de log anterior ou anomalia), custo é sempre 0
   const valorCusto =
@@ -1796,6 +1938,7 @@ export async function processMileageCostAllocation(params: {
       custo_deslocamento: valorCusto,
       tipo_custo_deslocamento: tipoCusto,
       custo_lancamento_id: createdEntryId || '',
+      custo_km_utilizado: custoPorKm,
     })
   } catch (updErr) {
     console.warn('Erro ao atualizar custo no vehicle_usage_logs:', updErr)
@@ -1913,5 +2056,321 @@ export function calculateFleetCostMetrics(
     custoDeslocamentoOperacional: round2(custoDeslocamentoOperacional),
     custoDeslocamentoProjetos: round2(custoDeslocamentoProjetos),
     totalKmSegmentos,
+  }
+}
+
+// -------------------------------------------------------------
+// PEÇA 2: TROCA DE ÓLEO, ALERTAS E CUSTO POR KM
+// -------------------------------------------------------------
+
+/**
+ * Cria um registro de troca de óleo
+ * Idempotente com despesa operacional, atualiza os dados do veículo, verifica alertas e recalcula custo/km
+ */
+export async function createVehicleOilChange(
+  input: CreateOilChangeInput,
+): Promise<CreateOilChangeResult> {
+  if (!input.veiculoId) {
+    throw new Error('Veículo é obrigatório.')
+  }
+  if (!input.usuarioId) {
+    throw new Error('Usuário/funcionário responsável não identificado.')
+  }
+  if (input.kmTroca === undefined || input.kmTroca === null || isNaN(input.kmTroca)) {
+    throw new Error('Km no momento da troca é obrigatório.')
+  }
+  if (!input.intervaloKm || input.intervaloKm <= 0) {
+    throw new Error('Intervalo em km para a próxima troca é obrigatório e deve ser maior que zero.')
+  }
+  if (!input.marcaOleo || !input.marcaOleo.trim()) {
+    throw new Error('Marca do óleo é obrigatória.')
+  }
+  if (!input.tipoOleo || !input.tipoOleo.trim()) {
+    throw new Error('Tipo do óleo é obrigatório.')
+  }
+
+  const proximaTrocaKm = input.kmTroca + input.intervaloKm
+  const dataHoraISO = input.dataHora
+    ? new Date(input.dataHora).toISOString()
+    : new Date().toISOString()
+
+  let comprovanteFile: File | null = null
+  if (input.comprovanteFile) {
+    try {
+      comprovanteFile = await compressImageToJpegFile(
+        input.comprovanteFile,
+        input.comprovanteFile.name || `comprovante_oleo_${Date.now()}.jpg`,
+      )
+    } catch {
+      comprovanteFile = input.comprovanteFile
+    }
+  } else if (input.comprovanteDataUrl && input.comprovanteDataUrl.startsWith('data:')) {
+    try {
+      comprovanteFile = await compressImageToJpegFile(
+        input.comprovanteDataUrl,
+        `comprovante_oleo_${Date.now()}.jpg`,
+      )
+    } catch {
+      comprovanteFile = dataURLtoFile(
+        input.comprovanteDataUrl,
+        `comprovante_oleo_${Date.now()}.jpg`,
+      )
+    }
+  }
+
+  const fd = new FormData()
+  fd.append('veiculo', input.veiculoId)
+  fd.append('usuario', input.usuarioId)
+  fd.append('data_hora', dataHoraISO)
+  fd.append('km_troca', String(input.kmTroca))
+  fd.append('intervalo_km', String(input.intervaloKm))
+  fd.append('proxima_troca_km', String(proximaTrocaKm))
+  fd.append('marca_oleo', sanitizeText(input.marcaOleo) || '')
+  fd.append('tipo_oleo', sanitizeText(input.tipoOleo) || '')
+  if (input.valorTotal !== undefined && input.valorTotal !== null) {
+    fd.append('valor_total', String(input.valorTotal))
+  }
+  if (input.tipoPagamento) {
+    fd.append('tipo_pagamento', input.tipoPagamento)
+  }
+  if (input.observacoes) {
+    fd.append('observacoes', sanitizeText(input.observacoes) || '')
+  }
+  if (comprovanteFile) {
+    fd.append('comprovante', comprovanteFile)
+  }
+
+  const created = await pb.collection('vehicle_oil_changes').create<VehicleOilChangeModel>(fd, {
+    expand: 'veiculo,usuario',
+  })
+
+  // Despesa operacional (se houver valor > 0 e for pagamento direto ou informado)
+  let despesaId: string | undefined
+  const valorTotal = Number(input.valorTotal) || 0
+  const tipoPag = input.tipoPagamento || 'direto'
+  if (valorTotal > 0 && tipoPag === 'direto') {
+    try {
+      const v = await getVehicleById(input.veiculoId).catch(() => null)
+      const dataDesp = dataHoraISO.split('T')[0]
+      const dataBR = dataDesp.split('-').reverse().join('/')
+      const descDesp = `Troca de óleo — ${v?.placa || '-'} — ${input.marcaOleo} (${input.tipoOleo}) — ${input.kmTroca} km — ${dataBR}`
+
+      const despRecord = await pb.collection('expense_entries').create<{ id: string }>({
+        usuario: input.usuarioId,
+        categoria: 'Outros',
+        descricao: descDesp,
+        valor: valorTotal,
+        data_despesa: dataDesp,
+        vinculo_tipo: 'operacional',
+        status: 'lancada',
+        reembolso: input.reembolsavel !== false,
+        vinculo_outro_texto: `Troca Óleo Ref ID: ${created.id} @ ${input.kmTroca} km`,
+      })
+      despesaId = despRecord.id
+
+      await pb.collection('vehicle_oil_changes').update(created.id, {
+        despesa_origem: despesaId,
+      })
+    } catch (dErr) {
+      console.warn('Erro ao criar despesa operacional da troca de óleo (não-bloqueante):', dErr)
+    }
+  }
+
+  // Registra em vehicle_expenses para relatório de manutenção
+  if (valorTotal > 0) {
+    try {
+      const v = await getVehicleById(input.veiculoId).catch(() => null)
+      await pb.collection('vehicle_expenses').create({
+        veiculo: input.veiculoId,
+        tipo: 'Manutenção Preventiva',
+        data: dataHoraISO.split('T')[0],
+        valor: valorTotal,
+        km_registro: input.kmTroca,
+        descricao: `Troca de óleo (${input.marcaOleo} ${input.tipoOleo}) - ${v?.placa || ''}`,
+        fornecedor: 'Troca de Óleo',
+        motorista_responsavel: '',
+        observacoes: input.observacoes || '',
+      })
+    } catch (eErr) {
+      console.warn('Falha ao espelhar em vehicle_expenses (não-bloqueante):', eErr)
+    }
+  }
+
+  // Atualiza veículo com próxima troca de óleo e km atual se maior
+  try {
+    const v = await getVehicleById(input.veiculoId).catch(() => null)
+    const updatePayload: Record<string, any> = {
+      proxima_troca_oleo_km: proximaTrocaKm,
+      ultima_troca_oleo_km: input.kmTroca,
+      ultima_troca_oleo_data: dataHoraISO,
+    }
+    if (v && (!v.km_atual || input.kmTroca > v.km_atual)) {
+      updatePayload.km_atual = input.kmTroca
+    }
+    await pb.collection('vehicles').update(input.veiculoId, updatePayload)
+  } catch (updErr) {
+    console.warn('Falha ao atualizar dados de troca de óleo no veículo:', updErr)
+  }
+
+  // Se havia notificações ativas de troca de óleo para este veículo, marca como resolvidas
+  try {
+    await resolverAlertasTrocaOleoVeiculo(input.veiculoId)
+  } catch (rErr) {
+    console.warn('Falha ao limpar alertas antigos de troca de óleo:', rErr)
+  }
+
+  // Recalcula custo por km do veículo
+  try {
+    await recalcularCustoPorKmVeiculo(input.veiculoId)
+  } catch (recalcErr) {
+    console.warn('Falha ao recalcular custo/km após troca de óleo:', recalcErr)
+  }
+
+  return { oilChange: created, despesaId }
+}
+
+/**
+ * Lista trocas de óleo de um veículo ou de todos
+ */
+export async function listVehicleOilChanges(veiculoId?: string): Promise<VehicleOilChangeModel[]> {
+  try {
+    const filter = veiculoId ? `veiculo = "${veiculoId}"` : undefined
+    return await pb.collection('vehicle_oil_changes').getFullList<VehicleOilChangeModel>({
+      filter,
+      sort: '-data_hora,-created',
+      expand: 'veiculo,usuario,despesa_origem',
+    })
+  } catch (err) {
+    console.warn('Erro ao listar trocas de óleo:', err)
+    return []
+  }
+}
+
+/**
+ * Verifica se o veículo está a <= 300 km da próxima troca de óleo.
+ * Se sim, cria notificação in_app_notifications (tipo frota_avaria/oleo) persistente.
+ */
+export async function verificarAlertaTrocaOleo(
+  veiculoId: string,
+  kmAtualReferencia?: number,
+): Promise<{ alertaGerado: boolean; kmRestante?: number }> {
+  try {
+    const v = await pb.collection('vehicles').getOne<VehicleModel>(veiculoId)
+    if (!v.proxima_troca_oleo_km || v.proxima_troca_oleo_km <= 0) {
+      return { alertaGerado: false }
+    }
+
+    const kmAtual = kmAtualReferencia !== undefined ? kmAtualReferencia : v.km_atual || 0
+    const kmRestante = v.proxima_troca_oleo_km - kmAtual
+
+    // Regra: quando faltarem <= 300 km para o limite da próxima troca (ou se já ultrapassou)
+    if (kmRestante <= 300) {
+      const placa = v.placa || 'Veículo'
+      const statusKm =
+        kmRestante <= 0
+          ? `Limite de troca de óleo VENCIDO há ${Math.abs(kmRestante)} km (limite: ${v.proxima_troca_oleo_km} km / atual: ${kmAtual} km)`
+          : `Faltam apenas ${kmRestante} km para a próxima troca de óleo (limite: ${v.proxima_troca_oleo_km} km / atual: ${kmAtual} km)`
+
+      // Idempotência: verifica se já existe alerta não lido/aberto para esse veículo recente
+      const existing = await pb.collection('in_app_notifications').getList(1, 1, {
+        filter: `tipo = "frota_avaria" && referencia_id = "${veiculoId}" && lida = false`,
+      })
+
+      if (existing.items.length === 0) {
+        await pb.collection('in_app_notifications').create({
+          para_gestores: true,
+          titulo: `Troca de óleo necessária: ${placa}`,
+          mensagem: `${placa} — ${statusKm}. Providencie a troca de óleo na oficina autorizada.`,
+          tipo: 'frota_avaria',
+          link_acao: '/frota',
+          referencia_id: veiculoId,
+          lida: false,
+        })
+      }
+      return { alertaGerado: true, kmRestante }
+    }
+
+    return { alertaGerado: false, kmRestante }
+  } catch (err) {
+    console.warn('Erro ao verificar alerta de troca de óleo:', err)
+    return { alertaGerado: false }
+  }
+}
+
+/**
+ * Marca como lidas/resolvidas as notificações de troca de óleo vinculadas ao veículo
+ */
+export async function resolverAlertasTrocaOleoVeiculo(veiculoId: string): Promise<void> {
+  try {
+    const notifs = await pb.collection('in_app_notifications').getFullList({
+      filter: `tipo = "frota_avaria" && referencia_id = "${veiculoId}" && lida = false`,
+    })
+    for (const n of notifs) {
+      await pb
+        .collection('in_app_notifications')
+        .update(n.id, { lida: true })
+        .catch(() => {})
+    }
+  } catch (err) {
+    console.warn('Erro ao resolver notificações de troca de óleo:', err)
+  }
+}
+
+/**
+ * Recalcula o custo por km do veículo com base no histórico real:
+ * custo_por_km = (soma de todas as despesas do veículo: combustíveis + manutenções/fluidos/óleo) / (km total rodado)
+ * Persiste custo_total_acumulado, km_total_rodado e custo_por_km na coleção vehicles.
+ */
+export async function recalcularCustoPorKmVeiculo(veiculoId: string): Promise<{
+  custoTotal: number
+  kmTotal: number
+  custoPorKm: number
+}> {
+  try {
+    const v = await pb.collection('vehicles').getOne<VehicleModel>(veiculoId)
+
+    // 1. Soma de todas as despesas em vehicle_expenses
+    const expenses = await pb.collection('vehicle_expenses').getFullList({
+      filter: `veiculo = "${veiculoId}"`,
+    })
+    const totalDespesas = expenses.reduce((acc, it) => acc + (Number((it as any).valor) || 0), 0)
+
+    // 2. Calcula km total rodado:
+    // A partir dos logs de uso (soma dos segmentos) OU (km_atual - km_base_odometro)
+    const logs = await pb.collection('vehicle_usage_logs').getFullList({
+      filter: `veiculo = "${veiculoId}" && km_rodado_segmento > 0`,
+    })
+    const kmDosSegmentos = logs.reduce((acc, it) => {
+      const seg = Number((it as any).km_rodado_segmento) || 0
+      return seg <= 1000 ? acc + seg : acc
+    }, 0)
+
+    const kmOdometro =
+      v.km_atual && v.km_base_odometro && v.km_atual > v.km_base_odometro
+        ? v.km_atual - v.km_base_odometro
+        : v.km_atual || 0
+
+    const kmTotal = Math.max(kmDosSegmentos, kmOdometro)
+
+    let custoPorKm = 0
+    if (kmTotal > 0 && totalDespesas > 0) {
+      custoPorKm = Math.round((totalDespesas / kmTotal) * 100) / 100
+    }
+
+    // Persiste no veículo
+    await pb.collection('vehicles').update(veiculoId, {
+      custo_total_acumulado: Math.round(totalDespesas * 100) / 100,
+      km_total_rodado: kmTotal,
+      custo_por_km: custoPorKm,
+    })
+
+    return {
+      custoTotal: Math.round(totalDespesas * 100) / 100,
+      kmTotal,
+      custoPorKm,
+    }
+  } catch (err) {
+    console.warn(`Erro ao recalcular custo por km do veículo ${veiculoId}:`, err)
+    return { custoTotal: 0, kmTotal: 0, custoPorKm: 0 }
   }
 }
