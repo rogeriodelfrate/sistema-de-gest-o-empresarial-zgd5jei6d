@@ -1,66 +1,72 @@
-// Teste de regressão mínima da correção v0.0.771 (câmera ao vivo no
-// abastecimento). Valida por LEITURA DE CÓDIGO (o comportamento em si depende de
-// getUserMedia/hardware, não reproduzível no build):
-// 1. VehicleRefuelingDialog bloqueia dismissal Radix enquanto a câmera (portal
-//    externo) está aberta — onOpenChange/onInteractOutside/onFocusOutside/
-//    onEscapeKeyDown com preventDefault guardados por cameraModalOpen.
-// 2. Fluxo da galeria INTACTO: input file + FileReader.readAsDataURL → setFotoRecibo.
-// 3. Validação de km INTACTA: mínima = último km registrado (lastKm, via
+// Teste de regressão da correção do crash de câmera no abastecimento (mobile
+// PWA/Android): "o sistema fecha quando tiro a foto do recibo". Valida por
+// LEITURA DE CÓDIGO (o comportamento em si depende de hardware/câmera do
+// celular, não reproduzível no build):
+// 1. O diálogo de abastecimento NÃO usa mais o overlay getUserMedia
+//    (LiveCameraCaptureModal) — causa do crash do webview Android.
+// 2. Câmera NATIVA do dispositivo: input file com capture="environment" para
+//    o recibo E para a foto do painel (a câmera abre pela intenção do sistema).
+// 3. Foto sempre comprimida (lib/imagem) ANTES do preview/validação — data URL
+//    gigante em memória também trava o webview.
+// 4. Fluxo da galeria INTACTO: input file + fileToDataUrl → validarFotoRecibo
+//    → setFotoRecibo (nunca descartada — regra v0.0.859).
+// 5. Validação de km INTACTA: mínima = último km registrado (lastKm, via
 //    getLatestVehicleKm) + fallback km_atual do veículo no catch.
-// 4. LiveCameraCaptureModal confirma a foto via onCapture + onClose (sem
-//    fechar o diálogo pai — o fechamento do pai é guardado por cameraModalOpen).
+// 6. Submissão anexa a foto (fotoReciboDataUrl: fotoRecibo).
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { resolve } from 'node:path'
 
 const dialogPath = resolve(__dirname, '../src/components/fleet/VehicleRefuelingDialog.tsx')
-const cameraPath = resolve(__dirname, '../src/components/service-orders/LiveCameraCaptureModal.tsx')
+const despesasPath = resolve(__dirname, '../src/pages/operacional/LancamentoDespesasPage.tsx')
 
 const dialogCode = readFileSync(dialogPath, 'utf-8')
-const cameraCode = readFileSync(cameraPath, 'utf-8')
+const despesasCode = readFileSync(despesasPath, 'utf-8')
 
-describe('Correção câmera ao vivo no abastecimento (v0.0.771) — leitura de código', () => {
-  it('diálogo bloqueia dismissal Radix enquanto a câmera está aberta', () => {
-    // Guard em onOpenChange: câmera aberta → não fechar o pai
-    expect(dialogCode).toContain('if (!val && cameraModalOpen) return')
-    // Bloqueios de interação/foco externo e Escape (portal em document.body)
-    expect(dialogCode).toContain('onEscapeKeyDown={(e) => {')
-    expect(dialogCode).toContain('if (cameraModalOpen) e.preventDefault()')
-    // Três handlers preventDefault (escape, interactOutside, focusOutside)
-    const preventDefaultCount =
-      dialogCode.split('if (cameraModalOpen) e.preventDefault()').length - 1
-    expect(preventDefaultCount).toBe(3)
+describe('Câmera nativa no abastecimento — sem crash (leitura de código)', () => {
+  it('NÃO usa mais o overlay getUserMedia (causa do crash do webview)', () => {
+    expect(dialogCode).not.toContain('LiveCameraCaptureModal')
+    expect(dialogCode).not.toContain('getUserMedia')
+    expect(dialogCode).not.toContain('cameraModalOpen')
   })
 
-  it('câmera modal é renderizada em portal externo (causa-raiz)', () => {
-    expect(cameraCode).toContain('createPortal')
-    expect(dialogCode).toContain('LiveCameraCaptureModal')
-    // onCapture anexa a foto sem fechar o diálogo pai
-    expect(dialogCode).toContain('const handleCaptureLivePhoto = (photoDataUrl: string) => {')
-    expect(dialogCode).toContain('setFotoRecibo(photoDataUrl)')
+  it('foto do recibo e do painel via câmera NATIVA (capture="environment")', () => {
+    // Recibo
+    expect(dialogCode).toContain('ref={cameraReciboInputRef}')
+    expect(dialogCode).toContain('capture="environment"')
+    expect(dialogCode).toContain('cameraReciboInputRef.current?.click()')
+    // Painel (leitura do km)
+    expect(dialogCode).toContain('ref={cameraPainelInputRef}')
+    expect(dialogCode).toContain('cameraPainelInputRef.current?.click()')
+    // Câmera nativa reusa o MESMO tratamento da galeria
+    expect(dialogCode.match(/onChange={handleFileSelect}/g)?.length).toBe(2)
+    expect(dialogCode.match(/onChange={handleFileSelectPainel}/g)?.length).toBe(2)
   })
 
-  it('fluxo da galeria INTACTO (FileReader → dataUrl → estado)', () => {
-    expect(dialogCode).toContain('const handleFileSelect')
-    expect(dialogCode).toContain('reader.readAsDataURL(file)')
-    expect(dialogCode).toContain('setFotoRecibo(result)')
-    expect(dialogCode).toContain('fileInputRef.current?.click()')
-    expect(dialogCode).toContain('accept="image/*"')
-    // Submissão anexa a foto em ambos os fluxos (mesma variável de estado)
+  it('foto é comprimida ANTES do preview/validação (memória do celular)', () => {
+    expect(dialogCode).toContain('const comprimida = await comprimirImagemParaDataUrl(file)')
+  })
+
+  it('foto do recibo nunca é descartada (validação auxiliar — v0.0.859)', () => {
+    // Preview imediato e anexo permanente, em qualquer caminho
+    expect(dialogCode).toContain('setFotoRecibo(comprimida) // preview imediato')
+    expect(dialogCode).toContain('setFotoRecibo((prev) => prev ?? dataUrl)')
     expect(dialogCode).toContain('fotoReciboDataUrl: fotoRecibo')
   })
 
   it('validação de km INTACTA (odômetro mínimo + fallback)', () => {
-    // Consulta do último km com fallback para km_atual do veículo
     expect(dialogCode).toContain('const currentHighest = await getLatestVehicleKm(vId)')
     expect(dialogCode).toContain('const fallbackKm = found?.km_atual || 0')
-    // Validação de km menor que o último registrado
     expect(dialogCode).toContain('if (kmNumber < lastKm) {')
     expect(dialogCode).toContain('Km menor que o anterior')
-    // Piso no input + bloqueio do botão salvar
     expect(dialogCode).toContain('min={lastKm}')
     expect(dialogCode).toContain(
       "disabled={saving || !fotoRecibo || (km !== '' && Number(km) < lastKm)}",
     )
+  })
+
+  it('Despesas (Operacional) mantém a mesma câmera nativa estável', () => {
+    expect(despesasCode).toContain('capture="environment"')
+    expect(despesasCode).toContain('comprimirImagemParaDataUrl')
   })
 })

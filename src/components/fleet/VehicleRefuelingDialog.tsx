@@ -47,9 +47,13 @@ import { validarReciboAbastecimento } from '@/services/validarReciboService'
 import { comprimirImagemParaDataUrl, fileToDataUrl } from '@/lib/imagem'
 import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import { useToast } from '@/hooks/use-toast'
 import { MOBILE_TOUCH_TARGET, MOBILE_INPUT_CLASS } from '@/components/mobile/MobileErgonomics'
+
+/* Câmera NATIVA do dispositivo (input file capture="environment"): o Android
+ * abre a câmera pela intenção do sistema — sem getUserMedia. O overlay
+ * anterior (LiveCameraCaptureModal) crashava o webview do PWA Android
+ * ("o sistema fecha quando tiro a foto do recibo"). */
 
 interface VehicleRefuelingDialogProps {
   open: boolean
@@ -87,9 +91,9 @@ export default function VehicleRefuelingDialog({
   const [validandoRecibo, setValidandoRecibo] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  // Camera modal & file input — 'recibo' | 'painel' (foto p/ leitura do km)
-  const [cameraModalOpen, setCameraModalOpen] = useState<false | 'recibo' | 'painel'>(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const cameraReciboInputRef = useRef<HTMLInputElement | null>(null)
+  const cameraPainelInputRef = useRef<HTMLInputElement | null>(null)
 
   // ——— Leitura do km pela foto do painel (mesmo motor de leitura por foto) ———
   const [fotoPainel, setFotoPainel] = useState<string | null>(null) // dataUrl
@@ -216,37 +220,26 @@ export default function VehicleRefuelingDialog({
     }
   }
 
-  // Foto ao vivo via câmera — recibo passa pela validação; painel só anexa.
-  // Ambas comprimem no anexo (foto em resolução cheia não renderiza bem no
-  // preview de celular e estoura payload — mesma correção da v0.0.813).
-  const handleCaptureLivePhoto = (photoDataUrl: string) => {
-    const modo = cameraModalOpen
-    setCameraModalOpen(false)
-    if (modo === 'painel') {
-      void (async () => {
-        try {
-          const comprimida = await comprimirImagemParaDataUrl(photoDataUrl)
-          setFotoPainel(comprimida)
-        } catch {
-          setFotoPainel(photoDataUrl)
-        }
-        setLeituraKm(null)
-        setErroLeituraKm(null)
-        toast({ title: 'Foto do painel anexada! Toque em "Ler km pela foto".' })
-      })()
-      return
-    }
-    void validarFotoRecibo(photoDataUrl)
-  }
-
-  // Upload de foto do recibo (galeria)
+  // Upload de foto do recibo (galeria OU câmera nativa — mesmo tratamento).
+  // A câmera nativa devolve a foto em resolução máxima; para não guardar data
+  // URL gigante em memória no celular (risco de travar o webview), comprime
+  // AQUI, antes de qualquer preview ou validação.
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    fileToDataUrl(file)
-      .then((dataUrl) => validarFotoRecibo(dataUrl))
-      .catch(() => toast({ title: 'Erro ao carregar foto', variant: 'destructive' }))
     e.target.value = ''
+    void (async () => {
+      try {
+        const comprimida = await comprimirImagemParaDataUrl(file)
+        await validarFotoRecibo(comprimida)
+      } catch {
+        try {
+          await validarFotoRecibo(await fileToDataUrl(file))
+        } catch {
+          toast({ title: 'Erro ao carregar foto', variant: 'destructive' })
+        }
+      }
+    })()
   }
 
   // Upload de foto do painel (leitura do km) — da galeria
@@ -434,26 +427,10 @@ export default function VehicleRefuelingDialog({
       <Dialog
         open={open}
         onOpenChange={(val) => {
-          if (!val && cameraModalOpen) return // câmera aberta: não fechar o diálogo pai
           if (!val && !saving) onClose()
         }}
       >
-        <DialogContent
-          className="w-full sm:max-w-lg p-0 overflow-hidden rounded-t-2xl sm:rounded-2xl max-h-[95vh] sm:max-h-[92vh] flex flex-col"
-          onEscapeKeyDown={(e) => {
-            if (cameraModalOpen) e.preventDefault()
-          }}
-          onInteractOutside={(e) => {
-            // A câmera ao vivo renderiza via portal em document.body (fora deste
-            // DialogContent no DOM). Sem este bloqueio, qualquer toque na câmera é
-            // lido como interação externa e fecha este diálogo, descartando o
-            // formulário antes do submit. Mesma proteção para Escape.
-            if (cameraModalOpen) e.preventDefault()
-          }}
-          onFocusOutside={(e) => {
-            if (cameraModalOpen) e.preventDefault()
-          }}
-        >
+        <DialogContent className="w-full sm:max-w-lg p-0 overflow-hidden rounded-t-2xl sm:rounded-2xl max-h-[95vh] sm:max-h-[92vh] flex flex-col">
           {/* Header */}
           <div className="bg-gradient-to-r from-amber-600 via-amber-700 to-amber-900 text-white p-4 shrink-0">
             <div className="flex items-center justify-between">
@@ -583,7 +560,7 @@ export default function VehicleRefuelingDialog({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setCameraModalOpen('painel')}
+                    onClick={() => cameraPainelInputRef.current?.click()}
                     className="min-h-[48px] h-12 flex-1 bg-white border-slate-300 text-slate-800 hover:bg-slate-100 font-bold active:scale-95 transition-transform"
                   >
                     <Camera className="h-4 w-4 mr-1.5 text-slate-600" /> Tirar Foto do Painel
@@ -600,6 +577,15 @@ export default function VehicleRefuelingDialog({
                     ref={filePainelInputRef}
                     type="file"
                     accept="image/*"
+                    onChange={handleFileSelectPainel}
+                    className="hidden"
+                  />
+                  {/* Câmera nativa do dispositivo para a foto do painel */}
+                  <input
+                    ref={cameraPainelInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
                     onChange={handleFileSelectPainel}
                     className="hidden"
                   />
@@ -882,7 +868,7 @@ export default function VehicleRefuelingDialog({
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => setCameraModalOpen('recibo')}
+                    onClick={() => cameraReciboInputRef.current?.click()}
                     className="min-h-[48px] h-12 text-base lg:text-xs flex-1 bg-amber-600 hover:bg-amber-700 text-white font-bold active:scale-95 transition-transform"
                   >
                     <Camera className="h-5 w-5 lg:h-4 lg:w-4 mr-1.5" /> Tirar Foto do Recibo
@@ -900,6 +886,15 @@ export default function VehicleRefuelingDialog({
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
+                    onChange={handleFileSelect}
+                    className="hidden"
+                  />
+                  {/* Câmera nativa do dispositivo para a foto do recibo */}
+                  <input
+                    ref={cameraReciboInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
                     onChange={handleFileSelect}
                     className="hidden"
                   />
@@ -953,20 +948,6 @@ export default function VehicleRefuelingDialog({
           </form>
         </DialogContent>
       </Dialog>
-
-      {/* Modal de Câmera ao Vivo — foto do recibo OU foto do painel (mesma câmera).
-          Sem modal={true}: o portal da câmera não fecha por trás do Dialog pai e
-          o clique de "Confirmar" não some (corrige "saíu da tela e não salvou"). */}
-      <LiveCameraCaptureModal
-        open={cameraModalOpen !== false}
-        onClose={() => setCameraModalOpen(false)}
-        onCapture={handleCaptureLivePhoto}
-        title={
-          cameraModalOpen === 'painel'
-            ? 'Fotografar Painel do Veículo (Odômetro)'
-            : 'Fotografar Cupom / Recibo do Posto'
-        }
-      />
     </>
   )
 }
