@@ -38,7 +38,7 @@ import {
   MedicalCertificateModel,
 } from '@/services/medicalCertificatesService'
 import { useAuth } from '@/contexts/AuthContext'
-import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
+import { comprimirImagemParaArquivo } from '@/lib/imagem'
 
 interface EmployeeAtestadosDialogProps {
   open: boolean
@@ -78,8 +78,8 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
   const [liveCapturedBlob, setLiveCapturedBlob] = useState<File | null>(null)
   const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null)
 
-  // Modais de câmera
-  const [liveCameraOpen, setLiveCameraOpen] = useState(false)
+  // Câmera NATIVA do aparelho (input capture="environment") — substitui o modal
+  // getUserMedia (LiveCameraCaptureModal), que derrubava o webview do PWA Android.
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -117,21 +117,17 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
     setShowAddForm(false)
   }
 
-  const handleCaptureLive = (photoDataUrl: string) => {
+  const handleNativeCameraChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0]
+    if (!rawFile) return
+    e.target.value = ''
+
     try {
-      // Converte dataURL para Blob/File
-      const arr = photoDataUrl.split(',')
-      const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/jpeg'
-      const bstr = atob(arr[1])
-      let n = bstr.length
-      const u8arr = new Uint8Array(n)
-      while (n--) {
-        u8arr[n] = bstr.charCodeAt(n)
-      }
-      const file = new File([u8arr], `atestado_${Date.now()}.jpg`, { type: mime })
+      // Compressão ANTES de virar preview/anexo (regra do projeto)
+      const file = await comprimirImagemParaArquivo(rawFile)
       setLiveCapturedBlob(file)
       setSelectedFile(file)
-      setLivePreviewUrl(photoDataUrl)
+      setLivePreviewUrl(URL.createObjectURL(file))
       toast({
         title: 'Foto do atestado capturada!',
         description: 'Foto pronta para envio no registro de saúde.',
@@ -144,30 +140,6 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
         variant: 'destructive',
       })
     }
-  }
-
-  const handleNativeCameraChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    if (file.size > 10 * 1024 * 1024) {
-      toast({
-        title: 'Arquivo muito grande',
-        description: 'O arquivo excede o limite máximo de 10MB.',
-        variant: 'destructive',
-      })
-      return
-    }
-
-    setLiveCapturedBlob(file)
-    setSelectedFile(file)
-    const preview = URL.createObjectURL(file)
-    setLivePreviewUrl(preview)
-    toast({
-      title: 'Foto capturada pela câmera',
-      description: file.name,
-    })
-    e.target.value = ''
   }
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -455,18 +427,7 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
                   </div>
 
                   {/* Ações de captura */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setLiveCameraOpen(true)}
-                      className="h-9 text-xs border-blue-300 text-blue-900 hover:bg-blue-50 flex items-center justify-center gap-1.5 font-semibold"
-                    >
-                      <Camera className="h-4 w-4 text-blue-700" />
-                      Câmera ao Vivo
-                    </Button>
-
+                  <div className="grid grid-cols-1 gap-2">
                     <Button
                       type="button"
                       variant="outline"
@@ -711,14 +672,6 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Câmera ao vivo */}
-      <LiveCameraCaptureModal
-        open={liveCameraOpen}
-        onClose={() => setLiveCameraOpen(false)}
-        onCapture={handleCaptureLive}
-        title="Fotografar Atestado Médico (Câmera ao Vivo)"
-      />
     </>
   )
 }

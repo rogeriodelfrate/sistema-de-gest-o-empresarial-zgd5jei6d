@@ -54,7 +54,7 @@ import {
   Upload,
   Camera,
 } from 'lucide-react'
-import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
+import { comprimirImagemParaArquivo } from '@/lib/imagem'
 import {
   FleetAvariaAnexo,
   FleetAvariaAnexoCategoria,
@@ -126,41 +126,41 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
   const [novoAnexoVinculoItemId, setNovoAnexoVinculoItemId] = useState<string>('')
   const [novoAnexoFile, setNovoAnexoFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const [cameraModalOpen, setCameraModalOpen] = useState<boolean>(false)
+  const nativeCameraInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Converte dataURL (base64) em File para anexar
-  const dataURLtoFile = (dataurl: string, filename: string): File => {
-    const arr = dataurl.split(',')
-    const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/jpeg'
-    const bstr = atob(arr[1])
-    let n = bstr.length
-    const u8arr = new Uint8Array(n)
-    while (n--) {
-      u8arr[n] = bstr.charCodeAt(n)
-    }
-    return new File([u8arr], filename, { type: mime })
-  }
+  // Captura via câmera NATIVA do aparelho (input capture="environment") — substitui o
+  // modal getUserMedia (LiveCameraCaptureModal), que derrubava o webview do PWA Android.
+  // Compressão via lib/imagem ANTES de virar anexo (regra do projeto).
+  const handleNativeCameraCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0]
+    if (!rawFile) return
+    e.target.value = ''
 
-  // Captura direta via câmera ao vivo integrada
-  const handleCameraCapture = (photoDataUrl: string) => {
     const timestampStr = new Date().toLocaleTimeString('pt-BR', {
       hour: '2-digit',
       minute: '2-digit',
     })
-    const filename = `sinistro_foto_${Date.now()}.jpg`
-    const file = dataURLtoFile(photoDataUrl, filename)
-    setNovoAnexoFile(file)
-    if (!novoAnexoTitulo) {
-      setNovoAnexoTitulo(`Foto Câmera ${timestampStr}`)
+
+    try {
+      const file = await comprimirImagemParaArquivo(rawFile)
+      setNovoAnexoFile(file)
+      if (!novoAnexoTitulo) {
+        setNovoAnexoTitulo(`Foto Câmera ${timestampStr}`)
+      }
+      if (novoAnexoCategoria === 'outro' || novoAnexoCategoria === 'boletim_ocorrencia') {
+        setNovoAnexoCategoria('vistoria')
+      }
+      toast({
+        title: 'Foto capturada',
+        description: 'Foto pronta para anexar à ficha do sinistro.',
+      })
+    } catch {
+      toast({
+        title: 'Erro ao processar a foto',
+        description: 'Não foi possível comprimir a foto capturada. Tente novamente.',
+        variant: 'destructive',
+      })
     }
-    if (novoAnexoCategoria === 'outro' || novoAnexoCategoria === 'boletim_ocorrencia') {
-      setNovoAnexoCategoria('vistoria')
-    }
-    setCameraModalOpen(false)
-    toast({
-      title: 'Foto capturada',
-      description: 'Foto pronta para anexar à ficha do sinistro.',
-    })
   }
 
   // Modal de visualização de fotos
@@ -2023,12 +2023,12 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setCameraModalOpen(true)}
+                  onClick={() => nativeCameraInputRef.current?.click()}
                   className="p-3 border-2 border-dashed border-rose-200 rounded-lg bg-rose-50/40 hover:bg-rose-50 cursor-pointer text-center space-y-1 transition-colors flex flex-col items-center justify-center min-h-[70px]"
                 >
                   <Camera className="h-4 w-4 text-rose-600" />
                   <span className="text-xs font-semibold text-rose-900">Tirar Foto (Câmera)</span>
-                  <span className="text-[9px] text-slate-500">Câmera integrada</span>
+                  <span className="text-[9px] text-slate-500">Câmera do aparelho</span>
                 </button>
               </div>
 
@@ -2056,6 +2056,15 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                     }
                   }
                 }}
+                className="hidden"
+              />
+              {/* Câmera NATIVA do dispositivo — sem getUserMedia */}
+              <input
+                ref={nativeCameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleNativeCameraCapture}
                 className="hidden"
               />
             </div>
@@ -2094,16 +2103,6 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
           </form>
         </DialogContent>
       </Dialog>
-
-      {/* Modal de Câmera ao Vivo Integrada */}
-      {cameraModalOpen && (
-        <LiveCameraCaptureModal
-          open={cameraModalOpen}
-          onClose={() => setCameraModalOpen(false)}
-          onCapture={handleCameraCapture}
-          title="Foto ao Vivo do Sinistro (Câmera)"
-        />
-      )}
     </>
   )
 }

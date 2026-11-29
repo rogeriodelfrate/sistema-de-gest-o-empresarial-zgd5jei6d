@@ -77,7 +77,7 @@ import {
   checkChegadaDestinationProximity,
 } from '@/services/vehicleLocationCheck'
 import LocationChip from '@/components/common/LocationChip'
-import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
+
 import { useToast } from '@/hooks/use-toast'
 import { compareStringsPtBr, sortByNome } from '@/lib/sortUtils'
 import { ShieldAlert, MapPin, CheckCircle, Info } from 'lucide-react'
@@ -198,7 +198,7 @@ export default function VehicleUsageLogDialog({
   const [chegadaIgnorarImprecisaoGps, setChegadaIgnorarImprecisaoGps] = useState(false)
 
   // Camera modal & file input
-  const [cameraModalOpen, setCameraModalOpen] = useState(false)
+  const nativeCameraInputRef = useRef<HTMLInputElement | null>(null)
   const galleryInputRef = useRef<HTMLInputElement | null>(null)
 
   // Destino conhecido selecionado vs outro local
@@ -610,8 +610,14 @@ export default function VehicleUsageLogDialog({
     evaluateLocationAndRodizio(vId, tipoRegistro, geoResult)
   }
 
-  // Captura de foto ao vivo pela câmera
-  const handleCaptureLivePhoto = (photoDataUrl: string) => {
+  // Captura via câmera NATIVA do aparelho (input capture="environment") — substitui o
+  // modal getUserMedia (LiveCameraCaptureModal), que derrubava o webview do PWA Android.
+  // Compressão via lib/imagem ANTES de virar preview/anexo (regra do projeto).
+  const handleNativeCameraPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+
     if (fotosAvarias.length >= 10) {
       toast({
         title: 'Limite atingido',
@@ -620,26 +626,32 @@ export default function VehicleUsageLogDialog({
       })
       return
     }
-    setFotosAvarias((prev) => [...prev, photoDataUrl])
-    toast({ title: 'Foto de avaria anexada com sucesso!' })
+
+    try {
+      const dataUrl = await comprimirImagemParaDataUrl(file)
+      setFotosAvarias((prev) => [...prev, dataUrl].slice(0, 10))
+      toast({ title: 'Foto de avaria anexada com sucesso!' })
+    } catch {
+      toast({ title: 'Erro ao processar a foto', variant: 'destructive' })
+    }
   }
 
   // Upload pela galeria do aparelho
-  const handleGalleryFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleGalleryFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (!files || files.length === 0) return
 
-    Array.from(files).forEach((file) => {
-      if (fotosAvarias.length >= 10) return
-      const reader = new FileReader()
-      reader.onload = (ev) => {
-        const result = ev.target?.result as string
-        if (result) {
-          setFotosAvarias((prev) => [...prev, result].slice(0, 10))
-        }
+    const restantes = 10 - fotosAvarias.length
+    const selecionadas = Array.from(files).slice(0, Math.max(0, restantes))
+
+    for (const file of selecionadas) {
+      try {
+        const result = await comprimirImagemParaDataUrl(file)
+        setFotosAvarias((prev) => [...prev, result].slice(0, 10))
+      } catch {
+        toast({ title: 'Erro ao processar a foto', variant: 'destructive' })
       }
-      reader.readAsDataURL(file)
-    })
+    }
     e.target.value = ''
   }
 
@@ -2648,7 +2660,9 @@ export default function VehicleUsageLogDialog({
                       <Label className="text-xs font-semibold text-slate-800">
                         Fotos das Avarias ({fotosAvarias.length}/10)
                       </Label>
-                      <span className="text-[11px] text-slate-500">Câmera ao vivo ou arquivo</span>
+                      <span className="text-[11px] text-slate-500">
+                        Câmera do aparelho ou arquivo
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -2656,10 +2670,10 @@ export default function VehicleUsageLogDialog({
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => setCameraModalOpen(true)}
+                        onClick={() => nativeCameraInputRef.current?.click()}
                         className="h-9 text-xs flex-1 bg-white border-blue-800 text-blue-900 hover:bg-blue-50"
                       >
-                        <Camera className="h-3.5 w-3.5 mr-1 text-blue-700" /> Câmera ao Vivo
+                        <Camera className="h-3.5 w-3.5 mr-1 text-blue-700" /> Tirar Foto
                       </Button>
                       <Button
                         type="button"
@@ -2676,6 +2690,15 @@ export default function VehicleUsageLogDialog({
                         accept="image/*"
                         multiple
                         onChange={handleGalleryFileSelect}
+                        className="hidden"
+                      />
+                      {/* Câmera NATIVA do dispositivo — sem getUserMedia */}
+                      <input
+                        ref={nativeCameraInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={handleNativeCameraPhoto}
                         className="hidden"
                       />
                     </div>
@@ -3066,15 +3089,6 @@ export default function VehicleUsageLogDialog({
           </form>
         </DialogContent>
       </Dialog>
-
-      {/* Modal de Câmera ao vivo para fotos de avarias — dentro do Dialog pai
-          (sem portal): o clique de confirmar não se perde atrás do Radix */}
-      <LiveCameraCaptureModal
-        open={cameraModalOpen}
-        onClose={() => setCameraModalOpen(false)}
-        onCapture={handleCaptureLivePhoto}
-        title="Fotografar Avaria do Veículo"
-      />
 
       {/* POP-UP BLOQUEANTE DE RODÍZIO SP: Não-dispensável, ciência de risco de multa */}
       <Dialog

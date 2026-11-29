@@ -8,6 +8,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { comprimirImagemParaDataUrl } from '@/lib/imagem'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -40,7 +41,6 @@ import {
 import { registerSinistroDirect } from '@/services/sinistroProcedureService'
 import { getLatestVehicleKm } from '@/services/vehicleFleetService'
 import { getFreshPosition } from '@/services/timeClockService'
-import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 
 interface SinistroAnexoItem {
   id: string
@@ -119,9 +119,9 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
 
   // Anexos (múltiplos, JPG/PNG/WEBP ou PDF, até 20MB)
   const [anexos, setAnexos] = useState<SinistroAnexoItem[]>([])
-  const [cameraModalOpen, setCameraModalOpen] = useState(false)
   const [activePreviewUrl, setActivePreviewUrl] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const nativeCameraInputRef = useRef<HTMLInputElement | null>(null)
 
   // Inicializa dados ao abrir
   useEffect(() => {
@@ -260,42 +260,44 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
     }
   }
 
-  // Converte dataURL (base64) em File
-  const dataURLtoFile = (dataurl: string, filename: string): File => {
-    const arr = dataurl.split(',')
-    const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/jpeg'
-    const bstr = atob(arr[1])
-    let n = bstr.length
-    const u8arr = new Uint8Array(n)
-    while (n--) {
-      u8arr[n] = bstr.charCodeAt(n)
-    }
-    return new File([u8arr], filename, { type: mime })
-  }
+  // Captura via câmera NATIVA do aparelho (input capture="environment") — substitui o
+  // modal getUserMedia (LiveCameraCaptureModal), que derrubava o webview do PWA Android.
+  // Compressão via lib/imagem ANTES de virar preview/anexo (regra do projeto).
+  const handleNativeCameraCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
 
-  // Captura direta via câmera ao vivo
-  const handleCameraCapture = (photoDataUrl: string) => {
     const timestampStr = new Date().toLocaleTimeString('pt-BR', {
       hour: '2-digit',
       minute: '2-digit',
     })
     const filename = `sinistro_foto_${Date.now()}.jpg`
-    const file = dataURLtoFile(photoDataUrl, filename)
-    const novo: SinistroAnexoItem = {
-      id: `cam_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      file,
-      previewUrl: photoDataUrl,
-      isImage: true,
-      isPdf: false,
-      titulo: `Foto Câmera ${timestampStr}`,
-      categoria: 'vistoria',
+
+    try {
+      const fotoComprimida = await comprimirImagemParaArquivo(file)
+      const previewUrl = await comprimirImagemParaDataUrl(file)
+      const novo: SinistroAnexoItem = {
+        id: `cam_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        file: fotoComprimida,
+        previewUrl,
+        isImage: true,
+        isPdf: false,
+        titulo: `Foto Câmera ${timestampStr}`,
+        categoria: 'vistoria',
+      }
+      setAnexos((prev) => [...prev, novo])
+      toast({
+        title: 'Foto capturada com sucesso',
+        description: 'Foto adicionada aos anexos do sinistro.',
+      })
+    } catch {
+      toast({
+        title: 'Erro ao processar a foto',
+        description: 'Não foi possível comprimir a foto capturada. Tente novamente.',
+        variant: 'destructive',
+      })
     }
-    setAnexos((prev) => [...prev, novo])
-    setCameraModalOpen(false)
-    toast({
-      title: 'Foto capturada com sucesso',
-      description: 'Foto ao vivo adicionada aos anexos do sinistro.',
-    })
   }
 
   const handleRemoveAnexo = (id: string) => {
@@ -722,10 +724,10 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
                 <div className="space-y-4">
                   {/* Banners de ação para upload cumulativo */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Botão Câmera ao Vivo */}
+                    {/* Botão Câmera Nativa */}
                     <button
                       type="button"
-                      onClick={() => setCameraModalOpen(true)}
+                      onClick={() => nativeCameraInputRef.current?.click()}
                       className="p-4 rounded-xl border-2 border-dashed border-rose-300 bg-rose-50/60 hover:bg-rose-50 active:scale-[0.99] transition-all flex items-center gap-3 text-left min-h-[56px]"
                     >
                       <div className="h-11 w-11 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
@@ -769,6 +771,15 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
                         handleFilesSelected(e.target.files)
                         if (e.target) e.target.value = ''
                       }}
+                      className="hidden"
+                    />
+                    {/* Câmera NATIVA do dispositivo — sem getUserMedia */}
+                    <input
+                      ref={nativeCameraInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleNativeCameraCapture}
                       className="hidden"
                     />
                   </div>
@@ -938,16 +949,6 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
           </form>
         </DialogContent>
       </Dialog>
-
-      {/* Modal de Câmera ao Vivo Integrada */}
-      {cameraModalOpen && (
-        <LiveCameraCaptureModal
-          open={cameraModalOpen}
-          onClose={() => setCameraModalOpen(false)}
-          onCapture={handleCameraCapture}
-          title="Foto ao Vivo do Sinistro (Câmera do Celular)"
-        />
-      )}
 
       {/* Modal de Visualização em Tela Cheia do Anexo */}
       <Dialog

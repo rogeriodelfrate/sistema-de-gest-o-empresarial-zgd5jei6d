@@ -83,8 +83,8 @@ import {
   Pencil,
 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
-import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import SignatureCanvasModal from '@/components/service-orders/SignatureCanvasModal'
+import { comprimirImagemParaDataUrl } from '@/lib/imagem'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { CatalogItemCombobox } from '@/components/service-orders/CatalogItemCombobox'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
@@ -281,7 +281,7 @@ export default function ServiceOrderForm() {
   const [assinaturaClienteData, setAssinaturaClienteData] = useState('')
 
   // Modais de câmera, assinatura e visualizador de fotos em tela cheia
-  const [cameraModalOpen, setCameraModalOpen] = useState(false)
+  const cameraInputRef = useRef<HTMLInputElement | null>(null)
   const [signatureModalOpen, setSignatureModalOpen] = useState(false)
   const [activeSignerRole, setActiveSignerRole] = useState<'tecnico' | 'cliente'>('tecnico')
   const [activePhotoPreviewUrl, setActivePhotoPreviewUrl] = useState<string | null>(null)
@@ -810,13 +810,17 @@ export default function ServiceOrderForm() {
   const materiaisList = items.filter((it) => it.tipo === 'produto')
   const servicosList = items.filter((it) => it.tipo === 'servico')
 
-  // Manipulação de fotos (Câmera ao vivo OU Galeria de fotos) - Limite de até 5 fotos
-  const handleCaptureLivePhoto = (
-    dataUrl: string,
-    gps?: { latitude?: number; longitude?: number; addressText?: string; withoutGeo?: boolean },
-    capturedTime?: string,
-  ) => {
+  // Manipulação de fotos (Câmera NATIVA do aparelho OU Galeria) — Limite de até 10 fotos.
+  // A câmera nativa (input capture="environment") substitui o modal getUserMedia
+  // (LiveCameraCaptureModal), que derrubava o webview do PWA Android (v0.0.861).
+  // Mesmo georreferenciamento da galeria (captureCurrentCoordinates) e compressão
+  // via lib/imagem ANTES de virar preview/anexo.
+  const handleCameraFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isConcluidaBloqueada) return
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+
     const MAX_PHOTOS = 10
     if (fotosGaleria.length >= MAX_PHOTOS) {
       toast({
@@ -827,36 +831,48 @@ export default function ServiceOrderForm() {
       return
     }
 
-    const timeStr = capturedTime || new Date().toLocaleString('pt-BR')
-    const gpsTxt =
-      gps && !gps.withoutGeo && (gps.latitude || gps.addressText)
-        ? gps.addressText || `${gps.latitude?.toFixed(5)}, ${gps.longitude?.toFixed(5)}`
-        : ''
-
-    const novoItem: OSFotoGaleriaItem = {
-      id: `foto_cam_${Date.now()}`,
-      url: dataUrl,
-      timestamp: timeStr,
-      gps_texto: gpsTxt,
-      latitude: gps?.latitude,
-      longitude: gps?.longitude,
+    let gpsTxt = ''
+    let coordsObj: any = null
+    try {
+      coordsObj = await captureCurrentCoordinates().catch(() => null)
+      if (coordsObj && !coordsObj.withoutGeo) {
+        gpsTxt =
+          coordsObj.addressText ||
+          `${coordsObj.latitude?.toFixed(5)}, ${coordsObj.longitude?.toFixed(5)}`
+      }
+    } catch {
+      /* ignore */
     }
 
-    setFotosGaleria((prev) => {
-      const updated = [...prev, novoItem].slice(0, MAX_PHOTOS)
-      // Preservar primeira foto nos campos legados para retrocompatibilidade
-      if (updated[0]) {
-        setFotoUrl(updated[0].url)
-        setFotoTimestamp(updated[0].timestamp || '')
-        setFotoGpsTexto(updated[0].gps_texto || '')
+    try {
+      const dataUrl = await comprimirImagemParaDataUrl(file)
+      const novoItem: OSFotoGaleriaItem = {
+        id: `foto_cam_${Date.now()}`,
+        url: dataUrl,
+        timestamp: new Date().toLocaleString('pt-BR'),
+        gps_texto: gpsTxt,
+        latitude: coordsObj?.latitude,
+        longitude: coordsObj?.longitude,
       }
-      return updated
-    })
 
-    toast({
-      title: 'Foto capturada pela câmera!',
-      description: `Foto ${fotosGaleria.length + 1}/${MAX_PHOTOS} adicionada aos anexos.`,
-    })
+      setFotosGaleria((prev) => {
+        const updated = [...prev, novoItem].slice(0, MAX_PHOTOS)
+        // Preservar primeira foto nos campos legados para retrocompatibilidade
+        if (updated[0]) {
+          setFotoUrl(updated[0].url)
+          setFotoTimestamp(updated[0].timestamp || '')
+          setFotoGpsTexto(updated[0].gps_texto || '')
+        }
+        return updated
+      })
+
+      toast({
+        title: 'Foto capturada pela câmera!',
+        description: `Foto ${fotosGaleria.length + 1}/${MAX_PHOTOS} adicionada aos anexos.`,
+      })
+    } catch {
+      toast({ title: 'Erro ao processar a foto', variant: 'destructive' })
+    }
   }
 
   const handleOpenGalleryPicker = () => {
@@ -2549,7 +2565,7 @@ export default function ServiceOrderForm() {
                     Registro Fotográfico da OS (Câmera e/ou Galeria)
                   </span>
                   <p className="text-[11px] text-slate-500">
-                    Use a câmera ao vivo e/ou escolha arquivos da galeria livremente, sem
+                    Use a câmera do aparelho e/ou escolha arquivos da galeria livremente, sem
                     exclusividade. Até 10 fotos (JPG, PNG, WEBP até 20 MB).
                   </p>
                 </div>
@@ -2559,7 +2575,7 @@ export default function ServiceOrderForm() {
                     <Button
                       type="button"
                       size="sm"
-                      onClick={() => setCameraModalOpen(true)}
+                      onClick={() => cameraInputRef.current?.click()}
                       className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold min-h-[44px] sm:min-h-8 h-auto flex-1 sm:flex-initial"
                     >
                       <Camera className="mr-1.5 h-4 w-4" /> Tirar Foto (Câmera)
@@ -2580,6 +2596,16 @@ export default function ServiceOrderForm() {
                       multiple
                       accept="image/jpeg,image/png,image/webp"
                       onChange={handleGalleryFileSelect}
+                      className="hidden"
+                    />
+                    {/* Câmera NATIVA do dispositivo — substitui o modal getUserMedia
+                        (LiveCameraCaptureModal), que crashava o PWA Android */}
+                    <input
+                      ref={cameraInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleCameraFileSelect}
                       className="hidden"
                     />
                   </div>
@@ -4137,14 +4163,6 @@ export default function ServiceOrderForm() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Modal de Câmera ao Vivo com Georreferenciamento e Câmera Traseira */}
-      <LiveCameraCaptureModal
-        open={cameraModalOpen}
-        onClose={() => setCameraModalOpen(false)}
-        onCapture={handleCaptureLivePhoto}
-        title="Capturar Foto da Ordem de Serviço"
-      />
 
       {/* Modal de Assinatura na Tela com Pointer Events */}
       <SignatureCanvasModal
