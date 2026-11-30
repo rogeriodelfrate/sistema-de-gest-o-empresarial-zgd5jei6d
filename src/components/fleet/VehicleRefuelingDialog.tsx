@@ -29,6 +29,7 @@ import {
   Receipt,
   ScanLine,
   RefreshCw,
+  Droplet,
 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { VehicleModel, VehicleFuelType } from '@/types/erp'

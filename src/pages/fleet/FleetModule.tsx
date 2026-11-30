@@ -86,6 +86,7 @@ import { FleetNavigationActions } from '@/components/fleet/FleetNavigationAction
 import { NavigationTarget } from '@/lib/fleetNavigation'
 import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
 import FleetSettingsDialog from '@/components/fleet/FleetSettingsDialog'
+import OilChangeAlertCard from '@/components/fleet/OilChangeAlertCard'
 
 export default function FleetModule() {
   const {
@@ -1336,7 +1337,9 @@ export default function FleetModule() {
 
         {/* TAB 1: DIÁRIO DE BORDO & HISTÓRICO DE USO (RESTRITO À GESTÃO) */}
         {isGestao && (
-          <TabsContent value="diario">
+          <TabsContent value="diario" className="pt-1 space-y-4">
+            {/* v0.0.870 — Card do alerta de troca de óleo (faltam <= 300 km para o limite) */}
+            <OilChangeAlertCard vehicles={vehicles} onResolved={loadData} />
             <VehicleTimelineView
               timeline={timeline}
               vehicles={vehicles}
