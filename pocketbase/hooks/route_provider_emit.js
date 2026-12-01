@@ -624,10 +624,25 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const it = listaProd[i]
       if (isItemFrete(it)) continue
       const ncmClean = cleanDigits(it.ncm)
+      const cfopClean = cleanDigits(it.cfop)
+      // Locação de bens móveis (CFOP 5658/6558, CST 40): NCM não se aplica à locação
+      // (mesma regra do payload em itemsNfe, codigo_ncm vazio) — exige só o CFOP próprio.
+      if (cfopClean === '5658' || cfopClean === '6558') continue
       if (!ncmClean || ncmClean.length !== 8) {
         return {
           valido: false,
-          erro: `Item "${it.item || 'Item ' + (i + 1)}" possui NCM inválido ("${it.ncm || 'vazio'}" -> ${ncmClean ? ncmClean.length : 0} dígitos numéricos). A SEFAZ exige exatamente 8 dígitos numéricos (ex.: 83014000).`,
+          erro:
+            `Item "${it.item || 'Item ' + (i + 1)}" está SEM NCM válido ("${it.ncm || 'vazio'}" -> ${ncmClean ? ncmClean.length : 0} dígitos numéricos). ` +
+            'A SEFAZ rejeita a NF-e com "Erro na validação do Schema XML" e a nota NÃO foi enviada. ' +
+            'Corrija na tela da fatura, no campo NCM do item (pode copiar do produto vinculado), e emita novamente.',
+        }
+      }
+      if (!cfopClean || cfopClean.length !== 4) {
+        return {
+          valido: false,
+          erro:
+            `Item "${it.item || 'Item ' + (i + 1)}" está SEM CFOP. A SEFAZ rejeita a NF-e sem CFOP e a nota NÃO foi enviada. ` +
+            'Corrija na tela da fatura, no campo CFOP do item (5xxx operação interna / 6xxx interestadual), e emita novamente.',
         }
       }
     }
