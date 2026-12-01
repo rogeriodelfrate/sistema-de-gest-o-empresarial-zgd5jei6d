@@ -5,7 +5,10 @@
  * valor total) e uma discriminação/descrição EDITÁVEL. Exige justificativa.
  * Confirmar chama a rota backend POST /backend/v1/fiscal/nfse/substitutiva com o
  * id da nota original + nova_discriminacao + justificativa; o retorno (ok ou
- * erro) é exibido no próprio modal. Autenticação via pb.send (authStore).
+ * erro) é exibido no próprio modal. Autenticação via fetch com header
+ * "Bearer <token>" explícito (v0.0.872) — o token PURO injetado pelo pb.send
+ * fez o gate $apis.requireAuth() da rota rejeitar com 401 (mesma causa do 401
+ * de emissão corrigido na v0.0.871; padrão da rota de comprovante).
  */
 import { useEffect, useMemo, useState } from 'react'
 import {
@@ -22,6 +25,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { Loader2, FileEdit, CheckCircle2, AlertTriangle, ExternalLink } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import { resolveBackendBaseUrl } from '@/lib/backendUrlRuntime'
 import type { InvoiceModel } from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 
@@ -177,15 +181,31 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
     setErroRede(null)
     try {
       let json: SubstitutivaResponse | null = null
+      // Mesmo formato da rota de comprovante (ComprovanteBaixaSection):
+      // "Bearer <token>" explícito — o token puro do pb.send fez o gate
+      // $apis.requireAuth() rejeitar com 401.
+      const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
       try {
-        json = await pb.send<SubstitutivaResponse>(SUBSTITUTIVA_ENDPOINT, {
+        const baseUrl = await resolveBackendBaseUrl()
+        const res = await fetch(`${baseUrl}${SUBSTITUTIVA_ENDPOINT}`, {
           method: 'POST',
-          body: {
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: token,
+          },
+          body: JSON.stringify({
             invoice_id: original.id,
             nova_discriminacao: discriminacao.trim(),
             justificativa: justificativa.trim(),
-          },
+          }),
         })
+        json = (await res.json().catch(() => null)) as SubstitutivaResponse | null
+        if (!res.ok) {
+          const msgBase = extrairMensagemErro(null, json)
+          setResultado(json)
+          setErroRede(`Falha na emissão (status ${res.status}): ${msgBase}`)
+          return
+        }
       } catch (e: any) {
         // 4xx/5xx: o body JSON do hook vem em e.response — extrair a mensagem real
         json = (e?.response as SubstitutivaResponse) || null
