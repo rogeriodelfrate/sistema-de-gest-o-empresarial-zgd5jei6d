@@ -5026,3 +5026,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 // globalThis.__fiscalNfseNacionalPayload exista mesmo quando este arquivo for o primeiro a
 // rodar. A VINCULAÇÃO efetiva acontece no topo do callback da rota (ver linhas do topo).
 // Remoção de load() inexistente em runtime
+
+// MARCADOR DE CARGA (v0.0.871): executa no LOAD do arquivo (pool de hooks). Serve de prova
+// de integridade — se esta linha aparecer nos logs de hooks, o corpo COMPLETO deste arquivo
+// (lógica real de emissão) está carregado no runtime, e não um placeholder de guarda 503.
+console.log(
+  '[route_provider_emit] ARQUIVO INTEGRO CARREGADO v0.0.871 — rota POST /backend/v1/fiscal/emit ativa com lógica completa de emissão',
+)
