@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 
 export interface DriveCorporateDoc {
   id: string
@@ -33,7 +34,11 @@ export async function listDriveCorporateDocs(
   try {
     const res = await pb.send<DriveCorporateDocsResponse>(
       `/backend/v1/corporate/drive-docs?categoria=${encodeURIComponent(categoria)}`,
-      { method: 'GET' },
+      {
+        method: 'GET',
+        // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+        headers: { Authorization: getAuthBearerToken() },
+      },
     )
     return res.documentos || []
   } catch (err: unknown) {
@@ -71,6 +76,8 @@ export async function shareCorporateDocByEmail(
   try {
     return await pb.send<ShareDocEmailResponse>('/backend/v1/corporate/share-email', {
       method: 'POST',
+      // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+      headers: { Authorization: getAuthBearerToken() },
       body: {
         titulo: payload.titulo,
         link: payload.link,

@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 import { formatCEP, formatPhone } from '@/lib/formatters'
 
 export interface CnpjLookupResult {
@@ -120,7 +121,12 @@ export async function lookupCnpj(rawCnpj: string, fallbackCep?: string): Promise
       provedor?: string
       dados?: CnpjLookupResult
       error?: string
-    }>(`/backend/v1/cnpj/${cleanCnpj}`, { method: 'GET', requestKey: null })
+    }>(`/backend/v1/cnpj/${cleanCnpj}`, {
+      // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+      method: 'GET',
+      requestKey: null,
+      headers: { Authorization: getAuthBearerToken() },
+    })
 
     if (backendRes && backendRes.ok && backendRes.dados) {
       const enriched = await enrichIbgeIfMissing(backendRes.dados, fallbackCep)

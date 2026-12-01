@@ -242,8 +242,10 @@ Digite sua solicitação ou dúvida abaixo:`,
       console.warn('Fallback para modo síncrono do assistente:', err)
       // Fallback síncrono
       try {
+        // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
         const syncRes = await pb.send('/backend/v1/assistant/chat', {
           method: 'POST',
+          headers: { Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '' },
           body: {
             message: msg,
             conversation_id: conversationId,

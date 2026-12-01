@@ -30,6 +30,7 @@ import { sendProposalEmailFromAssistant } from '@/services/assistantActionsServi
 import { generateProposalPdfBlob } from '@/services/proposalPdfExport'
 import { formatDateTime } from '@/lib/formatters'
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 
 interface ProposalEmailDialogProps {
   proposal: ProposalModel | null
@@ -74,7 +75,11 @@ export function ProposalEmailDialog({
       setSmtpWarningBanner(null)
 
       // Verificar status prévio do SMTP para avisar proativamente antes do envio
-      pb.send<any>('/backend/v1/settings/smtp', { method: 'GET' })
+      // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+      pb.send<any>('/backend/v1/settings/smtp', {
+        method: 'GET',
+        headers: { Authorization: getAuthBearerToken() },
+      })
         .then((cfg) => {
           if (cfg && cfg.configured && !cfg.active) {
             let info = 'O envio via SMTP próprio está desativado.'

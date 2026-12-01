@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 import type {
   SmtpStatusResponse,
   SmtpSavePayload,
@@ -10,8 +11,10 @@ import type {
  * Busca as configurações públicas atuais do SMTP (sem expor a senha de app)
  */
 export async function getSmtpSettings(): Promise<SmtpStatusResponse> {
+  // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
   const res = await pb.send<SmtpStatusResponse>('/backend/v1/settings/smtp', {
     method: 'GET',
+    headers: { Authorization: getAuthBearerToken() },
   })
   return res
 }
@@ -27,6 +30,8 @@ export async function saveSmtpSettings(
     {
       method: 'POST',
       body: JSON.stringify(payload),
+      // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+      headers: { Authorization: getAuthBearerToken() },
     },
   )
   return res
@@ -40,6 +45,8 @@ export async function testSmtpSettings(payload: SmtpTestPayload): Promise<SmtpTe
     const res = await pb.send<SmtpTestResponse>('/backend/v1/settings/smtp/test', {
       method: 'POST',
       body: JSON.stringify(payload),
+      // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+      headers: { Authorization: getAuthBearerToken() },
     })
     return res
   } catch (err: any) {

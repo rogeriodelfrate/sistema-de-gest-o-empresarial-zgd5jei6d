@@ -118,6 +118,8 @@ export function ServiceOrderEmailDialog({
     try {
       const response = await pb.send('/backend/v1/service-orders/send-email', {
         method: 'POST',
+        // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+        headers: { Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '' },
         body: {
           order_id: order.id,
           recipient_email: recipientEmail.trim(),

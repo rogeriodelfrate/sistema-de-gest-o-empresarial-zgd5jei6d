@@ -1,6 +1,7 @@
 // Envio de nota fiscal com PDF anexo (e-mail pelo hook; WhatsApp pelo conector
 // users' own do usuário logado). Registro de cada envio: coleção fiscal_nota_envios.
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 import { execute, listConnectors } from '@/lib/skipConnectors'
 
 export type CanalEnvioNota = 'email' | 'whatsapp'
@@ -46,7 +47,9 @@ export const enviarNotaFiscal = async (params: {
   const destinatarios = (params.destinatarios ?? [])
     .map((d) => d.trim())
     .filter((d) => d.length > 0)
+  // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
   return await pb.send<EnviarNotaResponse>('/backend/v1/fiscal/enviar-nota', {
+    headers: { Authorization: getAuthBearerToken() },
     method: 'POST',
     body: {
       invoice_id: params.invoiceId,
@@ -60,9 +63,13 @@ export const enviarNotaFiscal = async (params: {
 
 /** Baixa o PDF REAL da nota (mesmos endpoints do Ver DANFE) já em base64. */
 export const obterPdfNotaBase64 = async (invoiceId: string): Promise<NotaPdfBase64> => {
+  // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
   return await pb.send<NotaPdfBase64>(
     `/backend/v1/fiscal/enviar-nota/pdf-base64?invoice_id=${encodeURIComponent(invoiceId)}`,
-    { method: 'GET' },
+    {
+      method: 'GET',
+      headers: { Authorization: getAuthBearerToken() },
+    },
   )
 }
 

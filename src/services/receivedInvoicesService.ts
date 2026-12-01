@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 import {
   InboundInvoiceModel,
   ProductModel,
@@ -105,6 +106,8 @@ export async function syncReceivedNfesBackend(): Promise<{
     const res = await pb.send<{ ok: boolean; report?: DfeSyncReport; error?: string }>(
       '/backend/v1/fiscal/dfe/sync',
       {
+        // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+        headers: { Authorization: getAuthBearerToken() },
         method: 'POST',
         requestKey: null,
       },
@@ -129,6 +132,8 @@ export async function fetchReceivedNfes(): Promise<DfeFetchResult> {
     const res = await pb.send<DfeFetchResult>('/backend/v1/fiscal/dfe/recebidas', {
       method: 'GET',
       requestKey: null,
+      // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+      headers: { Authorization: getAuthBearerToken() },
     })
     return res
   } catch (err: any) {
@@ -155,6 +160,8 @@ export async function manifestNfe(params: {
     const res = await pb.send<ManifestResult>('/backend/v1/fiscal/dfe/manifestar', {
       method: 'POST',
       body: params,
+      // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+      headers: { Authorization: getAuthBearerToken() },
       requestKey: null,
     })
     return res
@@ -191,6 +198,8 @@ export async function downloadNfeXml(
       `/backend/v1/fiscal/dfe/xml/${encodeURIComponent(chave)}`,
       {
         method: 'GET',
+        // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+        headers: { Authorization: getAuthBearerToken() },
         requestKey: null,
       },
     )

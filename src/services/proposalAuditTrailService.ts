@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 
 export interface ProposalAuditTrailEvent {
   id: string
@@ -37,6 +38,8 @@ export async function getProposalAuditTrail(
       {
         method: 'GET',
         requestKey: null,
+        // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+        headers: { Authorization: getAuthBearerToken() },
       },
     )
     return res

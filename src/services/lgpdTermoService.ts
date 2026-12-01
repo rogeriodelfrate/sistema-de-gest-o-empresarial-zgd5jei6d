@@ -3,6 +3,7 @@
 // para funcionários de clientes/terceiros com acesso a imagens e dados pessoais
 
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 
 export interface LgpdTermoTemplate {
   id: string
@@ -193,6 +194,8 @@ export const lgpdTermoService = {
       '/backend/v1/rd/lgpd/termo/criar-ou-enviar',
       {
         method: 'POST',
+        // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
+        headers: { Authorization: getAuthBearerToken() },
         body,
       },
     )
