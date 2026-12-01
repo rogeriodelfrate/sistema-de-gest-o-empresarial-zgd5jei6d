@@ -546,8 +546,13 @@ export default function InvoicesList({
 
     setEmittingId(inv.id)
     try {
+      // Mesmo padrão de auth da rota de leitura de comprovante (ComprovanteBaixaSection):
+      // "Bearer <token>" explícito — o token puro já fez o gate $apis.requireAuth()
+      // rejeitar com 401 "requires valid record authorization token".
+      const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
       const res = await pb.send('/backend/v1/fiscal/emit', {
         method: 'POST',
+        headers: { Authorization: token },
         body: {
           invoice_id: inv.id,
           target_tipo: finalTargetTipo,
