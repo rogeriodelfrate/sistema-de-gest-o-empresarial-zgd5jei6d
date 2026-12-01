@@ -1489,6 +1489,27 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           if (it.produtoId) invItem.set('produto', it.produtoId)
           if (it.ncm) invItem.set('ncm', it.ncm)
           if (it.cfop) invItem.set('cfop', it.cfop)
+          // HERANÇA FISCAL DO PRODUTO (v0.0.876): item de contrato com produto
+          // vinculado nasce na fatura com NCM/CFOP/codigo_emissao do produto — os
+          // mesmos campos lidos pela emissão (route_provider_emit.js). Sem produto
+          // vinculado fica vazio; a validação da rotina bloqueia o envio nomeando
+          // o item e o(s) campo(s) faltante(s).
+          const prodHerIdC = String(it.produtoId || it.produto || '').trim()
+          if (prodHerIdC && (!it.ncm || !it.cfop)) {
+            try {
+              const prodHerC = $app.findRecordById('products', prodHerIdC)
+              if (prodHerC) {
+                if (!it.ncm)
+                  invItem.set('ncm', String(prodHerC.getString('ncm') || '').replace(/\D/g, ''))
+                if (!it.cfop)
+                  invItem.set('cfop', String(prodHerC.getString('cfop') || '').replace(/\D/g, ''))
+                if (!it.codigo_emissao)
+                  invItem.set('codigo_emissao', prodHerC.getString('codigo_emissao') || '')
+              }
+            } catch (errHerC) {
+              console.warn('[cron_invoices] Falha ao herdar dados fiscais do produto:', errHerC)
+            }
+          }
           if (it.lc116) invItem.set('lc116', it.lc116)
           if (it.cnae) invItem.set('cnae', it.cnae)
           if (it.codigo_municipal) invItem.set('codigo_municipal', it.codigo_municipal)
@@ -7917,7 +7938,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             unidade_tributavel: 'UN',
             valor_bruto: it.subtotal,
             valor_frete: Math.round((Number(it.valor_frete) || 0) * 100) / 100,
-            codigo_ncm: ehItemLocacaoCron ? '' : it.ncm,
+            // FIX REC-0109 (v0.0.876): item de locação NÃO pode ir com codigo_ncm
+            // vazio — Focus NFe rejeita com "Erro na validação do Schema XML".
+            // it.ncm já carrega fallback 85437099 e, com produto vinculado, o NCM
+            // real herdado (herança v0.0.876). Locação segue com CST 40.
+            codigo_ncm: it.ncm,
             inclui_no_total: 1,
             icms_origem: 0,
             // locação de bens móveis: CST 40 (ICMS não incidente); venda: Simples s/ crédito
@@ -8394,6 +8419,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                   cnae: isServE ? String(itE.cnae || '').trim() : '',
                   ncm: isServE ? '' : String(itE.ncm || '').replace(/\D/g, ''),
                   cfop: isServE ? '' : String(itE.cfop || '').trim(),
+                  // HERANÇA FISCAL (v0.0.876): produto vinculado do item do contrato
+                  // segue para o item da fatura — a criação resolve NCM/CFOP/codigo_emissao.
+                  produtoId: String(itE.produtoId || itE.produto || '').trim(),
                 })
               }
             }
@@ -8675,6 +8703,27 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           if (it.produtoId) invItem.set('produto', it.produtoId)
           if (it.ncm) invItem.set('ncm', it.ncm)
           if (it.cfop) invItem.set('cfop', it.cfop)
+          // HERANÇA FISCAL DO PRODUTO (v0.0.876): item de contrato com produto
+          // vinculado nasce na fatura com NCM/CFOP/codigo_emissao do produto — os
+          // mesmos campos lidos pela emissão (route_provider_emit.js). Sem produto
+          // vinculado fica vazio; a validação da rotina bloqueia o envio nomeando
+          // o item e o(s) campo(s) faltante(s).
+          const prodHerIdR = String(it.produtoId || it.produto || '').trim()
+          if (prodHerIdR && (!it.ncm || !it.cfop)) {
+            try {
+              const prodHerR = $app.findRecordById('products', prodHerIdR)
+              if (prodHerR) {
+                if (!it.ncm)
+                  invItem.set('ncm', String(prodHerR.getString('ncm') || '').replace(/\D/g, ''))
+                if (!it.cfop)
+                  invItem.set('cfop', String(prodHerR.getString('cfop') || '').replace(/\D/g, ''))
+                if (!it.codigo_emissao)
+                  invItem.set('codigo_emissao', prodHerR.getString('codigo_emissao') || '')
+              }
+            } catch (errHerR) {
+              console.warn('[run-routine] Falha ao herdar dados fiscais do produto:', errHerR)
+            }
+          }
           if (it.lc116) invItem.set('lc116', it.lc116)
           if (it.cnae) invItem.set('cnae', it.cnae)
           if (it.codigo_municipal) invItem.set('codigo_municipal', it.codigo_municipal)
@@ -9558,6 +9607,51 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
 
       // Se for contrato de locação / cobrança mensal: não exige composição de itens nem códigos fiscais nos itens
       if (isLocacao) {
+        // GUARDA NCM/CFOP NA NF-e DE LOCAÇÃO (v0.0.876 — caso REC-0109/CON-007):
+        // a fatura de locação sai como NF-e e o Focus NFe rejeita item sem NCM
+        // ("Erro na validação do Schema XML"). Antes de criar/marcar qualquer
+        // fatura, exige NCM/CFOP nos itens que viram nota: sem, a rotina reporta
+        // PENDÊNCIA nomeando o item e o(s) campo(s) faltante(s) e NADA é
+        // transmitido ao provedor. Itens de serviço (LC 116) ficam de fora —
+        // a fatura -SRV é NFS-e e não exige NCM.
+        const itensBaseLocG =
+          contractItems.length > 0 ? contractItems : [{ nome: 'Locação de equipamentos' }]
+        for (let giNcm = 0; giNcm < itensBaseLocG.length; giNcm++) {
+          const itNcmG = itensBaseLocG[giNcm] || {}
+          const tipoN = String(itNcmG.tipo_item || itNcmG.tipo || '')
+            .toLowerCase()
+            .trim()
+          const isServN =
+            tipoN === 'servico' ||
+            tipoN === 'serviço' ||
+            Boolean(!tipoN && (itNcmG.lc116 || itNcmG.codigo_municipal || itNcmG.cnae))
+          if (isServN) continue
+          let ncmN = String(itNcmG.ncm || '').trim()
+          let cfopN = String(itNcmG.cfop || '').trim()
+          if ((!ncmN || !cfopN) && (itNcmG.produtoId || itNcmG.produto)) {
+            try {
+              const pNcmG = $app.findRecordById('products', itNcmG.produtoId || itNcmG.produto)
+              if (pNcmG) {
+                if (!ncmN) ncmN = sanitizeCleanDigits(pNcmG.getString('ncm'))
+                if (!cfopN) cfopN = sanitizeCleanDigits(pNcmG.getString('cfop'))
+              }
+            } catch (_) {}
+          }
+          const camposFaltN = []
+          if (!ncmN) camposFaltN.push('NCM')
+          if (!cfopN) camposFaltN.push('CFOP')
+          if (camposFaltN.length > 0) {
+            const nomeNcmG =
+              String(itNcmG.nome || itNcmG.nome_item || '').trim() || 'Locação de equipamentos'
+            issues.push(
+              'Item "' +
+                nomeNcmG +
+                '" sem ' +
+                camposFaltN.join(' e ') +
+                ' — não é possível transmitir NF-e. Vincule um produto com NCM/CFOP ao item do contrato (ou preencha os dados fiscais do item) e rode a rotina novamente.',
+            )
+          }
+        }
         return {
           valido: issues.length === 0,
           pendencias: issues,
