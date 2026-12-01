@@ -558,9 +558,28 @@ routerAdd(
       }
 
       // ---------- 8. Envio real à Focus (/v2/nfsen) ----------
-      const token = $os.getenv('FOCUS_NFE_TOKEN') || ''
-      const ambiente = ($os.getenv('FOCUS_NFE_AMBIENTE') || 'homologacao').toLowerCase()
+      // CAUSA RAIZ PROVADA (v0.0.875, erro do usuário "Focus NFe recusou a substitutiva
+      // (HTTP 401)"): esta rota lia o token de $os.getenv('FOCUS_NFE_TOKEN') — env var que
+      // NÃO EXISTE no backend (nenhuma FOCUS_* nos secrets) → Basic ":" com token vazio →
+      // Focus devolvia 401 e a rota repassava 502. A emissão NORMAL (route_provider_emit
+      // ~967), provada funcionando, lê o token do cadastro fiscal_settings:
+      //   producao    → token_producao_focus (fallback client_id_focus)
+      //   homologacao → token_homologacao_focus
+      // e o ambiente do campo fs.ambiente. A substitutiva passa a usar EXATAMENTE a mesma
+      // fonte — mesmo token, mesmo ambiente da nota que está sendo substituída.
+      const ambiente = String(fs.getString('ambiente') || 'homologacao').toLowerCase()
       const isProducao = ambiente === 'producao' || ambiente === 'produção'
+      const token = isProducao
+        ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+        : (fs.getString('token_homologacao_focus') || '').trim()
+      if (!token) {
+        return negar(
+          400,
+          'Token da Focus NFe não informado para o ambiente de ' +
+            (isProducao ? 'Produção' : 'Homologação') +
+            '. Configure em Configurações > Fiscal antes de emitir a substitutiva.',
+        )
+      }
       const baseUrl = isProducao
         ? 'https://api.focusnfe.com.br'
         : 'https://homologacao.focusnfe.com.br'
@@ -669,9 +688,15 @@ routerAdd(
             ': ' +
             rawResp.substring(0, 800),
         )
+        // 401/403 do provedor = credencial (não recusa fiscal) — mensagem tipada, padrão
+        // da emissão normal (route_provider_emit 3422/3563/4648).
+        const authMsg =
+          res.statusCode === 401 || res.statusCode === 403
+            ? 'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal.'
+            : 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').'
         return e.json(502, {
           ok: false,
-          error: 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').',
+          error: authMsg,
           detalhes: dataFocus,
         })
       }
