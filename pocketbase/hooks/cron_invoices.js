@@ -813,8 +813,52 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         return !isCompletelyEmpty
       })
 
-      // Se for contrato de locação / cobrança mensal: não exige composição de itens nem códigos fiscais nos itens
       if (isLocacao) {
+        // GUARDA NCM/CFOP NA NF-e DE LOCAÇÃO (v0.0.877 — caso REC-0109/CON-007):
+        // replicada da cópia do validate-routine (v0.0.876): a fatura de locação sai
+        // como NF-e e o Focus NFe rejeita item sem NCM ("Erro na validação do Schema
+        // XML"). Antes de criar/marcar qualquer fatura, exige NCM/CFOP nos itens que
+        // viram nota: sem, a rotina reporta PENDÊNCIA nomeando o item e o(s) campo(s)
+        // faltante(s) e NADA é transmitido ao provedor. Itens de serviço (LC 116)
+        // ficam de fora — a fatura -SRV é NFS-e e não exige NCM.
+        const itensBaseLoc1 =
+          contractItems.length > 0 ? contractItems : [{ nome: 'Locação de equipamentos' }]
+        for (let giNcm1 = 0; giNcm1 < itensBaseLoc1.length; giNcm1++) {
+          const itNcm1 = itensBaseLoc1[giNcm1] || {}
+          const tipoN1 = String(itNcm1.tipo_item || itNcm1.tipo || '')
+            .toLowerCase()
+            .trim()
+          const isServN1 =
+            tipoN1 === 'servico' ||
+            tipoN1 === 'serviço' ||
+            Boolean(!tipoN1 && (itNcm1.lc116 || itNcm1.codigo_municipal || itNcm1.cnae))
+          if (isServN1) continue
+          let ncmN1 = String(itNcm1.ncm || '').trim()
+          let cfopN1 = String(itNcm1.cfop || '').trim()
+          if ((!ncmN1 || !cfopN1) && (itNcm1.produtoId || itNcm1.produto)) {
+            try {
+              const pNcm1 = $app.findRecordById('products', itNcm1.produtoId || itNcm1.produto)
+              if (pNcm1) {
+                if (!ncmN1) ncmN1 = sanitizeCleanDigits(pNcm1.getString('ncm'))
+                if (!cfopN1) cfopN1 = sanitizeCleanDigits(pNcm1.getString('cfop'))
+              }
+            } catch (_) {}
+          }
+          const camposFaltN1 = []
+          if (!ncmN1) camposFaltN1.push('NCM')
+          if (!cfopN1) camposFaltN1.push('CFOP')
+          if (camposFaltN1.length > 0) {
+            const nomeNcm1 =
+              String(itNcm1.nome || itNcm1.nome_item || '').trim() || 'Locação de equipamentos'
+            issues.push(
+              'Item "' +
+                nomeNcm1 +
+                '" sem ' +
+                camposFaltN1.join(' e ') +
+                ' — não é possível transmitir NF-e. Preencha NCM/CFOP na tela da fatura (ou vincule um produto com NCM/CFOP ao item do contrato) e rode a rotina novamente.',
+            )
+          }
+        }
         return {
           valido: issues.length === 0,
           pendencias: issues,
@@ -5278,8 +5322,50 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         return !isCompletelyEmpty
       })
 
-      // Se for contrato de locação / cobrança mensal: não exige composição de itens nem códigos fiscais nos itens
       if (isLocacao) {
+        // GUARDA NCM/CFOP NA NF-e DE LOCAÇÃO (v0.0.877 — caso REC-0109/CON-007):
+        // replicada da cópia do validate-routine (v0.0.876): a fatura de locação sai
+        // como NF-e e o Focus NFe rejeita item sem NCM ("Erro na validação do Schema
+        // XML"). Antes de criar/marcar qualquer fatura, exige NCM/CFOP nos itens que
+        // viram nota: sem, a rotina reporta PENDÊNCIA nomeando o item e o(s) campo(s)
+        // faltante(s) e NADA é transmitido ao provedor. Itens de serviço (LC 116)
+        // ficam de fora — a fatura -SRV é NFS-e e não exige NCM.
+        const itensBaseLoc2 =
+          contractItems.length > 0 ? contractItems : [{ nome: 'Locação de equipamentos' }]
+        for (let giNcm2 = 0; giNcm2 < itensBaseLoc2.length; giNcm2++) {
+          const itNcm2 = itensBaseLoc2[giNcm2] || {}
+          const tipoN2 = String(itNcm2.tipo_item || itNcm2.tipo || '').toLowerCase().trim()
+          const isServN2 =
+            tipoN2 === 'servico' ||
+            tipoN2 === 'serviço' ||
+            Boolean(!tipoN2 && (itNcm2.lc116 || itNcm2.codigo_municipal || itNcm2.cnae))
+          if (isServN2) continue
+          let ncmN2 = String(itNcm2.ncm || '').trim()
+          let cfopN2 = String(itNcm2.cfop || '').trim()
+          if ((!ncmN2 || !cfopN2) && (itNcm2.produtoId || itNcm2.produto)) {
+            try {
+              const pNcm2 = $app.findRecordById('products', itNcm2.produtoId || itNcm2.produto)
+              if (pNcm2) {
+                if (!ncmN2) ncmN2 = sanitizeCleanDigits(pNcm2.getString('ncm'))
+                if (!cfopN2) cfopN2 = sanitizeCleanDigits(pNcm2.getString('cfop'))
+              }
+            } catch (_) {}
+          }
+          const camposFaltN2 = []
+          if (!ncmN2) camposFaltN2.push('NCM')
+          if (!cfopN2) camposFaltN2.push('CFOP')
+          if (camposFaltN2.length > 0) {
+            const nomeNcm2 =
+              String(itNcm2.nome || itNcm2.nome_item || '').trim() || 'Locação de equipamentos'
+            issues.push(
+              'Item "' +
+                nomeNcm2 +
+                '" sem ' +
+                camposFaltN2.join(' e ') +
+                ' — não é possível transmitir NF-e. Preencha NCM/CFOP na tela da fatura (ou vincule um produto com NCM/CFOP ao item do contrato) e rode a rotina novamente.',
+            )
+          }
+        }
         return {
           valido: issues.length === 0,
           pendencias: issues,
@@ -6953,8 +7039,52 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         return !isCompletelyEmpty
       })
 
-      // Se for contrato de locação / cobrança mensal: não exige itens nem códigos fiscais nos itens
       if (isLocacao) {
+        // GUARDA NCM/CFOP NA NF-e DE LOCAÇÃO (v0.0.877 — caso REC-0109/CON-007):
+        // replicada da cópia do validate-routine (v0.0.876): a fatura de locação sai
+        // como NF-e e o Focus NFe rejeita item sem NCM ("Erro na validação do Schema
+        // XML"). Antes de criar/marcar qualquer fatura, exige NCM/CFOP nos itens que
+        // viram nota: sem, a rotina reporta PENDÊNCIA nomeando o item e o(s) campo(s)
+        // faltante(s) e NADA é transmitido ao provedor. Itens de serviço (LC 116)
+        // ficam de fora — a fatura -SRV é NFS-e e não exige NCM.
+        const itensBaseLoc3 =
+          contractItems.length > 0 ? contractItems : [{ nome: 'Locação de equipamentos' }]
+        for (let giNcm3 = 0; giNcm3 < itensBaseLoc3.length; giNcm3++) {
+          const itNcm3 = itensBaseLoc3[giNcm3] || {}
+          const tipoN3 = String(itNcm3.tipo_item || itNcm3.tipo || '')
+            .toLowerCase()
+            .trim()
+          const isServN3 =
+            tipoN3 === 'servico' ||
+            tipoN3 === 'serviço' ||
+            Boolean(!tipoN3 && (itNcm3.lc116 || itNcm3.codigo_municipal || itNcm3.cnae))
+          if (isServN3) continue
+          let ncmN3 = String(itNcm3.ncm || '').trim()
+          let cfopN3 = String(itNcm3.cfop || '').trim()
+          if ((!ncmN3 || !cfopN3) && (itNcm3.produtoId || itNcm3.produto)) {
+            try {
+              const pNcm3 = $app.findRecordById('products', itNcm3.produtoId || itNcm3.produto)
+              if (pNcm3) {
+                if (!ncmN3) ncmN3 = sanitizeCleanDigits(pNcm3.getString('ncm'))
+                if (!cfopN3) cfopN3 = sanitizeCleanDigits(pNcm3.getString('cfop'))
+              }
+            } catch (_) {}
+          }
+          const camposFaltN3 = []
+          if (!ncmN3) camposFaltN3.push('NCM')
+          if (!cfopN3) camposFaltN3.push('CFOP')
+          if (camposFaltN3.length > 0) {
+            const nomeNcm3 =
+              String(itNcm3.nome || itNcm3.nome_item || '').trim() || 'Locação de equipamentos'
+            issues.push(
+              'Item "' +
+                nomeNcm3 +
+                '" sem ' +
+                camposFaltN3.join(' e ') +
+                ' — não é possível transmitir NF-e. Preencha NCM/CFOP na tela da fatura (ou vincule um produto com NCM/CFOP ao item do contrato) e rode a rotina novamente.',
+            )
+          }
+        }
         return {
           valido: issues.length === 0,
           pendencias: issues,

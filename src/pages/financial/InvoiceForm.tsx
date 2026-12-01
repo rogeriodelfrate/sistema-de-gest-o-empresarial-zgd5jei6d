@@ -2010,6 +2010,17 @@ export default function InvoiceForm() {
                           </strong>
                         </span>
                       </div>
+                      {(!it.ncm || !it.cfop) && (
+                        <p className="text-[10px] font-semibold text-amber-800 flex items-center gap-1">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          Item sem{' '}
+                          {[!it.ncm ? 'NCM' : null, !it.cfop ? 'CFOP' : null]
+                            .filter(Boolean)
+                            .join(' e ')}
+                          : a rotina de contratos e a emissão da NF-e serão BLOQUEADAS até
+                          preencher.
+                        </p>
+                      )}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <div>
                           <Label className="text-[10px] text-slate-500 font-semibold">NCM</Label>
@@ -2023,7 +2034,7 @@ export default function InvoiceForm() {
                         <div>
                           <Label className="text-[10px] text-slate-500 font-semibold">CFOP</Label>
                           <Input
-                            value={it.cfop || '5.102'}
+                            value={it.cfop}
                             onChange={(e) => updateItem(idx, { cfop: e.target.value })}
                             placeholder="5.102"
                             className="h-7 text-[11px] bg-white font-mono"
