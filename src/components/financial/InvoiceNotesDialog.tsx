@@ -303,6 +303,11 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
         try {
           const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/consultar`, {
             method: 'GET',
+            // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token
+            // puro do SDK é rejeitado com 401 (padrão v0.0.871/872).
+            headers: {
+              Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+            },
           })
 
           const focusStatus = (res?.status || '').toLowerCase()
@@ -582,6 +587,10 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
         {
           method: 'DELETE',
           body: { justificativa: cancelReason.trim() },
+          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+          headers: {
+            Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+          },
         },
       )
 
@@ -678,6 +687,10 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
           body: {
             target_email: payloadTarget,
             email: payloadTarget,
+          },
+          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+          headers: {
+            Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
           },
         },
       )

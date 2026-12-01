@@ -204,6 +204,11 @@ export default function FiscalModule() {
       const res = await pb.send('/backend/v1/fiscal/test-connection', {
         method: 'POST',
         body: formData,
+        // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token
+        // puro do SDK é rejeitado com 401 (padrão v0.0.871/872).
+        headers: {
+          Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+        },
       })
 
       if (res.ok) {
@@ -278,6 +283,10 @@ export default function FiscalModule() {
       const res = await pb.send('/backend/v1/fiscal/emit', {
         method: 'POST',
         body: { invoice_id: invId },
+        // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+        headers: {
+          Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+        },
       })
 
       if (res.ok) {

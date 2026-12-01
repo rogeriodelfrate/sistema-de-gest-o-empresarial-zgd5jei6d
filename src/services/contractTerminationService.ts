@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 import { ClientResponseError } from 'pocketbase'
 
 // v0.0.662 — extrai a mensagem EXATA que o backend retornou (campo "error"
@@ -91,7 +92,12 @@ export const contractTerminationService = {
       const qs = `contrato_id=${encodeURIComponent(contratoId)}&data_final=${encodeURIComponent(dataFinal)}`
       return await pb.send<ContractTerminateSimulateResponse>(
         `/backend/v1/contracts/terminate-simulate?${qs}`,
-        { method: 'GET' },
+        {
+          method: 'GET',
+          // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token
+          // puro do SDK é rejeitado com 401 (padrão v0.0.871/872).
+          headers: { Authorization: getAuthBearerToken() },
+        },
       )
     } catch (err) {
       const msg = extrairMensagemErroBackend(err, 'Falha ao simular encerramento')
@@ -110,6 +116,8 @@ export const contractTerminationService = {
       return await pb.send<ContractTerminateResponse>('/backend/v1/contracts/terminate', {
         method: 'POST',
         body: request,
+        // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+        headers: { Authorization: getAuthBearerToken() },
       })
     } catch (err) {
       const msg = extrairMensagemErroBackend(err, 'Falha ao encerrar contrato')

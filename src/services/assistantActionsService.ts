@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 import { ProposalModel, CustomerModel, ProductModel } from '@/types/erp'
 import { getNextProposalNumber } from '@/services/proposalNumberService'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
@@ -442,6 +443,9 @@ export async function sendProposalEmailFromAssistant(params: {
         message: params.message,
         update_status: params.updateStatusToEnviada ?? true,
       },
+      // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token
+      // puro do SDK é rejeitado com 401 (padrão v0.0.871/872).
+      headers: { Authorization: getAuthBearerToken() },
     })
 
     const isOk = Boolean(res?.ok && res?.sent !== false)
@@ -565,6 +569,8 @@ export async function emitFiscalInvoiceFromAssistant(params: {
     const res = await pb.send('/backend/v1/fiscal/emit', {
       method: 'POST',
       body: { invoice_id: invoice.id },
+      // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+      headers: { Authorization: getAuthBearerToken() },
     })
 
     if (res.ok) {

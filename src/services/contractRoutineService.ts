@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 
 export interface ContractValidationItem {
   id: string
@@ -99,6 +100,9 @@ export const contractRoutineService = {
           body: {
             contrato_id: contratoId || '',
           },
+          // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token
+          // puro do SDK é rejeitado com 401 (padrão v0.0.871/872).
+          headers: { Authorization: getAuthBearerToken() },
         },
       )
       return res
@@ -131,6 +135,8 @@ export const contractRoutineService = {
           contrato_id: options?.contratoId || '',
           force: Boolean(options?.force),
         },
+        // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+        headers: { Authorization: getAuthBearerToken() },
       })
       return res
     } catch (err: any) {
@@ -156,6 +162,8 @@ export const contractRoutineService = {
         '/backend/v1/contracts/cleanup-empty-items',
         {
           method: 'POST',
+          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+          headers: { Authorization: getAuthBearerToken() },
         },
       )
       return res

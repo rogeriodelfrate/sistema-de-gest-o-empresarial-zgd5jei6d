@@ -62,6 +62,11 @@ export function FiscalRastreioSection() {
     try {
       const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/consultar`, {
         method: 'GET',
+        // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token
+        // puro do SDK é rejeitado com 401 (padrão v0.0.871/872).
+        headers: {
+          Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+        },
       })
       if (!res?.ok) throw new Error(res?.error || 'Erro na consulta do provedor.')
       setResultados((prev) => ({

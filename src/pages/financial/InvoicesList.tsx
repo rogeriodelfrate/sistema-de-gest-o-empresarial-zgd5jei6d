@@ -361,6 +361,11 @@ export default function InvoicesList({
         for (const ref of refs) {
           pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/consultar`, {
             method: 'GET',
+            // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token
+            // puro do SDK é rejeitado com 401 (padrão v0.0.871/872).
+            headers: {
+              Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+            },
           })
             .then((r) => {
               if (r && r.ok) {
@@ -698,7 +703,13 @@ export default function InvoicesList({
     // direto no site da prefeitura/SEFAZ, consultar o status real no provedor (Focus NFe).
     try {
       const checkRes = await pb
-        .send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/consultar`, { method: 'GET' })
+        .send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/consultar`, {
+          method: 'GET',
+          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+          headers: {
+            Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+          },
+        })
         .catch(() => null)
 
       const sitProvedor = (checkRes?.status || '').toLowerCase()
@@ -760,7 +771,13 @@ export default function InvoicesList({
     try {
       // 1. Checagem prévia na Focus NFe: se a nota já foi cancelada na prefeitura
       const checkRes = await pb
-        .send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/consultar`, { method: 'GET' })
+        .send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/consultar`, {
+          method: 'GET',
+          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+          headers: {
+            Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+          },
+        })
         .catch(() => null)
 
       const sitProvedor = (checkRes?.status || '').toLowerCase()
@@ -792,6 +809,10 @@ export default function InvoicesList({
       const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/cancelar`, {
         method: 'DELETE',
         body: { justificativa: cancelReason.trim() },
+        // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+        headers: {
+          Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+        },
       })
 
       if (res && res.ok) {
@@ -870,6 +891,10 @@ export default function InvoicesList({
       const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/cce`, {
         method: 'POST',
         body: { correcao: cceText.trim() },
+        // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+        headers: {
+          Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+        },
       })
 
       if (res && res.ok) {
@@ -907,6 +932,10 @@ export default function InvoicesList({
         `/backend/v1/fiscal/nfe/${encodeURIComponent(numProvedor)}/consultar`,
         {
           method: 'GET',
+          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+          headers: {
+            Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+          },
         },
       )
 

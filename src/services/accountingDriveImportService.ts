@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getAuthBearerToken } from '@/lib/authedRequest'
 import type { AccountingInvoiceTipo } from '@/types/erp'
 
 export type DriveScanItemStatus =
@@ -90,8 +91,11 @@ export interface DriveImportConfirmResponse {
  */
 export async function checkDriveStatus(): Promise<DriveStatusResponse> {
   try {
+    // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token puro
+    // do SDK é rejeitado com 401 (padrão v0.0.871/872).
     const res = await pb.send<DriveStatusResponse>('/backend/v1/accounting/drive-status', {
       method: 'GET',
+      headers: { Authorization: getAuthBearerToken() },
     })
     return res
   } catch (err: unknown) {
@@ -110,6 +114,8 @@ export async function scanDriveAccountingFiles(competencia?: string): Promise<Dr
   const query = competencia ? `?competencia=${encodeURIComponent(competencia)}` : ''
   const res = await pb.send<DriveScanResponse>(`/backend/v1/accounting/drive-scan${query}`, {
     method: 'GET',
+    // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+    headers: { Authorization: getAuthBearerToken() },
   })
   return res
 }
@@ -127,6 +133,8 @@ export async function confirmDriveImport(
       body: JSON.stringify(payload),
       headers: {
         'Content-Type': 'application/json',
+        // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+        Authorization: getAuthBearerToken(),
       },
     },
   )

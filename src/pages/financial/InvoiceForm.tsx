@@ -708,6 +708,11 @@ export default function InvoiceForm() {
       const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/cancelar`, {
         method: 'DELETE',
         body: { justificativa: cancelReason.trim() },
+        // Rotas custom com $apis.requireAuth exigem "Bearer <token>" — o token
+        // puro do SDK é rejeitado com 401 (padrão v0.0.871/872).
+        headers: {
+          Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+        },
       })
 
       if (res && res.ok) {
@@ -754,6 +759,10 @@ export default function InvoiceForm() {
       const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/cce`, {
         method: 'POST',
         body: { correcao: cceText.trim() },
+        // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+        headers: {
+          Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+        },
       })
 
       if (res && res.ok) {
@@ -832,6 +841,10 @@ export default function InvoiceForm() {
     try {
       const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/consultar`, {
         method: 'GET',
+        // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+        headers: {
+          Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+        },
       })
 
       if (res && res.ok) {
