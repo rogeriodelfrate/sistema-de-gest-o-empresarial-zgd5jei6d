@@ -625,9 +625,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       if (isItemFrete(it)) continue
       const ncmClean = cleanDigits(it.ncm)
       const cfopClean = cleanDigits(it.cfop)
-      // Locação de bens móveis (CFOP 5658/6558, CST 40): NCM não se aplica à locação
-      // (mesma regra do payload em itemsNfe, codigo_ncm vazio) — exige só o CFOP próprio.
-      if (cfopClean === '5658' || cfopClean === '6558') continue
+      // Locação de bens móveis (CFOP 5949/6949, CST 40 — v0.0.878: 5658/6558 são
+      // do grupo de COMBUSTÍVEIS, rejeição SEFAZ 660; legado 5658/6558 continua
+      // aceito): NCM não se aplica à locação (mesma regra do payload em itemsNfe,
+      // codigo_ncm vazio) — exige só o CFOP próprio.
+      if (
+        cfopClean === '5949' ||
+        cfopClean === '6949' ||
+        cfopClean === '5658' ||
+        cfopClean === '6558'
+      )
+        continue
       if (!ncmClean || ncmClean.length !== 8) {
         return {
           valido: false,
@@ -2758,21 +2766,31 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
 
       const itemsNfe = listaProdComFrete.map((it, idx) => {
-        // RODADA 4 — item de LOCAÇÃO de bens móveis (CFOP 5658 intra-UF / 6558 interestadual,
+        // RODADA 4 — item de LOCAÇÃO de bens móveis (CFOP 5949 intra-UF / 6949 interestadual,
         // nascido fixo na origem no cron): sai como NF-e com CST 40 (ICMS não incidente),
         // SEM NCM, e NUNCA recebe alíquota interestadual — alíquota é só para venda de produto.
+        // v0.0.878: 5658/6558 são do grupo de COMBUSTÍVEIS e a SEFAZ rejeita a nota de
+        // locação com erro 660 — RC 3848/2014 Sefaz-SP manda usar 5949/6949 ("outra saída
+        // de mercadoria não especificada"), com a descrição da operação nas informações
+        // complementares. Compatibilidade: item legado já gravado com 5658/6558 é
+        // RECONHECIDO como locação e convertido para 5949/6949 na transmissão.
         const cfopBrutoItemEmit = cleanDigits(it.cfop)
         // NOTA (rodada 5): invoice_items NÃO tem campo is_locacao (campo real de fatura é
-        // invoice_tipo_locacao, e o item do cron já nasce com CFOP 5658/6558 persistido).
+        // invoice_tipo_locacao, e o item do cron já nasce com CFOP 5949/6949 persistido).
         // it.is_locacao aqui é sempre undefined/inerte — a cobertura real do item de
-        // locação nesta rota é o CFOP 5658/6558 persistido na origem. Lógica validada
-        // mantida sem alteração.
+        // locação nesta rota é o CFOP 5949/6949 persistido na origem (e o legado
+        // 5658/6558, convertido aqui). Lógica validada mantida sem alteração.
         const ehItemLocacaoEmit =
-          it.is_locacao === true || cfopBrutoItemEmit === '5658' || cfopBrutoItemEmit === '6558'
+          it.is_locacao === true ||
+          cfopBrutoItemEmit === '5658' ||
+          cfopBrutoItemEmit === '6558' ||
+          cfopBrutoItemEmit === '5949' ||
+          cfopBrutoItemEmit === '6949'
         let finalCfop = getCfopForItem(it.cfop, isInterestadual, tipoContribuinteIcms)
         if (ehItemLocacaoEmit) {
-          // locação NUNCA passa pelo resolvedor de venda (5658 viraria 6658)
-          finalCfop = isInterestadual ? '6558' : '5658'
+          // locação NUNCA passa pelo resolvedor de venda (5658 viraria 6658;
+          // legado 5658/6558 é convertido para 5949/6949)
+          finalCfop = isInterestadual ? '6949' : '5949'
         }
         if (isInterestadual && !finalCfop.startsWith('6')) {
           throw new Error(
@@ -2902,6 +2920,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           : ` - Vencimento: ${vencFormatados}`
 
       let infoComplementarCompleta = `${dadosBancariosStr}${vencimentoTexto}`
+
+      // v0.0.878 — REMESSA DE BEM DO ATIVO PARA LOCAÇÃO: quando o item sai com
+      // CFOP 5949/6949 ("outra saída de mercadoria não especificada", RC 3848/2014
+      // Sefaz-SP), a descrição da operação vai nas INFORMAÇÕES COMPLEMENTARES.
+      // Idempotente: não duplica se o texto já estiver presente.
+      const REMESSA_LOCACAO_TEXTO = 'Remessa de bem do ativo para locação'
+      const temItemLocacaoNfe =
+        typeof itemsNfe !== 'undefined' &&
+        Array.isArray(itemsNfe) &&
+        itemsNfe.some((iL) => iL && (iL.cfop === '5949' || iL.cfop === '6949'))
+      if (temItemLocacaoNfe && infoComplementarCompleta.indexOf(REMESSA_LOCACAO_TEXTO) === -1) {
+        infoComplementarCompleta = REMESSA_LOCACAO_TEXTO + '\n' + infoComplementarCompleta
+      }
 
       // "OBSERVAÇÕES DA NOTA" (v0.0.673): observação da proposta/OS + dados
       // bancários resumidos vão para os DADOS ADICIONAIS da NF-e. O texto de

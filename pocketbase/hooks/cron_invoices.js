@@ -637,9 +637,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     //    notas-servico-agrupadas-por-codigo-lc116) — UMA NFS-e POR CÓDIGO LC 116
     //    EXATO (14.01 ≠ 14.06 ≠ 14.06.01); itens SEM código não quebram grupo.
     // 2) CFOP de locação de bens móveis na ORIGEM: todo item de locação gerado
-    //    aqui NASCE com CFOP 5658 (intra-SP) ou 6558 (interestadual, UF cliente
+    //    aqui NASCE com CFOP 5949 (intra-SP) ou 6949 (interestadual, UF cliente
     //    ≠ SP) e SEM NCM (locação não é mercadoria — SV 31/STF). Estrutural:
     //    vale para TODOS os contratos com locação, não só CON-006/CON-007.
+    //    (v0.0.878: 5658/6558 pertencem ao grupo de COMBUSTÍVEIS e a SEFAZ
+    //    rejeita com erro 660 — RC 3848/2014 Sefaz-SP manda usar 5949/6949.)
     // =========================================================================
     const cronChaveLc116Servico = function (it) {
       if (!it) return ''
@@ -692,7 +694,13 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         ufCli = (cliente && cliente.getString ? cliente.getString('uf') : '') || ''
       } catch (_) {}
       ufCli = String(ufCli).trim().substring(0, 2).toUpperCase()
-      return ufCli && ufCli !== 'SP' ? '6558' : '5658'
+      // v0.0.878: 5658/6558 são CFOP do grupo de COMBUSTÍVEIS (5.651–5.658) e
+      // a SEFAZ rejeita a nota de locação com erro 660 ("CFOP de combustível e
+      // não informado grupo de combustível"). Para saída de bem em locação não
+      // existe CFOP específico — usa 5949/6949 ("outra saída de mercadoria não
+      // especificada"), conforme RC 3848/2014 Sefaz-SP, com a descrição da
+      // operação nas informações complementares.
+      return ufCli && ufCli !== 'SP' ? '6949' : '5949'
     }
 
     // v0.0.616 — separação manutenção × locação em contratos mistos:
@@ -1429,7 +1437,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         // incluir_servicos_locacao também gera a NF-e de LOCAÇÃO na mesma
         // competência — DOIS documentos: NFS-e (só o valor de serviço; ISS somente
         // na base de serviço — regra no painel Combinados) + NF-e de locação
-        // (CFOP 5658/6558 na origem, sem NCM).
+        // (CFOP 5949/6949 na origem, sem NCM — v0.0.878: 5658/6558 são de
+        // combustível e a SEFAZ rejeita com erro 660).
         let vLocExtra = 0
         let incluirLocExtra = false
         try {
@@ -5647,7 +5656,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           ufCli = (cliente && cliente.getString ? cliente.getString('uf') : '') || ''
         } catch (_) {}
         ufCli = String(ufCli).trim().substring(0, 2).toUpperCase()
-        return ufCli && ufCli !== 'SP' ? '6558' : '5658'
+        // v0.0.878: 5658/6558 são do grupo de COMBUSTÍVEIS (erro SEFAZ 660 na
+        // locação) — RC 3848/2014 Sefaz-SP manda usar 5949/6949 para remessa de
+        // bem do ativo para locação.
+        return ufCli && ufCli !== 'SP' ? '6949' : '5949'
       }
       // Mesma fonte de UF que a emissão (tomadorPayload.endereco.uf ← cliente.getString('uf'))
       const clienteCronRR =
@@ -8035,8 +8047,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         const itemsNfe = itensMateriaisComFrete.map((it, idx) => {
           // RODADA 4 — item de LOCAÇÃO de bens móveis nasce com CFOP fixo na origem:
-          // 5658 (intra-SP) / 6558 (interestadual). Locação NUNCA passa pelo resolvedor
-          // de venda (5658 viraria 6658) e sai com CST 40, SEM NCM e SEM aliquota_icms
+          // 5949 (intra-SP) / 6949 (interestadual) — v0.0.878: 5658/6558 são do grupo
+          // de COMBUSTÍVEIS (rejeição SEFAZ 660; RC 3848/2014 Sefaz-SP manda usar
+          // 5949/6949 "outra saída de mercadoria não especificada"). Locação NUNCA
+          // passa pelo resolvedor de venda e sai com CST 40, SEM NCM e SEM aliquota_icms
           // (alíquota interestadual é só para venda de produto — rodada 3).
           const ehItemLocacaoCron =
             it.is_locacao === true ||
@@ -8044,7 +8058,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             invoice.getBool('invoice_tipo_locacao') === true
           let itemCfop = it.cfop
           if (ehItemLocacaoCron) {
-            itemCfop = isInterCron ? '6558' : '5658'
+            itemCfop = isInterCron ? '6949' : '5949'
           } else if (typeof globalThis.__resolveCfopForOperation === 'function') {
             itemCfop = globalThis.__resolveCfopForOperation({
               cfopBase: itemCfop,
@@ -8185,6 +8199,24 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             invoice.getFloat('valor_produtos') || invoice.getFloat('valor') - freteTotalCron,
           valor_frete: freteTotalCron,
           modalidade_frete: freteTotalCron > 0 ? 0 : 9,
+          // v0.0.878 — REMESSA DE BEM DO ATIVO PARA LOCAÇÃO (RC 3848/2014 Sefaz-SP):
+          // CFOP 5949/6949 "outra saída de mercadoria não especificada" exige a
+          // descrição da operação nas informações complementares.
+          informacoes_adicionais_contribuinte: (function () {
+            let temLoc = false
+            if (Array.isArray(itemsNfe)) {
+              for (let il = 0; il < itemsNfe.length; il++) {
+                if (
+                  itemsNfe[il] &&
+                  (itemsNfe[il].cfop === '5949' || itemsNfe[il].cfop === '6949')
+                ) {
+                  temLoc = true
+                  break
+                }
+              }
+            }
+            return temLoc ? 'Remessa de bem do ativo para locação' : ''
+          })(),
           items: itemsNfe,
           numero: String(usedNfeNum),
           serie: String(usedNfeSerie),
