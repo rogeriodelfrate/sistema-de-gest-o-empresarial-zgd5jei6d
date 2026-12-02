@@ -498,6 +498,72 @@ routerAdd(
         delete payload.valor_iss
       }
 
+      // ---------- v0.0.879 — GUARDA cNBS/7220 INLINE (causa raiz provada) ----------
+      // Log real 2026-12-01/02: [NFSE_SUBSTITUTIVA][FOCUS_RECUSOU] HTTP 422
+      // erro_validacao_schema "43:0: ERROR: Element cNBS: This element is not expected".
+      // Causa: o payload da substitutiva levava `codigo_nbs` cru à Focus. As guardas
+      // canônicas (lib_nfse_nacional / route_provider_emit) que removeriam este campo
+      // NUNCA carregam na VM do JSVM (funções top-level de outro hook não são visíveis
+      // dentro do callback — mesmo modo de falha provado em v0.0.585), então os
+      // `typeof X === 'function'` abaixo avaliam false e NADA é limpado. Na emissão
+      // NORMAL (route_provider_emit, provada funcionando) a limpeza é INLINE: para
+      // emitente optante do Simples Nacional (opSimpNac=3, sem grupo IBS/CBS) o XSD do
+      // Ambiente Nacional NÃO espera <cNBS> nem o grupo totTrib/IBSTot/IBS-CBS — o
+      // payload transmitido não pode contê-los. Espelha-se AQUI a mesma limpeza inline.
+      var proibidasCnbsSubst = [
+        'codigo_nbs',
+        'totTrib',
+        'tot_trib',
+        'totTribSN',
+        'tot_trib_sn',
+        'IBSTot',
+        'ibsTot',
+        'indTotTrib',
+        'indicador_total_tributacao',
+        'percentual_total_tributos_federais',
+        'percentual_total_tributos_estaduais',
+        'percentual_total_tributos_municipais',
+        'valor_total_tributos_federais',
+        'valor_total_tributos_estaduais',
+        'valor_total_tributos_municipais',
+        'valor_total_tributos',
+        'ibs_cbs_classificacao_tributaria',
+        'ibs_cbs_situacao_tributaria',
+      ]
+      var removidasCnbsSubst = []
+      for (var gCnbs = 0; gCnbs < proibidasCnbsSubst.length; gCnbs++) {
+        var kCnbs = proibidasCnbsSubst[gCnbs]
+        if (Object.prototype.hasOwnProperty.call(payload, kCnbs)) {
+          removidasCnbsSubst.push(kCnbs)
+          delete payload[kCnbs]
+        }
+      }
+      if (removidasCnbsSubst.length > 0) {
+        console.log(
+          '[NFSE_SUBSTITUTIVA][GUARDA_CNBS] removidas do payload antes da transmissão: ' +
+            removidasCnbsSubst.join(', '),
+        )
+      }
+      // totTrib é obrigatório no XSD (CHOICE com EXATAMENTE UM filho) e, para ME/EPP do
+      // Simples, o filho é pTotTribSN (percentual_total_tributos_simples_nacional) — a
+      // emissão normal garante isso no builder inline (route_provider_emit); sem ele a DPS
+      // nasce sem totTrib e o XSD rejeita (erro 5103 "Missing child element"). indTotTrib
+      // NUNCA vai (rejeição E0712). Mesma fonte de alíquota da emissão normal.
+      if (!payload.percentual_total_tributos_simples_nacional) {
+        var pctSnSubst = 2.0
+        try {
+          if (fs && fs.getFloat('aliquota_simples')) pctSnSubst = fs.getFloat('aliquota_simples')
+          else if (cs && cs.getFloat('aliquota_simples'))
+            pctSnSubst = cs.getFloat('aliquota_simples')
+        } catch (_) {}
+        payload.percentual_total_tributos_simples_nacional = Math.round(pctSnSubst * 100) / 100
+      }
+      // Canonização E0160 (idêntica ao sanitizarPayloadNfseNacional INLINE da emissão
+      // normal): opSimpNac da DPS vai como STRING '3' (Optante ME/SME) — número/ausente
+      // fazia a DPS nascer opSimpNac=1 e a SEFAZ rejeitar com E0160.
+      payload.codigo_opcao_simples_nacional = '3'
+      payload.optante_simples_nacional = '3'
+
       // Tributos federais/Reforma Tributária (IBS/CBS) — builder canônico, se disponível
       try {
         // v0.0.846: canonização E0160 — opSimpNacEnum fixo em '3' (ME/EPP optante do
