@@ -466,6 +466,19 @@ routerAdd(
         item_lista_servico: itemListaServico || '',
         codigo_indicador_operacao: cIndOp,
         indicador_destinatario: 0,
+        // ---- v0.0.880 — grupo cServ: filhos OBRIGATÓRIOS que a substitutiva omitia ----
+        // Erro real provado (REC-099, 02/12 23:01, Focus HTTP 422 erro_validacao_schema):
+        // "41:0: ERROR: Element '{...}cServ': Missing child element(s)". Na emissão NORMAL
+        // (route_provider_emit, provada funcionando) o cServ sai completo; aqui faltava
+        // xDescServ (descricao_servico) — filho OBRIGATÓRIO de cServ — e os campos planos
+        // que o builder da emissão normal garante (situacao_tributaria_pis_cofins,
+        // finalidade_emissao, consumidor_final). O JSVM não carrega funções de outros
+        // hooks, então a ausência de buildNfseNacionalTributoCampos era silenciosa e a DPS
+        // saía sem xDescServ. Espelhado INLINE, mesma forma/ordem da emissão normal:
+        descricao_servico: novaDiscriminacao.substring(0, 2000),
+        finalidade_emissao: '0',
+        consumidor_final: 0,
+        situacao_tributaria_pis_cofins: '01',
 
         // ---- SUBSTITUIÇÃO (Padrão Nacional): referência à NFS-e original ----
         // campo plano Focus = chave de acesso da NFS-e substituída (subst/chaveAcessoNFS-eSubstituida)
@@ -558,6 +571,92 @@ routerAdd(
         } catch (_) {}
         payload.percentual_total_tributos_simples_nacional = Math.round(pctSnSubst * 100) / 100
       }
+      // v0.0.881 — aliquota_simples (alíquota efetiva TOTAL do Simples, Anexo III via RBT12)
+      // espelhada EXATAMENTE da emissão normal (calcularAliquotaSimplesAnexoIII,
+      // route_provider_emit 719–789): mesma tabela LC 123/2006 LC 155/2016, mesma fórmula
+      // [ (RBT12 * alíquota nominal) − parcela a deduzir ] / RBT12, piso 6%, mesmo fallback
+      // 6.0. A substitutiva antes mandava o pTotTribSN (2%) no lugar — divergência sem razão
+      // fiscal que fazia o cServ/trib da substitutiva nascer diferente do da nota original.
+      if (!payload.aliquota_simples) {
+        var aliquotaSimplesTotalSubst = 6.0
+        try {
+          var TABELA_ANEXO_III_SUBST = [
+            { limiteSuperior: 180000.0, aliquotaNominal: 0.06, deducao: 0.0, percentualIss: 33.5 },
+            {
+              limiteSuperior: 360000.0,
+              aliquotaNominal: 0.112,
+              deducao: 9360.0,
+              percentualIss: 32.0,
+            },
+            {
+              limiteSuperior: 720000.0,
+              aliquotaNominal: 0.135,
+              deducao: 17640.0,
+              percentualIss: 32.5,
+            },
+            {
+              limiteSuperior: 1800000.0,
+              aliquotaNominal: 0.16,
+              deducao: 35640.0,
+              percentualIss: 32.5,
+            },
+            {
+              limiteSuperior: 3600000.0,
+              aliquotaNominal: 0.21,
+              deducao: 125640.0,
+              percentualIss: 33.5,
+            },
+            {
+              limiteSuperior: 4800000.0,
+              aliquotaNominal: 0.33,
+              deducao: 648000.0,
+              percentualIss: 0.0,
+            },
+          ]
+          var rbt12Subst = 0
+          var lancSubst = $app.findRecordsByFilter(
+            'accounting_invoices',
+            'valor_total > 0',
+            '-competencia',
+            500,
+            0,
+          )
+          if (Array.isArray(lancSubst)) {
+            for (var lSubst = 0; lSubst < lancSubst.length; lSubst++) {
+              rbt12Subst += lancSubst[lSubst].getFloat('valor_total') || 0
+            }
+          }
+          var faixaSubst = TABELA_ANEXO_III_SUBST[0]
+          for (var fSubst = 0; fSubst < TABELA_ANEXO_III_SUBST.length; fSubst++) {
+            if (rbt12Subst <= TABELA_ANEXO_III_SUBST[fSubst].limiteSuperior) {
+              faixaSubst = TABELA_ANEXO_III_SUBST[fSubst]
+              break
+            }
+          }
+          if (
+            rbt12Subst > TABELA_ANEXO_III_SUBST[TABELA_ANEXO_III_SUBST.length - 1].limiteSuperior
+          ) {
+            faixaSubst = TABELA_ANEXO_III_SUBST[TABELA_ANEXO_III_SUBST.length - 1]
+          }
+          var aliquotaEfetivaSubst = faixaSubst.aliquotaNominal
+          if (rbt12Subst > 180000.0 && faixaSubst.deducao > 0) {
+            aliquotaEfetivaSubst =
+              (rbt12Subst * faixaSubst.aliquotaNominal - faixaSubst.deducao) / rbt12Subst
+          }
+          if (aliquotaEfetivaSubst < 0.06) aliquotaEfetivaSubst = 0.06
+          aliquotaSimplesTotalSubst = Number((aliquotaEfetivaSubst * 100).toFixed(2))
+        } catch (_) {}
+        payload.aliquota_simples = aliquotaSimplesTotalSubst
+      }
+      console.log(
+        '[NFSE_SUBSTITUTIVA][PROVA_TRIB] aliquota_simples=' +
+          payload.aliquota_simples +
+          ', percentual_total_tributos_simples_nacional=' +
+          payload.percentual_total_tributos_simples_nacional +
+          ', descricao_servico presente=' +
+          Object.prototype.hasOwnProperty.call(payload, 'descricao_servico') +
+          ' (espelhado da emissão normal)',
+      )
       // Canonização E0160 (idêntica ao sanitizarPayloadNfseNacional INLINE da emissão
       // normal): opSimpNac da DPS vai como STRING '3' (Optante ME/SME) — número/ausente
       // fazia a DPS nascer opSimpNac=1 e a SEFAZ rejeitar com E0160.
