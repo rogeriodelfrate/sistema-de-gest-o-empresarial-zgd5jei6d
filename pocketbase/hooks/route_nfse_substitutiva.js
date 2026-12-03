@@ -235,6 +235,82 @@ routerAdd(
       if (!itemListaServico)
         itemListaServico = (invoice.getString('codigo_servico_municipal') || '').trim()
 
+      // ---------- 2c. Descrição DISCRIMINADA da substitutiva (v0.0.888 — causa raiz do
+      // texto omitido): o body.nova_discriminacao do modal trazia só a linha genérica
+      // "Referente à Proposta Comercial ... | NFS-e de Serviços enviada à Focus NFe ..." e
+      // o detalhamento do item (quantidade, nome, valores) e o local de execução ficavam
+      // FORA do xDescServ — a nota saía só com a descrição genérica do CNAE. A descrição
+      // final passa a ser montada AQUI, dos REGISTROS gravados (nada inventado):
+      // itens da fatura original (invoice_items) + endereco_execucao (client_addresses) +
+      // a linha "Referente à Proposta..." (nova_discriminacao, preservada). Sem itens
+      // localizáveis, mantém o comportamento anterior (só novaDiscriminacao).
+      var descrItensPartesSubst = []
+      try {
+        const itensDesc = $app.findRecordsByFilter(
+          'invoice_items',
+          `fatura = "${invoice.id}"`,
+          'created',
+          50,
+          0,
+        )
+        for (let d = 0; d < itensDesc.length; d++) {
+          const itD = itensDesc[d]
+          const nomeD = (itD.getString('nome_item') || '').trim()
+          if (!nomeD) continue
+          const qtdD = itD.getFloat('quantidade') || 0
+          const subD = itD.getFloat('subtotal') || 0
+          const uniD = itD.getFloat('preco_unitario') || 0
+          // Mesma forma do texto correto da nota original: "4x Substituição de câmera
+          // existente (R$ 480,00)"; com preço unitário > 0 e qtd > 1 o valor de CADA
+          // unidade entra também ("R$ 120,00 cada").
+          const valTxtD =
+            uniD > 0 && qtdD > 1
+              ? '(R$ ' +
+                uniD.toFixed(2).replace('.', ',') +
+                ' cada — R$ ' +
+                subD.toFixed(2).replace('.', ',') +
+                ' no total)'
+              : '(R$ ' + subD.toFixed(2).replace('.', ',') + ')'
+          descrItensPartesSubst.push(String(qtdD) + 'x ' + nomeD + ' ' + valTxtD)
+        }
+      } catch (_) {}
+      var localExecSubst = ''
+      try {
+        const endIdSubst = (invoice.getString('endereco_execucao') || '').trim()
+        if (endIdSubst) {
+          const endRecSubst = $app.findRecordById('client_addresses', endIdSubst)
+          if (endRecSubst) {
+            localExecSubst = String(
+              endRecSubst.getString('titulo') ||
+                endRecSubst.getString('nome') ||
+                endRecSubst.getString('descricao') ||
+                endRecSubst.getString('apelido') ||
+                '',
+            ).trim()
+          }
+        }
+      } catch (_) {}
+      const textoItensSubst = descrItensPartesSubst.join('; ')
+      var descricaoFinalSubst = ''
+      if (textoItensSubst) {
+        descricaoFinalSubst =
+          textoItensSubst + (localExecSubst ? ' — Local da execução: ' + localExecSubst : '')
+      }
+      if (novaDiscriminacao) {
+        descricaoFinalSubst = descricaoFinalSubst
+          ? descricaoFinalSubst + ' | ' + novaDiscriminacao
+          : novaDiscriminacao
+      }
+      if (!descricaoFinalSubst) descricaoFinalSubst = novaDiscriminacao
+      console.log(
+        '[NFSE_SUBSTITUTIVA][DESCRICAO] texto discriminado montado dos registros da fatura (' +
+          descrItensPartesSubst.length +
+          ' itens, local "' +
+          localExecSubst +
+          '"): ' +
+          descricaoFinalSubst.substring(0, 300),
+      )
+
       // ---------- v0.0.846 — compensações espelhadas da emissão normal (route_provider_emit) ----------
       // já validadas na REC-099 nota 058 (14.06): cTribNacional 6 dígitos derivado do item
       // LC 116 (140601), NBS com fallback do builder canônico, item_lista_servico com
@@ -743,7 +819,7 @@ routerAdd(
         // finalidade_emissao, consumidor_final). O JSVM não carrega funções de outros
         // hooks, então a ausência de buildNfseNacionalTributoCampos era silenciosa e a DPS
         // saía sem xDescServ. Espelhado INLINE, mesma forma/ordem da emissão normal:
-        descricao_servico: novaDiscriminacao.substring(0, 2000),
+        descricao_servico: descricaoFinalSubst.substring(0, 2000),
         finalidade_emissao: '0',
         consumidor_final: 0,
         situacao_tributaria_pis_cofins: '01',
@@ -1195,7 +1271,7 @@ routerAdd(
         novaNota.set('valor', valorTotal)
         novaNota.set('valor_produtos', 0)
         novaNota.set('valor_servicos', valorTotal)
-        novaNota.set('observacoes', novaDiscriminacao.substring(0, 2000))
+        novaNota.set('observacoes', descricaoFinalSubst.substring(0, 2000))
         novaNota.set('provedor', 'focus_nfe')
         novaNota.set('numero_provedor', refSubst)
         novaNota.set(
