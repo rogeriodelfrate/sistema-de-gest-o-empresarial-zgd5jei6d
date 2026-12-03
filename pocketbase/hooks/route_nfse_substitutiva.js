@@ -1169,7 +1169,11 @@ routerAdd(
       }
 
       // ---------- 8b. GRAVAÇÃO PRÉVIA (v0.0.885): a fatura substitutiva é gravada ANTES
-      // do envio à Focus — status Pendente / status_servico Pendente, numero_provedor
+      // do envio à Focus — status Rascunho / status_servico Pendente (v0.0.887: o select
+      // status da coleção invoices NÃO aceita 'Pendente' — valores válidos provados:
+      // Rascunho|Emitida|Parcialmente Paga|Paga|Vencida|Cancelada; a semântica de
+      // "ainda não autorizada" fica no status_servico, que SIM aceita 'Pendente'),
+      // numero_provedor
       // = refSubst (a consulta em massa acha por numero_provedor exato), itens já
       // copiados, lancamento_financeiro_auto=false (receita já lançada pela original).
       const gravarFaturaSubst = function (statusEstado, statusServicoEstado, motivoTxt) {
@@ -1372,13 +1376,13 @@ routerAdd(
       let faturaSubstId = ''
       try {
         faturaSubstId = gravarFaturaSubst(
-          'Pendente',
+          'Rascunho',
           'Pendente',
           'Substitutiva criada ANTES do envio à Focus NFe — aguardando autorização do provedor. Justificativa: ' +
             justificativa,
         )
         console.log(
-          '[NFSE_SUBSTITUTIVA][PRE_GRAVACAO] fatura substitutiva gravada como Pendente ANTES do envio — id ' +
+          '[NFSE_SUBSTITUTIVA][PRE_GRAVACAO] fatura substitutiva gravada como Rascunho (status_servico Pendente) ANTES do envio — id ' +
             faturaSubstId +
             ', ref ' +
             refSubst,
@@ -1718,7 +1722,7 @@ routerAdd(
             refSubst +
             ' — fatura pré-criada id ' +
             faturaSubstId +
-            ' permanece Pendente: ' +
+            ' permanece Rascunho (status_servico Pendente): ' +
             rawResp.substring(0, 500),
         )
         // Se a resposta do Focus trouxer o ref/numero do provedor, reflete no registro
@@ -1741,7 +1745,7 @@ routerAdd(
           status: statusProvedor || 'processando_autorizacao',
           error: '',
           mensagem:
-            'Substitutiva aceita pelo provedor e em processamento de autorização. A fatura já está gravada no sistema (Pendente) e o sistema continuará acompanhando automaticamente.',
+            'Substitutiva aceita pelo provedor e em processamento de autorização. A fatura já está gravada no sistema (Rascunho — ainda não autorizada) e o sistema continuará acompanhando automaticamente.',
           ref_focus: refSubst,
           substituta_id: faturaSubstId,
           url_danfe: '/backend/v1/fiscal/nfe/' + encodeURIComponent(refSubst) + '/danfe',

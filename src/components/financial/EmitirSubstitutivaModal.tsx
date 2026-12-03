@@ -347,9 +347,9 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
             </p>
             <p className="leading-relaxed">
               O Focus NFe recebeu a nota e está processando a autorização. A fatura substitutiva
-              <strong> já está gravada no sistema</strong> (status Pendente) e o sistema consulta o
-              provedor automaticamente: quando a autorização sair, a nota é atualizada sozinha. Não
-              emita novamente para esta nota original.
+              <strong> já está gravada no sistema</strong> (status Rascunho — situação fiscal
+              Pendente) e o sistema consulta o provedor automaticamente: quando a autorização sair,
+              a nota é atualizada sozinha. Não emita novamente para esta nota original.
             </p>
             <p className="text-[11px] break-words opacity-80">
               status: processando_autorizacao
