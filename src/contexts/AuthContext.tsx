@@ -2,7 +2,13 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import pb from '@/lib/pocketbase/client'
 import { RecordModel } from 'pocketbase'
 import { PrivacyPolicyModel, EmployeeModel, CommissionPolicyModel } from '@/types/erp'
-import { getActivePrivacyPolicy, checkUserAcceptedPolicy } from '@/services/lgpdService'
+import {
+  getActivePrivacyPolicy,
+  checkUserAcceptedPolicy,
+  getPendingAcceptanceVersion,
+  retryPendingAcceptance,
+  clearPendingAcceptance,
+} from '@/services/lgpdService'
 import { PrivacyAcceptanceModal } from '@/components/privacy/PrivacyAcceptanceModal'
 import { CommissionAcceptanceModal } from '@/components/commission/CommissionAcceptanceModal'
 import {
@@ -1049,14 +1055,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const hasAccepted = await checkUserAcceptedPolicy(userId, activePolicy.versao)
       if (!hasAccepted) {
-        setPendingPolicy(activePolicy)
-        setShowPrivacyModal(true)
+        // Aceite marcado como pendente (gravação falhou antes)? Não reexige o modal:
+        // o usuário JÁ aceitou — tenta gravar em segundo plano e segue.
+        const pendingVersion = getPendingAcceptanceVersion()
+        if (pendingVersion === activePolicy.versao) {
+          // fire-and-forget: nunca bloqueia a entrada
+          void retryPendingAcceptance(userId).then((ok) => {
+            if (ok) clearPendingAcceptance(activePolicy.versao)
+          })
+          setPendingPolicy(activePolicy)
+          setShowPrivacyModal(false)
+        } else {
+          setPendingPolicy(activePolicy)
+          setShowPrivacyModal(true)
+        }
       } else {
         setPendingPolicy(activePolicy)
         setShowPrivacyModal(false)
+        clearPendingAcceptance(activePolicy.versao)
       }
     } catch (e) {
-      console.error('Erro ao verificar aceite da política de privacidade:', e)
+      // Fail-open: falha na verificação NUNCA bloqueia o acesso ao sistema
+      console.warn('Falha na verificação de aceite de privacidade (fail-open):', e)
+      setShowPrivacyModal(false)
+      setPendingPolicy(null)
     } finally {
       setHasCheckedPrivacy(true)
     }
@@ -1149,6 +1171,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, pass: string) => {
     await pb.collection('users').authWithPassword(email, pass)
     await refreshUser()
+    // Retry em segundo plano de aceite LGPD pendente (falha de gravação anterior)
+    if (pb.authStore.record?.id) {
+      void retryPendingAcceptance(pb.authStore.record.id)
+    }
   }
 
   const logout = () => {

@@ -74,7 +74,9 @@ export async function checkUserAcceptedPolicy(
 }
 
 /**
- * Registra o aceite do usuário para a versão vigente da política
+ * Registra o aceite do usuário para a versão vigente da política.
+ * Idempotente: se o create falhar mas o aceite já existir (corrida/reenvio),
+ * considera registrado. Em falha de validação, tenta payload mínimo.
  */
 export async function recordPolicyAcceptance(
   userId: string,
@@ -87,7 +89,82 @@ export async function recordPolicyAcceptance(
     user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
   }
 
-  return await pb.collection('privacy_acceptances').create<PrivacyAcceptanceModel>(payload)
+  try {
+    return await pb.collection('privacy_acceptances').create<PrivacyAcceptanceModel>(payload)
+  } catch (err) {
+    // Aceite já registrado anteriormente? Não é erro — considera registrado.
+    if (await checkUserAcceptedPolicy(userId, policyVersion)) {
+      const existing = await pb
+        .collection('privacy_acceptances')
+        .getFirstListItem<PrivacyAcceptanceModel>(
+          `user = "${userId}" && versao_termo = "${policyVersion}"`,
+        )
+      return existing
+    }
+    // Fallback: payload mínimo (sem user_agent), caso a validação rejeite campos opcionais.
+    return await pb.collection('privacy_acceptances').create<PrivacyAcceptanceModel>({
+      user: userId,
+      versao_termo: policyVersion,
+      data_aceite: new Date().toISOString(),
+    })
+  }
+}
+
+// ============================================================================
+// ACEITE PENDENTE — nunca bloquear o acesso por falha de gravação no backend
+// ============================================================================
+
+const PENDING_ACCEPTANCE_KEY = 'lgpd_aceite_pendente_v'
+
+/**
+ * Marca localmente que o usuário aceitou a versão X, mas a gravação no backend falhou.
+ */
+export function markPendingAcceptance(policyVersion: string): void {
+  try {
+    localStorage.setItem(PENDING_ACCEPTANCE_KEY, policyVersion)
+  } catch {
+    /* storage indisponível — segue sem flag */
+  }
+}
+
+/**
+ * Limpa a marca de aceite pendente quando a versão informada foi gravada com sucesso.
+ */
+export function clearPendingAcceptance(policyVersion: string): void {
+  try {
+    if (localStorage.getItem(PENDING_ACCEPTANCE_KEY) === policyVersion) {
+      localStorage.removeItem(PENDING_ACCEPTANCE_KEY)
+    }
+  } catch {
+    /* storage indisponível */
+  }
+}
+
+/**
+ * Versão com aceite pendente de gravação (ou null).
+ */
+export function getPendingAcceptanceVersion(): string | null {
+  try {
+    return localStorage.getItem(PENDING_ACCEPTANCE_KEY)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Tenta gravar em segundo plano um aceite pendente. Retorna true se não há
+ * pendência ou se a gravação foi concluída.
+ */
+export async function retryPendingAcceptance(userId: string): Promise<boolean> {
+  const version = getPendingAcceptanceVersion()
+  if (!version) return true
+  try {
+    await recordPolicyAcceptance(userId, version)
+    clearPendingAcceptance(version)
+    return true
+  } catch {
+    return false
+  }
 }
 
 // ============================================================================

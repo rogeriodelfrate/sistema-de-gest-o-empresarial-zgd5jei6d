@@ -12,7 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { ShieldCheck, LogOut, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { PrivacyPolicyModel } from '@/types/erp'
-import { recordPolicyAcceptance } from '@/services/lgpdService'
+import { recordPolicyAcceptance, markPendingAcceptance } from '@/services/lgpdService'
 import { useToast } from '@/hooks/use-toast'
 
 interface PrivacyAcceptanceModalProps {
@@ -44,16 +44,20 @@ export const PrivacyAcceptanceModal: React.FC<PrivacyAcceptanceModalProps> = ({
         title: 'Termo Aceito com Sucesso',
         description: `Política de Privacidade v${policy.versao} registrada em seu nome.`,
       })
-      onAccepted()
     } catch (err: unknown) {
-      console.error('Erro ao registrar aceite do termo:', err)
+      // REGRA PERMANENTE: a gravação do aceite NUNCA bloqueia o acesso.
+      // Marca aceite pendente localmente e segue — retry em segundo plano
+      // acontece no próximo login/refresh (retryPendingAcceptance).
+      console.error('Erro ao registrar aceite do termo (seguindo com aceite pendente):', err)
+      markPendingAcceptance(policy.versao)
       toast({
-        variant: 'destructive',
-        title: 'Erro ao registrar aceite',
-        description: 'Não foi possível registrar o aceite. Verifique a conexão e tente novamente.',
+        title: 'Aceite registrado localmente',
+        description:
+          'Você já pode usar o sistema. O registro no servidor será concluído automaticamente.',
       })
     } finally {
       setSubmitting(false)
+      onAccepted()
     }
   }
 
@@ -134,6 +138,7 @@ export const PrivacyAcceptanceModal: React.FC<PrivacyAcceptanceModalProps> = ({
               size="sm"
               disabled={!accepted || submitting}
               onClick={handleConfirm}
+              aria-busy={submitting}
               className="bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs sm:text-sm min-w-[140px]"
             >
               <CheckCircle2 className="w-4 h-4 mr-1.5" />
