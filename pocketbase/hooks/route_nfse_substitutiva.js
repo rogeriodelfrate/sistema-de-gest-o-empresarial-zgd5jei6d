@@ -155,8 +155,10 @@ routerAdd(
       // Já existe substitutiva em andamento/autorizada para esta original? (idempotência)
       // v0.0.889: substitutiva CANCELADA (autorizada e cancelada no provedor, ex.
       // REC-099-SUBST) NÃO bloqueia a reemissão — só estados "vivos" bloqueiam:
-      // Autorizada, Pendente/Processando, Rascunho, Erro/Rejeitada (podem ainda virar nota).
-      // Cancelada nunca bloqueia: o cancelamento foi o passo que liberou a reemissão.
+      // Autorizada, Pendente/Processando, Rascunho.
+      // v0.0.894: ESTADOS MORTOS nunca bloqueiam — Cancelada/Cancelado (nota existiu e
+      // foi cancelada) e Erro/Rejeitada (DPS rejeitada, nunca existiu; E0014 é definitivo).
+      // Rejeição confirmada ao vivo TAMBÉM normaliza o registro local p/ Cancelada/Erro.
       try {
         const existentes = $app.findRecordsByFilter(
           'invoices',
@@ -358,7 +360,21 @@ routerAdd(
                         motivoConsultaSubstViva =
                           'status desconhecido no Focus: "' + (statusFoco || 'vazio') + '"'
                       }
+                    } else if (resBloq && resBloq.statusCode === 404) {
+                      // v0.0.894 (PEÇA 2.3): ref INEXISTENTE no Focus — a nota NUNCA foi
+                      // recebida pelo provedor (pré-gravação feita e envio abortado). Não
+                      // há risco de duplicidade: reemissão liberada e registro local
+                      // normalizado p/ Cancelada/Erro (estado morto, valores válidos dos
+                      // selects) — nunca mais bloqueia nem exige consulta ao vivo.
+                      focuDizRejeitada = true
+                      motivoConsultaSubstViva =
+                        'HTTP 404 — ref inexistente no Focus (envio nunca consumado); estado morto'
                     } else {
+                      // v0.0.894 (PEÇA 2.3): consulta ao vivo devolveu corpo MAS com estado que
+                      // NÃO é autorizado e NÃO é cancelado/rejeitado (ex.: "processando", "erro
+                      // processando"). "processando_autorizacao" é estado transitório — reemissão
+                      // NÃO liberada (risco de duplicidade se a anterior ainda autorizar).
+                      // Tratamos como estado VIVO: bloqueio 409 mantido, com o estado real no motivo.
                       motivoConsultaSubstViva =
                         'HTTP ' +
                         (resBloq ? String(resBloq.statusCode) : 'sem resposta') +
@@ -423,6 +439,54 @@ routerAdd(
               }
               // (b) NÃO bloqueia — segue para a emissão da nova substitutiva.
             } else if (focuDizRejeitada) {
+              // v0.0.894 (PEÇA 2.3): rejeição confirmada ao vivo TAMBÉM NORMALIZA o registro
+              // local (Cancelada + Erro) — sem isso o estado morto persiste obsoleto e cada
+              // nova reemissão repete a consulta ao vivo (a rejeição é definitiva: a DPS
+              // rejeitada nunca vira nota).
+              try {
+                const subNormRej = $app.findRecordById('invoices', sub.id)
+                if (subNormRej) {
+                  const servAntesRej = subNormRej.getString('status_servico') || ''
+                  subNormRej.set('status', 'Cancelada')
+                  subNormRej.set('status_servico', 'Erro')
+                  var histRej = []
+                  try {
+                    var rawHR = subNormRej.getString('historico_status')
+                    if (rawHR) histRej.push.apply(histRej, JSON.parse(rawHR))
+                  } catch (_) {}
+                  if (!Array.isArray(histRej)) histRej = []
+                  histRej.unshift({
+                    data: new Date().toISOString(),
+                    usuario: e.auth ? e.auth.id : '',
+                    usuario_nome:
+                      (e.auth && (e.auth.getString('name') || e.auth.getString('email'))) ||
+                      'Substitutiva',
+                    status_anterior: servAntesRej,
+                    novo_status: 'Erro',
+                    motivo:
+                      'NORMALIZADO pela checagem de idempotência: REJEIÇÃO confirmada ao vivo no provedor fiscal (Focus NFe, ref ' +
+                      refSubstViva +
+                      ') — DPS rejeitada nunca vira nota (E0014); registro não volta a bloquear reemissão.',
+                  })
+                  subNormRej.set('historico_status', JSON.stringify(histRej.slice(0, 30)))
+                  $app.save(subNormRej)
+                  console.log(
+                    '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] registro local normalizado p/ Cancelada/Erro (id ' +
+                      sub.id +
+                      ', antes status_servico=' +
+                      servAntesRej +
+                      ') — rejeição confirmada ao vivo; nova emissão segue sem bloqueio.',
+                  )
+                }
+              } catch (errNormRej) {
+                console.error(
+                  '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] falha ao normalizar registro rejeitado (id ' +
+                    sub.id +
+                    '): ' +
+                    String(errNormRej && errNormRej.message ? errNormRej.message : errNormRej) +
+                    ' — a emissão segue mesmo assim.',
+                )
+              }
               console.log(
                 '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] rejeição confirmada ao vivo (id ' +
                   sub.id +

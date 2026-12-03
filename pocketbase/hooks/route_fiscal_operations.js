@@ -80,7 +80,13 @@ routerAdd(
       } catch (_) {}
 
       const ambiente = fs ? fs.getString('ambiente') || 'homologacao' : 'homologacao'
-      const isProducao = String(ambiente).toLowerCase() === 'producao'
+      // v0.0.894: aceita também 'produção' com acento — mesma normalização da
+      // substitutiva (route_nfse_substitutiva.js) e da emissão normal. Antes, ambiente
+      // gravado com acento casava homologacao e o cancelamento saía com o token de
+      // HOMOLOGAÇÃO numa nota de PRODUÇÃO (recusa 422 por token, não por prazo).
+      const isProducao =
+        String(ambiente).toLowerCase() === 'producao' ||
+        String(ambiente).toLowerCase() === 'produção'
       const token = fs
         ? isProducao
           ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
@@ -138,11 +144,20 @@ routerAdd(
 
       const cancelPayload = { justificativa: justificativa }
 
+      // v0.0.894: contexto completo no log — ambiente e endpoint exatos usados, para
+      // o próximo teste distinguir recusa por PRAZO (>24h NF-e) de recusa por TOKEN.
       console.log(
-        '[route_fiscal_operations] Cancelando nota:',
-        baseUrl + endpointCandidatosCancel[0],
-        'Motivo:',
-        justificativa,
+        '[CANCELAMENTO][INICIO] ref ' +
+          targetCancelRef +
+          ' | ambiente fiscal_settings: "' +
+          ambiente +
+          '" (isProducao=' +
+          isProducao +
+          ') | endpoint: ' +
+          baseUrl +
+          endpointCandidatosCancel[0] +
+          ' | motivo: ' +
+          justificativa,
       )
       let resFocus = null
       let respData = null
@@ -174,11 +189,18 @@ routerAdd(
         } catch (_) {
           respData = resFocus.json || {}
         }
+        // v0.0.894: RESPOSTA COMPLETA do Focus no log ([CANCELAMENTO][FOCUS_RESPOSTA]) —
+        // o body inteiro permite distinguir recusa de PRAZO (cancelamento extemporâneo,
+        // ex. "nota já não pode mais ser cancelada") de recusa de TOKEN/ambiente
+        // (401/403/422 com "não autorizada" para nota que ESTÁ autorizada). Sem retry:
+        // recusa por prazo não deve ser reenviada em loop.
         console.log(
-          '[route_fiscal_operations] Cancel response HTTP (' + endpoint + '):',
-          statusCode,
-          'Raw:',
-          String(resFocus.raw).substring(0, 400),
+          '[CANCELAMENTO][FOCUS_RESPOSTA] endpoint ' +
+            endpoint +
+            ' HTTP ' +
+            statusCode +
+            ' | body completo: ' +
+            String(resFocus.raw).substring(0, 4000),
         )
 
         if (statusCode === 200 || statusCode === 202) {
@@ -272,6 +294,27 @@ routerAdd(
 
       if (invoice) {
         invoice.set('status', finalInvoiceStatus)
+        // v0.0.894 (PEÇA 2.1): grava TAMBÉM o status de SERVIÇO — deixar 'Autorizada'
+        // obsoleto fez a checagem de idempotência da substitutiva classificar nota já
+        // cancelada como VIVA e devolver 409 indevido na reemissão (caso REC-099-SUBST).
+        if (finalInvoiceStatus === 'Cancelada') {
+          // Campo fiscal correto por tipo: NFS-e usa status_servico, NF-e usa
+          // status_produto (ambos aceitam 'Cancelado' no select — schema.json).
+          if (isServico) {
+            invoice.set('status_servico', 'Cancelado')
+          } else {
+            invoice.set('status_produto', 'Cancelado')
+          }
+        } else if (isBipartida && isIndividualPart) {
+          // Parte individual cancelada numa bipartida: a fatura segue 'Emitida'
+          // (a outra parte está ativa), mas a NOTA cancelada não pode ficar
+          // 'Autorizada' — a idempotência da substitutiva classificaria como viva.
+          if (isServico) {
+            invoice.set('status_servico', 'Cancelado')
+          } else {
+            invoice.set('status_produto', 'Cancelado')
+          }
+        }
         // Se cancelou a nota de serviço ou a nota inteira, estornar o lançamento financeiro automático
         if (finalInvoiceStatus === 'Cancelada') {
           invoice.set('lancamento_financeiro_auto', false)
