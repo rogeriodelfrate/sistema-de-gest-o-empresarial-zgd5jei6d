@@ -403,20 +403,22 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
         ')',
     )
     invDev.set('verificacao_status', '')
-    const histInicial = [
-      {
-        data: new Date().toISOString(),
-        status_anterior: '—',
-        novo_status: 'Rascunho',
-        motivo:
-          'Pré-gravação da devolução (' +
-          (modo === 'integral' ? 'integral' : 'parcial') +
-          ') da NF-e ' +
-          invoice.getString('numero') +
-          '. Envio pendente à Focus NFe.',
-      },
-    ]
-    invDev.set('historico_status', JSON.stringify(histInicial))
+    invDev.set(
+      'historico_status',
+      JSON.stringify([
+        {
+          data: new Date().toISOString(),
+          status_anterior: '—',
+          novo_status: 'Rascunho',
+          motivo:
+            'Pré-gravação da devolução (' +
+            (modo === 'integral' ? 'integral' : 'parcial') +
+            ') da NF-e ' +
+            invoice.getString('numero') +
+            '. Envio pendente à Focus NFe.',
+        },
+      ]),
+    )
     $app.save(invDev)
 
     // Itens da fatura de devolução (invoice_items)
@@ -602,7 +604,12 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
     ) {
       const msgErro = formatFocusError(data, 'Devolução rejeitada pelo provedor/SEFAZ.')
       invDev.set('status_produto', 'Erro')
-      const histErro = JSON.parse(invDev.getString('historico_status') || '[]')
+      var histErro = []
+      try {
+        var rawHE = invDev.getString('historico_status')
+        if (rawHE) histErro.push.apply(histErro, JSON.parse(rawHE))
+      } catch (_) {}
+      if (!Array.isArray(histErro)) histErro = []
       histErro.unshift({
         data: new Date().toISOString(),
         status_anterior: 'Pendente',
@@ -621,7 +628,12 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
       })
     }
     // processando_autorizacao e demais estados: pendência (202, painel amarelo no frontend)
-    const histPend = JSON.parse(invDev.getString('historico_status') || '[]')
+    var histPend = []
+    try {
+      var rawHP = invDev.getString('historico_status')
+      if (rawHP) histPend.push.apply(histPend, JSON.parse(rawHP))
+    } catch (_) {}
+    if (!Array.isArray(histPend)) histPend = []
     histPend.unshift({
       data: new Date().toISOString(),
       status_anterior: 'Pendente',
@@ -661,7 +673,12 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
           String(focusData.url_danfe || focusData.caminho_pdf_nota_fiscal),
         )
       }
-      const histAut = JSON.parse(invDevRec.getString('historico_status') || '[]')
+      const histAut = []
+      try {
+        var rawHA = invDevRec.getString('historico_status')
+        if (rawHA) histAut.push.apply(histAut, JSON.parse(rawHA))
+      } catch (_) {}
+      if (!Array.isArray(histAut)) histAut = []
       histAut.unshift({
         data: new Date().toISOString(),
         status_anterior: 'Pendente',
@@ -784,7 +801,12 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
       }
       // registra estorno também na fatura original
       try {
-        const histOrig = JSON.parse(invoiceOrig.getString('historico_status') || '[]')
+        var histOrig = []
+        try {
+          var rawHO = invoiceOrig.getString('historico_status')
+          if (rawHO) histOrig.push.apply(histOrig, JSON.parse(rawHO))
+        } catch (_) {}
+        if (!Array.isArray(histOrig)) histOrig = []
         histOrig.unshift({
           data: new Date().toISOString(),
           status_anterior: invoiceOrig.getString('status'),
@@ -914,7 +936,12 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao/consulta', (e) => {
       if (data.url_danfe || data.caminho_pdf_nota_fiscal) {
         invDev.set('url_provedor', String(data.url_danfe || data.caminho_pdf_nota_fiscal))
       }
-      const histAut = JSON.parse(invDev.getString('historico_status') || '[]')
+      var histAut = []
+      try {
+        var rawHA = invDev.getString('historico_status')
+        if (rawHA) histAut.push.apply(histAut, JSON.parse(rawHA))
+      } catch (_) {}
+      if (!Array.isArray(histAut)) histAut = []
       histAut.unshift({
         data: new Date().toISOString(),
         status_anterior: 'Pendente',
@@ -1017,7 +1044,12 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao/consulta', (e) => {
       focusStatus === 'reprovado'
     ) {
       invDev.set('status_produto', 'Erro')
-      const histErro = JSON.parse(invDev.getString('historico_status') || '[]')
+      var histErro = []
+      try {
+        var rawHE = invDev.getString('historico_status')
+        if (rawHE) histErro.push.apply(histErro, JSON.parse(rawHE))
+      } catch (_) {}
+      if (!Array.isArray(histErro)) histErro = []
       histErro.unshift({
         data: new Date().toISOString(),
         status_anterior: 'Pendente',

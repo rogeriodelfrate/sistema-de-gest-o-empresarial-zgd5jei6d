@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { toast } from 'src/hooks/use-toast'
-import { authedSend } from 'src/lib/authedRequest'
-import { Button } from 'src/components/ui/button'
+import { useToast } from '@/hooks/use-toast'
+import { authedSend } from '@/lib/authedRequest'
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -9,11 +9,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from 'src/components/ui/dialog'
-import { Input } from 'src/components/ui/input'
-import { Label } from 'src/components/ui/label'
-import { RadioGroup, RadioGroupItem } from 'src/components/ui/radio-group'
-import { Alert, AlertDescription, AlertTitle } from 'src/components/ui/alert'
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Table,
   TableBody,
@@ -21,12 +21,13 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from 'src/components/ui/table'
-import { CheckCircle2, Loader2, Undo2 } from 'src/components/ui/icons'
-import type { Invoice, InvoiceItem } from 'src/types/erp'
+} from '@/components/ui/table'
+import { CheckCircle2, Loader2, Undo2 } from 'lucide-react'
+import type { InvoiceModel, InvoiceItemModel } from '@/types/erp'
 
 interface Props {
-  invoice: Invoice | null
+  invoice: InvoiceModel | null
+  invoiceItems: InvoiceItemModel[]
   open: boolean
   onOpenChange: (open: boolean) => void
   onDevolucaoAutorizada?: () => void
@@ -44,19 +45,20 @@ function round2(v: number) {
   return Math.round((Number(v) || 0) * 100) / 100
 }
 
-function carregarItens(inv: Invoice): ItemDevolucao[] {
-  const itens: InvoiceItem[] = Array.isArray(inv.items) ? inv.items : []
+function carregarItens(inv: InvoiceModel, itensItem: InvoiceItemModel[]): ItemDevolucao[] {
+  const itens = Array.isArray(itensItem) ? itensItem : []
   return itens.map((it) => ({
     id: it.id,
-    nome: it.nome || it.descricao || 'Item',
+    nome: it.nome_item || 'Item',
     quantidadeOriginal: Number(it.quantidade) || 0,
-    precoUnitario: Number(it.precoUnitario || it.valorUnitario || it.preco_unitario || 0),
+    precoUnitario: Number(it.preco_unitario || 0),
     quantidade: '',
   }))
 }
 
 export function EmitirDevolucaoModal({
   invoice,
+  invoiceItems,
   open,
   onOpenChange,
   onDevolucaoAutorizada,
@@ -66,13 +68,15 @@ export function EmitirDevolucaoModal({
   const [enviando, setEnviando] = useState(false)
   const [pendencia, setPendencia] = useState<null | { numero: string }>(null)
   const [erros, setErros] = useState<Record<string, string>>({})
+  const { toast } = useToast()
 
   const resetar = useCallback(() => {
-    if (invoice) setItens(carregarItens(invoice))
+    setItens(carregarItens(invoice as InvoiceModel, invoiceItems))
     setModo('integral')
     setPendencia(null)
     setErros({})
-  }, [invoice])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoice, invoiceItems])
 
   useEffect(() => {
     if (open && invoice) resetar()

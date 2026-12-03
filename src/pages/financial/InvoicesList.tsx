@@ -45,6 +45,7 @@ import {
   FileSpreadsheet,
   MessageSquare,
   Send,
+  Undo2,
 } from 'lucide-react'
 import { Textarea } from '@/components/ui/textarea'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
@@ -67,6 +68,7 @@ import { extractCancelamentoInfo } from '@/services/invoiceCancelInfoService'
 import { LinkVerNotaNoFiscal } from '@/components/financial/LinkVerNotaNoFiscal'
 import { EnviarNotaDialog, EnviarNotaDialogInvoice } from '@/components/fiscal/EnviarNotaDialog'
 import { EmitirSubstitutivaModal } from '@/components/financial/EmitirSubstitutivaModal'
+import { EmitirDevolucaoModal } from '@/components/financial/EmitirDevolucaoModal'
 
 export type InvoicesListModo = 'fiscal' | 'financeiro'
 
@@ -276,6 +278,22 @@ export default function InvoicesList({
   const handleAbrirSubstitutiva = (inv: InvoiceModel) => {
     setInvoiceForSubstitutiva(inv)
     setSubstitutivaModalOpen(true)
+  }
+
+  // DEVOLUÇÃO/ESTORNO NF-e (finalidade 4) — modal sobre nota de PRODUTO autorizada
+  const [devolucaoModalOpen, setDevolucaoModalOpen] = useState(false)
+  const [invoiceForDevolucao, setInvoiceForDevolucao] = useState<InvoiceModel | null>(null)
+
+  const handleAbrirDevolucao = (inv: InvoiceModel) => {
+    setInvoiceForDevolucao(inv)
+    setDevolucaoModalOpen(true)
+  }
+
+  const handleDevolucaoServicoBloqueado = (inv: InvoiceModel) => {
+    toast({
+      title: 'Devolução não se aplica a nota de serviço',
+      description: `A NFS-e ${inv.numero} é de SERVIÇO: devolução/estorno (finalidade 4) só existe para NF-e de produto. Para serviço, o caminho é o cancelamento da nota (e reemissão via substitutiva, quando aplicável).`,
+    })
   }
 
   // Modal de Inconsistências da Pré-Emissão Unificada (Regra 3)
@@ -3101,6 +3119,43 @@ export default function InvoicesList({
                                 </Button>
                               ))}
 
+                            {/* 4.1 DEVOLUÇÃO/ESTORNO (finalidade 4) — somente NF-e de PRODUTO autorizada;
+                                para SERVIÇO o botão aparece bloqueado com aviso (caminho é cancelamento) */}
+                            {podeEmitir &&
+                              hasPermission('financeiro', 'editar') &&
+                              inv.numero_provedor &&
+                              !inv.numero_provedor.includes(';') &&
+                              (inv.tipo === 'produto' ? (
+                                inv.status_produto === 'Autorizada' ||
+                                inv.status_produto === 'autorizada' ||
+                                Boolean(inv.numero_nfe || inv.numero_nfe_oficial) ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleAbrirDevolucao(inv)}
+                                    className="h-7 px-2 text-xs border-orange-300 text-orange-900 bg-orange-50 hover:bg-orange-100 font-semibold"
+                                    title="Emitir NF-e de devolução (finalidade 4) referenciando esta nota — estorna financeiro e estoque proporcionalmente"
+                                  >
+                                    <Undo2 className="h-3 w-3 mr-1 text-orange-700" />
+                                    <span className="hidden xl:inline">
+                                      Emitir devolução (estorno)
+                                    </span>
+                                  </Button>
+                                ) : null
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled
+                                  onClick={() => handleDevolucaoServicoBloqueado(inv)}
+                                  className="h-7 px-2 text-xs border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed"
+                                  title="Devolução/estorno (finalidade 4) só se aplica a NF-e de PRODUTO. Para NFS-e de serviço, o caminho é o cancelamento da nota."
+                                >
+                                  <Undo2 className="h-3 w-3 mr-1 text-slate-300" />
+                                  <span className="hidden xl:inline">Devolução (N/A serviço)</span>
+                                </Button>
+                              ))}
+
                             {/* 5. Cancelar Nota Fiscal Inteira (para notas normais) */}
                             {inv.status !== 'Cancelada' &&
                               inv.numero_provedor &&
@@ -4629,6 +4684,20 @@ export default function InvoicesList({
           }}
           invoice={invoiceForSend}
           onEnviado={loadData}
+        />
+      )}
+
+      {/* DEVOLUÇÃO/ESTORNO NF-e (finalidade 4) — rota backend /backend/v1/fiscal/devolucao;
+          pré-grava Rascunho + status_produto Pendente, envia à Focus e estorna financeiro/estoque */}
+      {invoiceForDevolucao && (
+        <EmitirDevolucaoModal
+          open={devolucaoModalOpen}
+          onOpenChange={(open) => {
+            setDevolucaoModalOpen(open)
+            if (!open) setInvoiceForDevolucao(null)
+          }}
+          invoice={invoiceForDevolucao}
+          onDevolucaoAutorizada={() => loadData()}
         />
       )}
 
