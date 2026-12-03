@@ -3341,32 +3341,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       return false
     }
 
-    function gerarRefNovaPosRejeicao(tipo, refAnterior, existingRefsList) {
-      let n = (existingRefsList || []).length + 1
-      if (n < 2) n = 2
-      let candidate = refAnterior + '-' + n
-      let liveChecks = 0
-      while (liveChecks < 5 && n <= 20) {
-        if ((existingRefsList || []).indexOf(candidate) !== -1) {
-          n++
-          candidate = refAnterior + '-' + n
-          continue
-        }
-        const stCand = checkRefFocusStatus(candidate, tipo === 'servico')
-        liveChecks++
-        if (stCand && (stCand.status === 'nao_encontrado' || stCand.status === 'desconhecido')) {
-          break
-        }
-        // Candidate já conhecido pela Focus (qualquer status) → próximo sufixo
-        n++
-        candidate = refAnterior + '-' + n
-      }
-      if ((existingRefsList || []).indexOf(candidate) !== -1) {
-        candidate = refAnterior + '-' + Date.now().toString(36)
-      }
-      return candidate
-    }
-
     // Helper para escolher e reutilizar referência estável (evita criar ref nova a cada clique)
     // Se a última ref existente já estiver cancelada na Focus, gera nova ref estável para permitir reemissão
     function resolveStableRef(tipo, existingRefsList) {
@@ -3384,25 +3358,26 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         return lastCandidate
       }
       // v0.0.900: tentativa anterior rejeitada/erro → ref NOVA determinística (nunca reusar)
-      if (invoiceTemErroEvidencia(invoice, tipo) && stCheck.status !== 'processando_autorizacao') {
-        const refNovaRej = gerarRefNovaPosRejeicao(tipo, lastCandidate, existingRefsList)
-        reemissaoPosRejeicaoInfo = { refAnterior: lastCandidate, refNova: refNovaRej }
+      // CORREÇÃO ReferenceError (v0.0.905): este ponto só é alcançado quando NÃO há
+      // refs existentes (primeira emissão — ex. REC-120 bipartida), onde lastCandidate/
+      // stCheck NUNCA existiram (eram locais do ramo candidates.length > 0). Sem ref
+      // anterior extraível, ref nova determinística = baseRefNum + suffix + timestamp,
+      // o mesmo formato de primeira emissão já usado na linha do cancelado acima.
+      if (invoiceTemErroEvidencia(invoice, tipo)) {
+        const refNovaRej = baseRefNum + suffix + Date.now().toString(36)
+        reemissaoPosRejeicaoInfo = { refAnterior: null, refNova: refNovaRej }
         console.log(
-          '[route_provider_emit][REFERENCIA] Reemissão pós-rejeição detectada (evidência de erro/rejeição na fatura): ref anterior "' +
-            lastCandidate +
-            '" NÃO será reutilizada → nova ref "' +
+          '[route_provider_emit][REFERENCIA] Reemissão pós-rejeição SEM ref extraível na fatura (evidência de erro/rejeição): ref anterior inexistente → nova ref "' +
             refNovaRej +
             '" (fatura ' +
             invoice.getString('numero') +
             ', tipo ' +
             tipo +
-            ', status Focus da ref anterior: ' +
-            stCheck.status +
             ')',
         )
         return refNovaRej
       }
-      return lastCandidate
+      return baseRefNum + suffix + Date.now().toString(36)
     }
 
     const allExistingRefs = extractInvoiceRefs(invoice)
