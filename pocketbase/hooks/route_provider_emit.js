@@ -3204,6 +3204,72 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       return `A Focus NFe não respondeu a tempo para emissão da ${tipoDocDesc} (ref "${refDoc}") — a nota pode estar em processamento pela SEFAZ${checkDesc}`
     }
 
+    // =========================================================================
+    // v0.0.900 — REEMISSÃO DETERMINÍSTICA PÓS-REJEIÇÃO (fatura REC-0109-PRD)
+    // Reusar a MESMA referência do Focus numa reemissão de nota REJEITADA arrisca
+    // recusa de referência duplicada. Regras:
+    //  (1) evidência de rejeição/erro local (status_produto/status_servico 'Erro'
+    //      ou entrada de erro no historico_status) => ref SEMPRE nova e
+    //      determinística (sufixo -2, -3 ... limite 20, validada ao vivo na Focus);
+    //  (2) pendência REAL (status 'processando_autorizacao' ao vivo na Focus)
+    //      mantém o comportamento atual — ref reutilizada (idempotência);
+    //  (3) nota AUTORIZADA continua bloqueada pela trava pré-existente
+    //      (autorizadaNfeInfo/autorizadaNfseInfo) — intocada.
+    // =========================================================================
+    let reemissaoPosRejeicaoInfo = null
+
+    function invoiceTemErroEvidencia(invRecord, tipo) {
+      const statusField = tipo === 'servico' ? 'status_servico' : 'status_produto'
+      if (invRecord.getString(statusField) === 'Erro') return true
+      let hist = []
+      try {
+        const rawHist = invRecord.getString('historico_status')
+        if (rawHist) hist = JSON.parse(rawHist)
+      } catch (_) {}
+      if (!Array.isArray(hist)) return false
+      const limiteHist = Math.min(hist.length, 5)
+      for (let hIdx = 0; hIdx < limiteHist; hIdx++) {
+        const motivoH = String((hist[hIdx] && hist[hIdx].motivo) || '')
+        const marcaErro =
+          /recusada pela SEFAZ|Rejeição na SEFAZ|erro_autorizacao|rejeitado|SEFAZ\/Focus/i.test(
+            motivoH,
+          )
+        if (!marcaErro) continue
+        if (tipo === 'servico') {
+          if (/NFS-e/i.test(motivoH)) return true
+        } else {
+          if (/NF-e/i.test(motivoH)) return true
+        }
+      }
+      return false
+    }
+
+    function gerarRefNovaPosRejeicao(tipo, refAnterior, existingRefsList) {
+      let n = (existingRefsList || []).length + 1
+      if (n < 2) n = 2
+      let candidate = refAnterior + '-' + n
+      let liveChecks = 0
+      while (liveChecks < 5 && n <= 20) {
+        if ((existingRefsList || []).indexOf(candidate) !== -1) {
+          n++
+          candidate = refAnterior + '-' + n
+          continue
+        }
+        const stCand = checkRefFocusStatus(candidate, tipo === 'servico')
+        liveChecks++
+        if (stCand && (stCand.status === 'nao_encontrado' || stCand.status === 'desconhecido')) {
+          break
+        }
+        // Candidate já conhecido pela Focus (qualquer status) → próximo sufixo
+        n++
+        candidate = refAnterior + '-' + n
+      }
+      if ((existingRefsList || []).indexOf(candidate) !== -1) {
+        candidate = refAnterior + '-' + Date.now().toString(36)
+      }
+      return candidate
+    }
+
     // Helper para escolher e reutilizar referência estável (evita criar ref nova a cada clique)
     // Se a última ref existente já estiver cancelada na Focus, gera nova ref estável para permitir reemissão
     function resolveStableRef(tipo, existingRefsList) {
@@ -3220,7 +3286,26 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
         return lastCandidate
       }
-      return baseRefNum + suffix + Date.now().toString(36)
+      // v0.0.900: tentativa anterior rejeitada/erro → ref NOVA determinística (nunca reusar)
+      if (invoiceTemErroEvidencia(invoice, tipo) && stCheck.status !== 'processando_autorizacao') {
+        const refNovaRej = gerarRefNovaPosRejeicao(tipo, lastCandidate, existingRefsList)
+        reemissaoPosRejeicaoInfo = { refAnterior: lastCandidate, refNova: refNovaRej }
+        console.log(
+          '[route_provider_emit][REFERENCIA] Reemissão pós-rejeição detectada (evidência de erro/rejeição na fatura): ref anterior "' +
+            lastCandidate +
+            '" NÃO será reutilizada → nova ref "' +
+            refNovaRej +
+            '" (fatura ' +
+            invoice.getString('numero') +
+            ', tipo ' +
+            tipo +
+            ', status Focus da ref anterior: ' +
+            stCheck.status +
+            ')',
+        )
+        return refNovaRej
+      }
+      return lastCandidate
     }
 
     const allExistingRefs = extractInvoiceRefs(invoice)
@@ -4870,6 +4955,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     const reemissaoNote = isSplitInvoice
       ? ` (Reemissão individual da ${docTipoDesc} mantendo a outra metade)`
       : ''
+    // v0.0.900: número capturado ANTES de sobrescrever numero_nfe_oficial/numero_rps —
+    // preserva no histórico a numeração da tentativa rejeitada (nunca sobrescrever
+    // o registro da tentativa anterior).
+    let reemissaoPosRejeicaoNote = ''
+    if (reemissaoPosRejeicaoInfo && reemissaoPosRejeicaoInfo.refNova === refFocus) {
+      const numAnteriorRej =
+        invoice.getString('numero_nfe_oficial') || invoice.getString('numero_rps') || ''
+      reemissaoPosRejeicaoNote =
+        ` Reemissão pós-rejeição: ref anterior "${reemissaoPosRejeicaoInfo.refAnterior}" substituída por "${refFocus}".` +
+        (numAnteriorRej
+          ? ` Número registrado na tentativa rejeitada: ${numAnteriorRej} (preservado neste histórico).`
+          : '')
+    }
 
     const activeNumberingInfo = isServico ? nfseNumberingInfo : nfeNumberingInfo
     const activeMsgAvanco = activeNumberingInfo.avancoMensagem
@@ -4926,7 +5024,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         : 'Emissão Fiscal',
       status_anterior: invoice.getString('status') || 'Rascunho',
       novo_status: 'Emitida',
-      motivo: `Enviada com sucesso à Focus NFe (${ambiente}) com ref "${refFocus}". Tipo: ${docTipoDesc} (${isServico ? 'RPS ' + activeNumUsado : 'Nº ' + activeNumUsado}).${reemissaoNote} Status provedor: ${statusProvedor}.${avancoSingleSuffix}`,
+      motivo: `Enviada com sucesso à Focus NFe (${ambiente}) com ref "${refFocus}". Tipo: ${docTipoDesc} (${isServico ? 'RPS ' + activeNumUsado : 'Nº ' + activeNumUsado}).${reemissaoNote} Status provedor: ${statusProvedor}.${avancoSingleSuffix}${reemissaoPosRejeicaoNote}`,
     })
 
     invoice.set('status', 'Emitida')
@@ -5148,6 +5246,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     return e.json(200, {
       ok: true,
       divisao: isSplitInvoice,
+      reemissao_pos_rejeicao: reemissaoPosRejeicaoInfo
+        ? {
+            ref_anterior: reemissaoPosRejeicaoInfo.refAnterior,
+            ref_nova: reemissaoPosRejeicaoInfo.refNova,
+          }
+        : null,
       message: `${docTipoDesc} enviada com sucesso à Focus NFe (${ambiente})! Ref: ${refFocus}${activeMsgAvanco ? ' ' + activeMsgAvanco : ''}`,
       ref_gerada: refFocus,
       numero_provedor: isSplitInvoice ? newCombinedProvedor : refFocus,
