@@ -1072,9 +1072,12 @@ export default function InvoicesList({
       return true
     // Desdobramento real apenas com filho de nota verdadeira (NF-e de materiais
     // ou NFS-e de serviços emitida de verdade); recebível não conta.
+    // NFS-e substitutiva NÃO é desdobramento: é documento fiscal próprio (nasce
+    // Rascunho + 'Pendente' e tem linha e botões próprios na listagem).
     return invoices.some(
       (child) =>
         child.fatura_pai === inv.id &&
+        (child as any).substitutiva !== true &&
         !isRecebivel(child) &&
         (child.nota_divisao === 'desdobrada_produto' ||
           child.nota_divisao === 'desdobrada_servico' ||
@@ -1093,10 +1096,12 @@ export default function InvoicesList({
   }
 
   const getSplitBlockStatus = (inv: InvoiceModel, bloco: 'produto' | 'servico') => {
-    // 1. Procurar filho com fatura_pai (recebível nunca é bloco de nota)
+    // 1. Procurar filho com fatura_pai (recebível nunca é bloco de nota;
+    //    substitutiva também não — é documento fiscal próprio, não bloco da mãe)
     const child = invoices.find(
       (c) =>
         c.fatura_pai === inv.id &&
+        (c as any).substitutiva !== true &&
         !isRecebivel(c) &&
         ((bloco === 'produto' &&
           (c.nota_divisao === 'desdobrada_produto' || c.tipo === 'produto')) ||
@@ -1745,10 +1750,15 @@ export default function InvoicesList({
       filtered.filter((i) => isBipartidaMae(i) && !isBipartidaFilha(i)).map((i) => i.id),
     )
 
+    // NFS-e SUBSTITUTIVA nunca é "filha de desdobramento": é documento fiscal em
+    // processamento próprio (nasce Rascunho + status_servico 'Pendente') e PRECISA
+    // ter linha própria na listagem — é onde ficam os botões Consultar / Ver PDF.
+    const isSubstitutiva = (i: InvoiceModel) => (i as any).substitutiva === true
+
     // Mapeamento de filhas por ID da fatura-mãe
     const childrenByMaeId = new Map<string, InvoiceModel[]>()
     filtered.forEach((inv) => {
-      if (inv.fatura_pai && maeIds.has(inv.fatura_pai)) {
+      if (inv.fatura_pai && maeIds.has(inv.fatura_pai) && !isSubstitutiva(inv)) {
         const list = childrenByMaeId.get(inv.fatura_pai) || []
         list.push(inv)
         childrenByMaeId.set(inv.fatura_pai, list)
@@ -1757,7 +1767,8 @@ export default function InvoicesList({
 
     filtered.forEach((inv) => {
       // Se for filha de uma mãe já presente, pulamos aqui pois será inserida logo após a mãe se expandida
-      if (inv.fatura_pai && maeIds.has(inv.fatura_pai)) {
+      // (exceto substitutiva: sempre com linha própria — botões de consulta/PDF)
+      if (inv.fatura_pai && maeIds.has(inv.fatura_pai) && !isSubstitutiva(inv)) {
         return
       }
 
