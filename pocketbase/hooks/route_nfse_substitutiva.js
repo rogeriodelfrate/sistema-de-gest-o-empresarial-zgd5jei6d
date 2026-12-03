@@ -27,6 +27,16 @@
  * ordenação, assert de payload limpo, alíquota Anexo III) agora vivem INLINE dentro
  * deste callback — cópias fiéis de route_provider_emit.js — e são CHAMADAS DIRETAMENTE.
  *
+ * v0.0.885 — A FATURA SUBSTITUTIVA NASCE ANTES DO ENVIO (causa raiz do "cancelou"):
+ *   a rota antiga transmitia ao Focus PRIMEIRO e gravava o registro da fatura DEPOIS
+ *   (só no ramo autorizada). Com o Focus aceitando (processando_autorizacao) e nenhum
+ *   registro local, a consulta em massa (route_nfe_consultar.js) dava "no rows" e o
+ *   fluxo fazia rollback — o usuário via "cancelou". Agora o registro é gravado como
+ *   Pendente ANTES do $http.send (numero_provedor=refSubst, itens copiados,
+ *   lancamento_financeiro_auto=false) e cada estado do Focus o ATUALIZA:
+ *   autorizada→Emitida/Autorizada, rejeitada→Cancelada/Erro+motivo, cancelada→
+ *   Cancelado/Cancelado+motivo, processando→permanece Pendente (nunca apagar).
+ *
  * Endpoint público: POST /backend/v1/fiscal/nfse/substitutiva
  *   body: {
  *     invoice_id: string        — id da nota original AUTORIZADA
@@ -1158,6 +1168,142 @@ routerAdd(
         })
       }
 
+      // ---------- 8b. GRAVAÇÃO PRÉVIA (v0.0.885): a fatura substitutiva é gravada ANTES
+      // do envio à Focus — status Pendente / status_servico Pendente, numero_provedor
+      // = refSubst (a consulta em massa acha por numero_provedor exato), itens já
+      // copiados, lancamento_financeiro_auto=false (receita já lançada pela original).
+      const gravarFaturaSubst = function (statusEstado, statusServicoEstado, motivoTxt) {
+        const invoicesCol = $app.findCollectionByNameOrId('invoices')
+        const novaNota = new Record(invoicesCol)
+        novaNota.set('numero', (invoice.getString('numero') || '') + '-SUBST')
+        novaNota.set('cliente', invoice.getString('cliente'))
+        novaNota.set('data_emissao', new Date().toISOString().slice(0, 10))
+        novaNota.set('data_vencimento', invoice.getString('data_vencimento'))
+        novaNota.set('carteira', invoice.getString('carteira'))
+        novaNota.set('link_os', invoice.getString('link_os'))
+        novaNota.set('link_proposta', invoice.getString('link_proposta'))
+        novaNota.set('link_orcamento', invoice.getString('link_orcamento'))
+        novaNota.set('contrato_id', invoice.getString('contrato_id'))
+        novaNota.set('endereco_execucao', invoice.getString('endereco_execucao'))
+        novaNota.set('fatura_pai', invoice.id)
+        novaNota.set('nota_divisao', 'substitutiva')
+        novaNota.set('tipo', 'servico')
+        novaNota.set('valor', valorTotal)
+        novaNota.set('valor_produtos', 0)
+        novaNota.set('valor_servicos', valorTotal)
+        novaNota.set('observacoes', novaDiscriminacao.substring(0, 2000))
+        novaNota.set('provedor', 'focus_nfe')
+        novaNota.set('numero_provedor', refSubst)
+        novaNota.set(
+          'url_provedor',
+          '/backend/v1/fiscal/nfe/' + encodeURIComponent(refSubst) + '/danfe',
+        )
+        novaNota.set('status', statusEstado)
+        novaNota.set('status_servico', statusServicoEstado)
+        novaNota.set('numero_rps', String(proxRps))
+        novaNota.set('serie_rps', String(serieRps))
+        novaNota.set('substituindo_id', invoice.id)
+        novaNota.set('substitutiva', true)
+        novaNota.set('lancamento_financeiro_auto', false)
+        novaNota.set(
+          'financeiro_status_detalhe',
+          'NFS-e SUBSTITUTIVA da ' +
+            (invoice.getString('numero') || invoice.id) +
+            ' — mesmo valor e mesmo código de serviço, apenas o texto da discriminação mudou. Sem novo lançamento financeiro (receita já lançada pela original).',
+        )
+        novaNota.set(
+          'historico_status',
+          JSON.stringify([
+            {
+              data: new Date().toISOString(),
+              usuario: e.auth.id,
+              usuario_nome:
+                (e.auth && (e.auth.getString('name') || e.auth.getString('email'))) ||
+                'Substitutiva',
+              status_anterior: '—',
+              novo_status: statusServicoEstado,
+              motivo: motivoTxt,
+            },
+          ]),
+        )
+        $app.save(novaNota)
+        // Itens da original copiados JÁ NA CRIAÇÃO (mesmos códigos fiscais)
+        try {
+          const itensCol = $app.findCollectionByNameOrId('invoice_items')
+          const itensPre = $app.findRecordsByFilter(
+            'invoice_items',
+            `fatura = "${invoice.id}"`,
+            'created',
+            50,
+            0,
+          )
+          for (let i = 0; i < itensPre.length; i++) {
+            const src = itensPre[i]
+            const novoItem = new Record(itensCol)
+            novoItem.set('fatura', novaNota.id)
+            novoItem.set('nome_item', src.getString('nome_item'))
+            novoItem.set('quantidade', src.getFloat('quantidade'))
+            novoItem.set('preco_unitario', src.getFloat('preco_unitario'))
+            novoItem.set('subtotal', src.getFloat('subtotal'))
+            novoItem.set('codigo_emissao', src.getString('codigo_emissao'))
+            novoItem.set('codigo_municipal', src.getString('codigo_municipal'))
+            novoItem.set('cnae', src.getString('cnae'))
+            novoItem.set('lc116', src.getString('lc116'))
+            novoItem.set('lc116_codigo6', src.getString('lc116_codigo6'))
+            $app.save(novoItem)
+          }
+        } catch (_) {}
+        return novaNota.id
+      }
+
+      // ---------- 8c. ATUALIZAÇÃO do registro pré-criado (v0.0.885): mesmo mecanismo dos
+      // ramos de estado — muda o status do registro JÁ gravado, nunca apaga, nunca cria
+      // duplicata. Devolve o Record atualizado (ou null se o registro não existir mais).
+      const atualizarFaturaSubst = function (
+        faturaSubstIdArg,
+        statusEstadoArg,
+        statusServicoArg,
+        motivoTxtArg,
+      ) {
+        let faturaSubst = null
+        try {
+          faturaSubst = $app.findRecordById('invoices', faturaSubstIdArg)
+        } catch (_) {
+          faturaSubst = null
+        }
+        if (!faturaSubst) {
+          console.error(
+            '[NFSE_SUBSTITUTIVA][ATUALIZACAO] fatura substitutiva pré-criada não encontrada (id ' +
+              String(faturaSubstIdArg || '') +
+              ') — estado ' +
+              statusServicoArg +
+              ' NÃO gravado no registro.',
+          )
+          return null
+        }
+        const statusAnteriorCapturado = faturaSubst.getString('status_servico') || ''
+        faturaSubst.set('status', statusEstadoArg)
+        faturaSubst.set('status_servico', statusServicoArg)
+        var histUpd = []
+        try {
+          var rawHU = faturaSubst.getString('historico_status')
+          if (rawHU) histUpd.push.apply(histUpd, JSON.parse(rawHU))
+        } catch (_) {}
+        if (!Array.isArray(histUpd)) histUpd = []
+        histUpd.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth.id,
+          usuario_nome:
+            (e.auth && (e.auth.getString('name') || e.auth.getString('email'))) || 'Substitutiva',
+          status_anterior: statusAnteriorCapturado,
+          novo_status: statusServicoArg,
+          motivo: motivoTxtArg,
+        })
+        faturaSubst.set('historico_status', JSON.stringify(histUpd.slice(0, 30)))
+        $app.save(faturaSubst)
+        return faturaSubst
+      }
+
       // ---------- 9. Envio real à Focus (/v2/nfsen) ----------
       // CAUSA RAIZ PROVADA (v0.0.875, erro do usuário "Focus NFe recusou a substitutiva
       // (HTTP 401)"): esta rota lia o token de $os.getenv('FOCUS_NFE_TOKEN') — env var que
@@ -1218,6 +1364,34 @@ routerAdd(
       }
       const authHeader = 'Basic ' + base64EncodeUtf8(token + ':')
 
+      // ---------- 8d. GRAVAÇÃO ANTES DO ENVIO (v0.0.885): a chamada real acontece aqui,
+      // JÁ DEPOIS da validação do token (se o token não existe, nada é gravado nem
+      // enviado — sem fatura Pendente órfã que nenhuma consulta resolveria). Se a
+      // gravação falhar, o envio NÃO acontece (sem registro local = sem consulta em
+      // massa = sem rollback "cancelou").
+      let faturaSubstId = ''
+      try {
+        faturaSubstId = gravarFaturaSubst(
+          'Pendente',
+          'Pendente',
+          'Substitutiva criada ANTES do envio à Focus NFe — aguardando autorização do provedor. Justificativa: ' +
+            justificativa,
+        )
+        console.log(
+          '[NFSE_SUBSTITUTIVA][PRE_GRAVACAO] fatura substitutiva gravada como Pendente ANTES do envio — id ' +
+            faturaSubstId +
+            ', ref ' +
+            refSubst,
+        )
+      } catch (errPreGrav) {
+        return negar(
+          500,
+          'Falha ao gravar a fatura substitutiva ANTES do envio à Focus: ' +
+            String(errPreGrav && errPreGrav.message ? errPreGrav.message : errPreGrav) +
+            ' — envio NÃO realizado.',
+        )
+      }
+
       let res
       try {
         res = $http.send({
@@ -1237,6 +1411,24 @@ routerAdd(
           '[NFSE_SUBSTITUTIVA][FOCUS_FALHA_COM] ' +
             String(errHttp && errHttp.message ? errHttp.message : errHttp),
         )
+        // v0.0.885: registro pré-criado fica como Erro com o motivo (a Focus NÃO chegou a
+        // receber o envio — permanecer Pendente enganaria o usuário/consulta em massa).
+        if (faturaSubstId) {
+          try {
+            atualizarFaturaSubst(
+              faturaSubstId,
+              'Cancelada',
+              'Erro',
+              'Falha de COMUNICAÇÃO com a Focus NFe (envio não recebido pelo provedor): ' +
+                String(errHttp && errHttp.message ? errHttp.message : errHttp),
+            )
+          } catch (errUpdCom) {
+            console.error(
+              '[NFSE_SUBSTITUTIVA][ATUALIZACAO_FALHA] falha_com: ' +
+                String(errUpdCom && errUpdCom.message ? errUpdCom.message : errUpdCom),
+            )
+          }
+        }
         return e.json(502, {
           ok: false,
           error:
@@ -1441,6 +1633,23 @@ routerAdd(
           invoice.set('historico_status', JSON.stringify(hist.slice(0, 30)))
           $app.save(invoice)
         } catch (_) {}
+        // v0.0.885: ATUALIZA o registro pré-criado com a rejeição + motivo (nunca apagar)
+        if (faturaSubstId) {
+          try {
+            atualizarFaturaSubst(
+              faturaSubstId,
+              'Cancelada',
+              'Erro',
+              'Substitutiva REJEITADA pela Focus NFe / Prefeitura: ' +
+                (mensagemRejeicaoSubst || rawResp.substring(0, 500)),
+            )
+          } catch (errUpdRej) {
+            console.error(
+              '[NFSE_SUBSTITUTIVA][ATUALIZACAO_FALHA] rejeitada: ' +
+                String(errUpdRej && errUpdRej.message ? errUpdRej.message : errUpdRej),
+            )
+          }
+        }
         console.error(
           '[NFSE_SUBSTITUTIVA][FOCUS_RECUSOU] HTTP ' +
             res.statusCode +
@@ -1469,6 +1678,22 @@ routerAdd(
       }
 
       if (estadoFinal === 'cancelada') {
+        // v0.0.885: ATUALIZA o registro pré-criado com o cancelamento + motivo (nunca apagar)
+        if (faturaSubstId) {
+          try {
+            atualizarFaturaSubst(
+              faturaSubstId,
+              'Cancelada',
+              'Cancelado',
+              'Substitutiva CANCELADA no provedor fiscal (Focus NFe): ' + rawResp.substring(0, 500),
+            )
+          } catch (errUpdCanc) {
+            console.error(
+              '[NFSE_SUBSTITUTIVA][ATUALIZACAO_FALHA] cancelada: ' +
+                String(errUpdCanc && errUpdCanc.message ? errUpdCanc.message : errUpdCanc),
+            )
+          }
+        }
         return e.json(502, {
           ok: false,
           estado: 'cancelada',
@@ -1479,28 +1704,46 @@ routerAdd(
       }
 
       if (estadoFinal !== 'autorizada') {
-        // v0.0.884: pendência EXPLÍCITA e distinta de erro — o Focus aceitou o envio e a
-        // prefeitura ainda processa mesmo após as consultas automáticas. O frontend trata
-        // esse estado com re-consulta própria (não é falha vermelha).
-        console.error(
+        // v0.0.884/885: pendência EXPLÍCITA — o Focus aceitou o envio e a prefeitura ainda
+        // processa mesmo após as consultas automáticas. NÃO é erro: a fatura substitutiva
+        // já está gravada no passo 8b (Pendente) e a consulta em massa a atualiza sozinha.
+        // Resposta ok:true + status 'processando_autorizacao' — o modal (v0.0.882) exibe
+        // isso como pendência em andamento (amarelo), nunca erro vermelho; sem rollback.
+        console.warn(
           '[NFSE_SUBSTITUTIVA][PENDENTE] Focus aceitou o envio mas NÃO autorizou após consultas (estado ' +
             estadoFinal +
             ', status ' +
             (statusProvedor || 'desconhecido') +
             ') — ref ' +
             refSubst +
-            ' : ' +
+            ' — fatura pré-criada id ' +
+            faturaSubstId +
+            ' permanece Pendente: ' +
             rawResp.substring(0, 500),
         )
+        // Se a resposta do Focus trouxer o ref/numero do provedor, reflete no registro
+        var refProvedorResposta = String(
+          (dataFocus && (dataFocus.ref || dataFocus.ref_nfe || dataFocus.numero)) || '',
+        ).trim()
+        if (refProvedorResposta && faturaSubstId && refProvedorResposta !== refSubst) {
+          try {
+            var faturaPendRef = $app.findRecordById('invoices', faturaSubstId)
+            if (faturaPendRef) {
+              faturaPendRef.set('numero_provedor', refProvedorResposta)
+              $app.save(faturaPendRef)
+            }
+          } catch (_) {}
+        }
         return e.json(202, {
-          ok: false,
+          ok: true,
           pendente: true,
           estado: 'processando',
           status: statusProvedor || 'processando_autorizacao',
           error: '',
           mensagem:
-            'Substitutiva aceita pelo provedor e em processamento de autorização. O sistema continuará acompanhando automaticamente.',
+            'Substitutiva aceita pelo provedor e em processamento de autorização. A fatura já está gravada no sistema (Pendente) e o sistema continuará acompanhando automaticamente.',
           ref_focus: refSubst,
+          substituta_id: faturaSubstId,
           url_danfe: '/backend/v1/fiscal/nfe/' + encodeURIComponent(refSubst) + '/danfe',
           detalhes: dataFocus,
         })
@@ -1514,69 +1757,55 @@ routerAdd(
       )
       const urlPdf = String((dataFocus && (dataFocus.pdf || dataFocus.url_pdf || '')) || '')
 
-      // ---------- 10. Gravar a SUBSTITUTIVA como nova fatura filha + marcar original ----------
+      // ---------- 10. ATUALIZAR a SUBSTITUTIVA PRÉ-CRIADA (v0.0.885 — sem duplicar fatura):
+      // o registro nasceu no passo 8b (Pendente) ANTES do envio; aqui apenas o estado muda.
       try {
-        const invoicesCol = $app.findCollectionByNameOrId('invoices')
-        const novaNota = new Record(invoicesCol)
-        novaNota.set('numero', (invoice.getString('numero') || '') + '-SUBST')
-        novaNota.set('cliente', invoice.getString('cliente'))
-        novaNota.set('data_emissao', new Date().toISOString().slice(0, 10))
-        novaNota.set('data_vencimento', invoice.getString('data_vencimento'))
-        novaNota.set('carteira', invoice.getString('carteira'))
-        novaNota.set('link_os', invoice.getString('link_os'))
-        novaNota.set('link_proposta', invoice.getString('link_proposta'))
-        novaNota.set('link_orcamento', invoice.getString('link_orcamento'))
-        novaNota.set('contrato_id', invoice.getString('contrato_id'))
-        novaNota.set('endereco_execucao', invoice.getString('endereco_execucao'))
-        novaNota.set('fatura_pai', invoice.id)
-        novaNota.set('nota_divisao', 'substitutiva')
-        novaNota.set('tipo', 'servico')
-        novaNota.set('valor', valorTotal)
-        novaNota.set('valor_produtos', 0)
-        novaNota.set('valor_servicos', valorTotal)
-        novaNota.set('observacoes', novaDiscriminacao.substring(0, 2000))
-        novaNota.set('provedor', 'focus_nfe')
-        novaNota.set('numero_provedor', refSubst)
-        novaNota.set(
-          'url_provedor',
-          '/backend/v1/fiscal/nfe/' + encodeURIComponent(refSubst) + '/danfe',
-        )
+        let novaNota = null
+        try {
+          novaNota = $app.findRecordById('invoices', faturaSubstId)
+        } catch (_) {
+          novaNota = null
+        }
+        if (!novaNota) {
+          // Segurança extrema (não deveria ocorrer — 8b grava antes do envio): recria já
+          // autorizada para NUNCA perder uma nota que a Focus autorizou.
+          const idRecriada = gravarFaturaSubst(
+            'Emitida',
+            'Autorizada',
+            'Substitutiva AUTORIZADA pela Focus — registro pré-criado não encontrado, recriado já autorizada. Justificativa: ' +
+              justificativa,
+          )
+          novaNota = $app.findRecordById('invoices', idRecriada)
+        }
+        const statusAnteriorSubst = novaNota.getString('status_servico') || 'Pendente'
         novaNota.set('status', 'Emitida')
         novaNota.set('status_servico', 'Autorizada')
-        novaNota.set('numero_rps', String(proxRps))
-        novaNota.set('serie_rps', String(serieRps))
+        novaNota.set('numero_provedor', refSubst)
         if (numNfseOficial) novaNota.set('numero_nfse', numNfseOficial)
         if (chaveAcessoSubst) novaNota.set('chave_acesso_nfse', chaveAcessoSubst)
         if (urlPdf) novaNota.set('url_pdf_provedor', urlPdf)
-        novaNota.set('substituindo_id', invoice.id)
-        novaNota.set('substitutiva', true)
-        novaNota.set('lancamento_financeiro_auto', false)
-        novaNota.set(
-          'financeiro_status_detalhe',
-          'NFS-e SUBSTITUTIVA da ' +
+        var histSubst = []
+        try {
+          var rawHS = novaNota.getString('historico_status')
+          if (rawHS) histSubst.push.apply(histSubst, JSON.parse(rawHS))
+        } catch (_) {}
+        if (!Array.isArray(histSubst)) histSubst = []
+        histSubst.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth.id,
+          usuario_nome:
+            (e.auth && (e.auth.getString('name') || e.auth.getString('email'))) || 'Substitutiva',
+          status_anterior: statusAnteriorSubst,
+          novo_status: 'Autorizada',
+          motivo:
+            'Substitutiva AUTORIZADA pela Focus em substituição à nota ' +
             (invoice.getString('numero') || invoice.id) +
-            ' — mesmo valor e mesmo código de serviço, apenas o texto da discriminação mudou. Sem novo lançamento financeiro (receita já lançada pela original).',
-        )
-        novaNota.set(
-          'historico_status',
-          JSON.stringify([
-            {
-              data: new Date().toISOString(),
-              usuario: e.auth.id,
-              usuario_nome: e.auth.getString('name') || e.auth.getString('email') || 'Substitutiva',
-              status_anterior: '—',
-              novo_status: 'Autorizada',
-              motivo:
-                'Substitutiva emitida em substituição à nota ' +
-                (invoice.getString('numero') || invoice.id) +
-                ' (ref Focus ' +
-                refOriginal +
-                '). Justificativa: ' +
-                justificativa,
-            },
-          ]),
-        )
-
+            ' (ref Focus ' +
+            refOriginal +
+            '). Justificativa: ' +
+            justificativa,
+        })
+        novaNota.set('historico_status', JSON.stringify(histSubst.slice(0, 30)))
         $app.save(novaNota)
 
         // Marca a ORIGINAL como substituída (sem alterar seu status fiscal)
@@ -1610,32 +1839,7 @@ routerAdd(
           }
         } catch (_) {}
 
-        // Copia os itens da original para a substitutiva (mesmos códigos)
-        try {
-          const itensCol = $app.findCollectionByNameOrId('invoice_items')
-          const itens = $app.findRecordsByFilter(
-            'invoice_items',
-            `fatura = "${invoice.id}"`,
-            'created',
-            50,
-            0,
-          )
-          for (let i = 0; i < itens.length; i++) {
-            const src = itens[i]
-            const novoItem = new Record(itensCol)
-            novoItem.set('fatura', novaNota.id)
-            novoItem.set('nome_item', src.getString('nome_item'))
-            novoItem.set('quantidade', src.getFloat('quantidade'))
-            novoItem.set('preco_unitario', src.getFloat('preco_unitario'))
-            novoItem.set('subtotal', src.getFloat('subtotal'))
-            novoItem.set('codigo_emissao', src.getString('codigo_emissao'))
-            novoItem.set('codigo_municipal', src.getString('codigo_municipal'))
-            novoItem.set('cnae', src.getString('cnae'))
-            novoItem.set('lc116', src.getString('lc116'))
-            novoItem.set('lc116_codigo6', src.getString('lc116_codigo6'))
-            $app.save(novoItem)
-          }
-        } catch (_) {}
+        // (itens já copiados na criação prévia, passo 8b)
 
         return e.json(200, {
           ok: true,
@@ -1653,8 +1857,8 @@ routerAdd(
         })
       } catch (errPersist) {
         console.error(
-          '[NFSE_SUBSTITUTIVA][FALHA_GRAVACAO] Substitutiva AUTORIZADA pela Focus mas falha ao ' +
-            'gravar o registro local: ' +
+          '[NFSE_SUBSTITUTIVA][FALHA_ATUALIZACAO] Substitutiva AUTORIZADA pela Focus mas falha ao ' +
+            'atualizar o registro local: ' +
             String(errPersist && errPersist.message ? errPersist.message : errPersist) +
             ' — ref_focus ' +
             refSubst,
@@ -1662,7 +1866,7 @@ routerAdd(
         return e.json(500, {
           ok: false,
           error:
-            'Substitutiva AUTORIZADA pela Focus mas falha ao gravar o registro local: ' +
+            'Substitutiva AUTORIZADA pela Focus mas falha ao atualizar o registro local: ' +
             String(errPersist && errPersist.message ? errPersist.message : errPersist),
           ref_focus: refSubst,
           dataFocus,
