@@ -1280,8 +1280,9 @@ routerAdd(
         // chegam com HTTP 2xx + status vazio + campo erros preenchido — nesse caso é
         // rejeição, não pendência.
         const errosPost = dataFocus.erros || dataFocus.error || dataFocus.mensagem_sefaz || ''
-        const temErroRealPost =
-          Array.isArray(errosPost) ? errosPost.length > 0 : String(errosPost || '').trim() !== ''
+        const temErroRealPost = Array.isArray(errosPost)
+          ? errosPost.length > 0
+          : String(errosPost || '').trim() !== ''
         if (!temErroRealPost) {
           estadoFinal = 'processando'
         } else {
@@ -1454,7 +1455,8 @@ routerAdd(
           msgRejeicao =
             'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal.'
         } else if (mensagemRejeicaoSubst) {
-          msgRejeicao = 'Substitutiva rejeitada pela Focus NFe / Prefeitura: ' + mensagemRejeicaoSubst
+          msgRejeicao =
+            'Substitutiva rejeitada pela Focus NFe / Prefeitura: ' + mensagemRejeicaoSubst
         } else {
           msgRejeicao = 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').'
         }

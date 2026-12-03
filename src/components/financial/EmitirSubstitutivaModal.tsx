@@ -227,7 +227,22 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
     }
   }
 
-  const sucesso = Boolean(resultado && resultado.ok !== false && !erroRede)
+  /**
+   * Estado PENDENTE (v0.0.883): o hook responde ok:true com status
+   * 'processando_autorizacao' quando o Focus aceitou a nota e está processando.
+   * Isso é uma pendência EM ANDAMENTO — nunca erro vermelho. O sistema consulta
+   * o provedor sozinho (consulta em massa) e atualiza a fatura pré-criada.
+   */
+  const pendenciaProcessando = Boolean(
+    resultado && String(resultado.status || '') === 'processando_autorizacao',
+  )
+  const sucesso = Boolean(
+    resultado &&
+    resultado.ok !== false &&
+    !erroRede &&
+    !pendenciaProcessando &&
+    (resultado.dry_run || !!resultado.numero_substituta || !resultado.status),
+  )
 
   return (
     <Dialog open={open} onOpenChange={(o) => !enviando && onOpenChange(o)}>
@@ -324,7 +339,26 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
             )}
           </div>
         )}
-        {!sucesso && (erroRede || resultado) && (
+        {pendenciaProcessando && resultado && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
+              Substitutiva EM PROCESSAMENTO na prefeitura
+            </p>
+            <p className="leading-relaxed">
+              O Focus NFe recebeu a nota e está processando a autorização. A fatura substitutiva
+              <strong> já está gravada no sistema</strong> (status Pendente) e o sistema consulta o
+              provedor automaticamente: quando a autorização sair, a nota é atualizada sozinha. Não
+              emita novamente para esta nota original.
+            </p>
+            <p className="text-[11px] break-words opacity-80">
+              status: processando_autorizacao
+              {resultado?.ref_focus ? ` · ref: ${resultado.ref_focus}` : ''}
+              {resultado?.ambiente ? ` · ambiente: ${resultado.ambiente}` : ''}
+            </p>
+          </div>
+        )}
+        {!sucesso && !pendenciaProcessando && (erroRede || resultado) && (
           <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1">
             <p className="flex items-center gap-1.5 font-semibold">
               <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
@@ -349,9 +383,9 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
 
         <DialogFooter className="gap-2">
           <Button variant="outline" disabled={enviando} onClick={() => onOpenChange(false)}>
-            {sucesso ? 'Fechar' : 'Cancelar'}
+            {sucesso || pendenciaProcessando ? 'Fechar' : 'Cancelar'}
           </Button>
-          {!sucesso && (
+          {!sucesso && !pendenciaProcessando && (
             <Button
               className="bg-cyan-700 hover:bg-cyan-800 text-white font-semibold"
               disabled={!podeEnviar}
