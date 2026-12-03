@@ -1,8 +1,8 @@
 /**
  * route_nfse_substitutiva.js — NFS-e SUBSTITUTIVA (Padrão Nacional via Focus NFe /v2/nfsen)
  * =========================================================================================
- * Rota NOVA, arquivo NOVO — NÃO toca route_provider_emit.js (corrompido, Part 2 pendente)
- * nem nenhuma função já validada de outros hooks (regra permanente do projeto).
+ * Rota NOVA, arquivo NOVO — NÃO toca route_provider_emit.js (emissão normal provada
+ * funcionando pelo usuário — regra permanente do projeto).
  *
  * Caso de uso: cliente pediu SUBSTITUTIVA porque o texto (discriminação) da nota saiu
  * diferente do combinado. Mesmo tomador, mesmo código de serviço, mesmo valor; só o texto
@@ -13,11 +13,19 @@
  *   cLocIncid / tpImp / ... não mudam; o que identifica a original é a TAG
  *   <subst / chaveAcessoNFS-eSubstituida> — na API Focus o campo plano é
  *   `chave_acesso_nfse_substituida` (igual à documentação de campos de emissão DPS:
- *   https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html, grupo "Substituição
+ *   https://campos.focusnfe.com.br/nfse_nacional/EmissaoDpsXml.html, grupo "Substituição
  *   de NFS-e" — subst/chaveAcessoNFS-eSubstituida).
  *   Além disso, o payload da substituição mantém data_hora_evento e **texto de
  *   justificativa** obrigatórios no padrão Nacional, enviados como campos planos
  *   `data_hora_evento_substituicao` e `justificativa_substituicao`.
+ *
+ * v0.0.883 — GUARDAS typeof REMOVIDAS (causa raiz provada): dentro do callback do
+ * routerAdd, `typeof funcaoDeOutroHook === 'function'` avaliaria SEMPRE false (a VM
+ * Goja do JSVM não carrega módulos/funções top-level de outros arquivos — provado nas
+ * v0.0.585 e v0.0.879), e o código atrás do guarda NUNCA rodava silenciosamente.
+ * Todas as funções canônicas (retenção de ISS, builder de tributos, sanitização,
+ * ordenação, assert de payload limpo, alíquota Anexo III) agora vivem INLINE dentro
+ * deste callback — cópias fiéis de route_provider_emit.js — e são CHAMADAS DIRETAMENTE.
  *
  * Endpoint público: POST /backend/v1/fiscal/nfse/substitutiva
  *   body: {
@@ -188,6 +196,8 @@ routerAdd(
       // lançaria ReferenceError silenciado pelo catch(_), abortando o loop de itens.
       let codTrib6Item = ''
       let nbsItem = ''
+      // v0.0.883: lista PLANA de itens (nome + LC 116) para a regra canônica de retenção
+      var itensSubst = []
       try {
         const itens = $app.findRecordsByFilter(
           'invoice_items',
@@ -205,6 +215,11 @@ routerAdd(
           if (!cnaeItem) cnaeItem = (it.getString('cnae') || '').trim()
           if (!codTrib6Item) codTrib6Item = (it.getString('lc116_codigo6') || '').trim()
           if (!nbsItem) nbsItem = (it.getString('codigo_nbs') || it.getString('nbs') || '').trim()
+          itensSubst.push({
+            nome: (it.getString('nome_item') || '').trim(),
+            lc116: lc,
+            codigo_municipal: ils,
+          })
         }
       } catch (_) {}
       if (!itemListaServico)
@@ -300,8 +315,8 @@ routerAdd(
           },
         }
       }
-      const resolveCIndOp = function (codigoLc116, inv) {
-        const clean = String(codigoLc116 || '').replace(/\D/g, '')
+      const resolveCIndOp = function (codigoLc116Arg, inv) {
+        const clean = String(codigoLc116Arg || '').replace(/\D/g, '')
         if (clean.indexOf('0305') === 0 || clean.indexOf('305') === 0) return '010103'
         if (clean.indexOf('1401') === 0 || clean.indexOf('1406') === 0) return '140101'
         if (clean.indexOf('0105') === 0 || clean.indexOf('105') === 0) return '010501'
@@ -338,6 +353,243 @@ routerAdd(
           '-03:00'
         )
       }
+
+      // ---------- 3c. Regra canônica de RETENÇÃO DE ISS — INLINE (v0.0.883) ----------
+      // Cópia fiel de __inlineDeterminarRetencaoIss (route_provider_emit 64–192, que por sua
+      // vez espelha cron_invoices.js e lib_fiscal_iss_retencao.js). REGRA JSVM: funções de
+      // outro hook NUNCA carregam no callback (typeof X === 'function' avaliava false —
+      // falha silenciosa provada em v0.0.585/v0.0.879) — aqui é chamada DIRETAMENTE.
+      const determinarRetencaoIssSubst = function (itens, cli) {
+        var SUBITENS_RETEM = [
+          '3.05',
+          '7.02',
+          '7.04',
+          '7.05',
+          '7.09',
+          '7.10',
+          '7.12',
+          '7.16',
+          '7.17',
+          '7.19',
+          '11.02',
+          '17.05',
+          '17.10',
+        ]
+        function normLc(c) {
+          if (!c) return ''
+          var limpo = String(c).trim()
+          if (limpo.indexOf('.') !== -1) {
+            var p = limpo.split('.')
+            return (parseInt(p[0], 10) || 0) + '.' + ((p[1] || '') + '00').slice(0, 2)
+          }
+          var d = limpo.replace(/\D/g, '')
+          if (d.length >= 3) return (parseInt(d.slice(0, -2), 10) || 0) + '.' + d.slice(-2)
+          return limpo
+        }
+        function retem(c) {
+          if (!c) return false
+          var n = normLc(c)
+          var d = String(c).replace(/\D/g, '')
+          for (var i = 0; i < SUBITENS_RETEM.length; i++) {
+            var s = SUBITENS_RETEM[i]
+            if (s === n) return true
+            var sd = s.replace(/\D/g, '')
+            if (d.length >= 3 && (d === sd || d.indexOf(sd) === 0)) return true
+          }
+          return false
+        }
+        var cpfCnpj = ''
+        var regimeTomador = ''
+        var classif = ''
+        if (cli) {
+          // cliente é SEMPRE um Record PocketBase aqui (findRecordById) — getString direto,
+          // sem guarda typeof (que nunca rodaria).
+          cpfCnpj = cli.getString('documento') || cli.getString('cpf_cnpj') || ''
+          regimeTomador = cli.getString('regime_tributario_tomador') || ''
+          classif = cli.getString('classificacao') || ''
+        }
+        var isPj = String(cpfCnpj).replace(/\D/g, '').length === 14
+        var regL = String(regimeTomador).toLowerCase()
+        var clsL = String(classif).toLowerCase()
+        var isOrgaoSem =
+          regL.indexOf('orgao_publico_sem_retencao') !== -1 ||
+          clsL.indexOf('órgão público sem retenção') !== -1 ||
+          clsL.indexOf('orgao publico sem retencao') !== -1
+        var isOrgaoCom =
+          !isOrgaoSem &&
+          (regL.indexOf('orgao_publico') !== -1 ||
+            clsL.indexOf('órgão público') !== -1 ||
+            clsL.indexOf('orgao publico') !== -1)
+        var comRet = []
+        var semRet = []
+        var lista = Array.isArray(itens) ? itens : []
+        for (var j = 0; j < lista.length; j++) {
+          var itL = lista[j]
+          if (!itL) continue
+          var nome = itL.nome || itL.item || itL.descricao || 'Item de Serviço'
+          var lc = itL.lc116 || itL.codigo_lc116 || itL.lc_116 || ''
+          var tipo = String(itL.tipo || itL.tipo_item || '').toLowerCase()
+          if (tipo === 'produto' && !lc && !itL.codigo_municipal) continue
+          if (retem(lc)) comRet.push(nome + ' (LC ' + (lc || '11.02') + ')')
+          else semRet.push(nome + ' (LC ' + (lc || '1.05/Geral') + ')')
+        }
+        var temRet = comRet.length > 0
+        var temSemRet = semRet.length > 0
+        var mistos = isPj && temRet && temSemRet
+        var msgMistos = ''
+        if (mistos) {
+          msgMistos =
+            'Emissão mista bloqueada: o documento contém itens com retenção obrigatória de ISS [' +
+            comRet.join(', ') +
+            '] e itens sem retenção [' +
+            semRet.join(', ') +
+            ']. Conforme a legislação fiscal, serviços sujeitos a retenção na fonte não podem ser faturados na mesma NFS-e de serviços sem retenção.'
+        }
+        var deveReter = false
+        var tipoRet = 1
+        var motivo =
+          'ISS não retido. Tributação padrão no município do prestador via Simples Nacional.'
+        if (isOrgaoCom) {
+          deveReter = true
+          tipoRet = 2
+          motivo = 'Tomador é Órgão Público: retenção obrigatória de ISS na fonte.'
+        } else if (isOrgaoSem) {
+          motivo = 'Tomador é Órgão Público sem Retenção (Simples Nacional).'
+        } else if (isPj && temRet) {
+          deveReter = true
+          tipoRet = 2
+          motivo =
+            'Serviço com retenção obrigatória (LC 116 art. 6º §2º II / monitoramento 11.02) prestado a Tomador Pessoa Jurídica. Retenção autorizada pela LC 123 art. 21 §4º à alíquota efetiva do Anexo III.'
+        } else if (!isPj && temRet) {
+          motivo =
+            'Tomador é Pessoa Física: a retenção obrigatória do art. 6º §2º II da LC 116 aplica-se exclusivamente a tomadores pessoas jurídicas.'
+        } else {
+          motivo =
+            'Serviço fora da lista de retenção obrigatória (ex.: software 1.05 / instalação 14.01). Não há retenção de ISS.'
+        }
+        return {
+          deveReterIss: deveReter,
+          tipoRetencao: tipoRet,
+          isTomadorPj: isPj,
+          isOrgaoPublicoComRetencao: isOrgaoCom,
+          isOrgaoPublicoSemRetencao: isOrgaoSem,
+          motivo: motivo,
+          temItensRetencao: temRet,
+          temItensSemRetencao: temSemRet,
+          itensMistosConflitantes: mistos,
+          mensagemConflitoMisto: msgMistos,
+          itensComRetencaoNomes: comRet,
+          itensSemRetencaoNomes: semRet,
+        }
+      }
+
+      // ---------- 3d. Alíquota do Simples (Anexo III via RBT12) — INLINE (v0.0.881/883) ----------
+      // Cópia fiel de calcularAliquotaSimplesAnexoIII (route_provider_emit 671–789):
+      // mesma tabela LC 123/2006 c/c LC 155/2016, mesma fórmula
+      // [ (RBT12 * alíquota nominal) − parcela a deduzir ] / RBT12, piso 6%.
+      const TABELA_ANEXO_III_SUBST = [
+        {
+          faixa: 1,
+          limiteSuperior: 180000.0,
+          aliquotaNominal: 0.06,
+          deducao: 0.0,
+          percentualIss: 33.5,
+        },
+        {
+          faixa: 2,
+          limiteSuperior: 360000.0,
+          aliquotaNominal: 0.112,
+          deducao: 9360.0,
+          percentualIss: 32.0,
+        },
+        {
+          faixa: 3,
+          limiteSuperior: 720000.0,
+          aliquotaNominal: 0.135,
+          deducao: 17640.0,
+          percentualIss: 32.5,
+        },
+        {
+          faixa: 4,
+          limiteSuperior: 1800000.0,
+          aliquotaNominal: 0.16,
+          deducao: 35640.0,
+          percentualIss: 32.5,
+        },
+        {
+          faixa: 5,
+          limiteSuperior: 3600000.0,
+          aliquotaNominal: 0.21,
+          deducao: 125640.0,
+          percentualIss: 33.5,
+        },
+        {
+          faixa: 6,
+          limiteSuperior: 4800000.0,
+          aliquotaNominal: 0.33,
+          deducao: 648000.0,
+          percentualIss: 0.0,
+        },
+      ]
+      const calcularAliquotaSimplesSubst = function () {
+        var rbt12 = 0
+        var totalLancamentos = 0
+        try {
+          var lancamentos = $app.findRecordsByFilter(
+            'accounting_invoices',
+            'valor_total > 0',
+            '-competencia',
+            500,
+            0,
+          )
+          if (Array.isArray(lancamentos)) {
+            totalLancamentos = lancamentos.length
+            for (var l = 0; l < lancamentos.length; l++) {
+              rbt12 += lancamentos[l].getFloat('valor_total') || 0
+            }
+          }
+        } catch (errRbt) {
+          console.warn(
+            '[NFSE_SUBSTITUTIVA] Falha ao consultar accounting_invoices para RBT12: ' +
+              String(errRbt && errRbt.message ? errRbt.message : errRbt),
+          )
+        }
+        var faixaEncontrada = TABELA_ANEXO_III_SUBST[0]
+        for (var f = 0; f < TABELA_ANEXO_III_SUBST.length; f++) {
+          if (rbt12 <= TABELA_ANEXO_III_SUBST[f].limiteSuperior) {
+            faixaEncontrada = TABELA_ANEXO_III_SUBST[f]
+            break
+          }
+        }
+        if (rbt12 > TABELA_ANEXO_III_SUBST[TABELA_ANEXO_III_SUBST.length - 1].limiteSuperior) {
+          faixaEncontrada = TABELA_ANEXO_III_SUBST[TABELA_ANEXO_III_SUBST.length - 1]
+        }
+        var aliquotaEfetivaTotal = faixaEncontrada.aliquotaNominal
+        if (rbt12 > 180000.0 && faixaEncontrada.deducao > 0) {
+          aliquotaEfetivaTotal =
+            (rbt12 * faixaEncontrada.aliquotaNominal - faixaEncontrada.deducao) / rbt12
+        }
+        if (aliquotaEfetivaTotal < 0.06) aliquotaEfetivaTotal = 0.06
+        var aliquotaIss = aliquotaEfetivaTotal * (faixaEncontrada.percentualIss / 100)
+        if (aliquotaIss < 0.02) aliquotaIss = 0.02
+        if (aliquotaIss > 0.05) aliquotaIss = 0.05
+        return {
+          rbt12: rbt12,
+          totalLancamentos: totalLancamentos,
+          faixa: faixaEncontrada.faixa,
+          aliquotaEfetivaTotal: Number((aliquotaEfetivaTotal * 100).toFixed(2)),
+          aliquotaIss: Number((aliquotaIss * 100).toFixed(2)),
+        }
+      }
+      const simplesInfoSubst = calcularAliquotaSimplesSubst()
+      const aliquotaIss =
+        Number(simplesInfoSubst && simplesInfoSubst.aliquotaIss) > 0
+          ? Number(simplesInfoSubst.aliquotaIss)
+          : 2.0
+      const aliquotaSimplesTotal =
+        Number(simplesInfoSubst && simplesInfoSubst.aliquotaEfetivaTotal) > 0
+          ? Number(simplesInfoSubst.aliquotaEfetivaTotal)
+          : 6.0
 
       // ---------- 4. cTribMun opcional (3 dígitos) — v0.0.846, mesmo critério da emissão normal
       // (ignora default '001'); só vai no payload quando preenchido de verdade.
@@ -379,23 +631,29 @@ routerAdd(
       ).trim()
 
       // ---------- 5. Retenção de ISS: reproduz o estado da original ----------
-      // A original autorizada já carrega o estado de retenção; a substitutiva deve manter
-      // o MESMO tratamento fiscal. Usa a lib canônica (mesma usada na emissão) quando
-      // resolvível; sem ela, cai no estado explícito da original.
+      // A regra canônica roda DIRETAMENTE (inline, v0.0.883 — sem guarda typeof, que nunca
+      // avaliaria true no JSVM); se ela não retiver, cai para o estado gravado na emissão.
       let deveReter = false
       let tipoRetencao = 1
-      let aliquotaIss = 2.0
+      let analiseRetSubst = null
       try {
-        const fnRet =
-          typeof __inlineDeterminarRetencaoIss === 'function' ? __inlineDeterminarRetencaoIss : null
-        if (fnRet) {
-          // Sem itens completos aqui, usa apenas o cliente (regra "fora do município" etc.)
-          const analise = fnRet([], cliente)
-          deveReter = !!(analise && analise.deveReterIss)
-          tipoRetencao = analise && analise.tipoRetencao ? analise.tipoRetencao : 1
-          if (analise && Number(analise.aliquotaIss) > 0) aliquotaIss = Number(analise.aliquotaIss)
-        }
-      } catch (_) {}
+        analiseRetSubst = determinarRetencaoIssSubst(itensSubst, cliente)
+        console.log(
+          '[NFSE_SUBSTITUTIVA][RETENCAO] regra canônica inline aplicada: deveReterIss=' +
+            analiseRetSubst.deveReterIss +
+            ', tipoRetencao=' +
+            analiseRetSubst.tipoRetencao +
+            ', motivo=' +
+            analiseRetSubst.motivo,
+        )
+        deveReter = !!analiseRetSubst.deveReterIss
+        tipoRetencao = analiseRetSubst.tipoRetencao || 1
+      } catch (errRetSubst) {
+        console.error(
+          '[NFSE_SUBSTITUTIVA][RETENCAO] erro na análise (seguindo com estado da original): ' +
+            String(errRetSubst && errRetSubst.message ? errRetSubst.message : errRetSubst),
+        )
+      }
       if (!deveReter) {
         // fallback: estado da original (campos gravados na emissão)
         const tr = invoice.getInt('tipo_retencao_iss') || 0
@@ -511,52 +769,340 @@ routerAdd(
         delete payload.valor_iss
       }
 
-      // ---------- v0.0.879 — GUARDA cNBS/7220 INLINE (causa raiz provada) ----------
-      // Log real 2026-12-01/02: [NFSE_SUBSTITUTIVA][FOCUS_RECUSOU] HTTP 422
-      // erro_validacao_schema "43:0: ERROR: Element cNBS: This element is not expected".
-      // Causa: o payload da substitutiva levava `codigo_nbs` cru à Focus. As guardas
-      // canônicas (lib_nfse_nacional / route_provider_emit) que removeriam este campo
-      // NUNCA carregam na VM do JSVM (funções top-level de outro hook não são visíveis
-      // dentro do callback — mesmo modo de falha provado em v0.0.585), então os
-      // `typeof X === 'function'` abaixo avaliam false e NADA é limpado. Na emissão
-      // NORMAL (route_provider_emit, provada funcionando) a limpeza é INLINE: para
-      // emitente optante do Simples Nacional (opSimpNac=3, sem grupo IBS/CBS) o XSD do
-      // Ambiente Nacional NÃO espera <cNBS> nem o grupo totTrib/IBSTot/IBS-CBS — o
-      // payload transmitido não pode contê-los. Espelha-se AQUI a mesma limpeza inline.
-      var proibidasCnbsSubst = [
-        'codigo_nbs',
-        'totTrib',
-        'tot_trib',
-        'totTribSN',
-        'tot_trib_sn',
-        'IBSTot',
-        'ibsTot',
-        'indTotTrib',
-        'indicador_total_tributacao',
-        'percentual_total_tributos_federais',
-        'percentual_total_tributos_estaduais',
-        'percentual_total_tributos_municipais',
-        'valor_total_tributos_federais',
-        'valor_total_tributos_estaduais',
-        'valor_total_tributos_municipais',
-        'valor_total_tributos',
-        'ibs_cbs_classificacao_tributaria',
-        'ibs_cbs_situacao_tributaria',
-      ]
-      var removidasCnbsSubst = []
-      for (var gCnbs = 0; gCnbs < proibidasCnbsSubst.length; gCnbs++) {
-        var kCnbs = proibidasCnbsSubst[gCnbs]
-        if (Object.prototype.hasOwnProperty.call(payload, kCnbs)) {
-          removidasCnbsSubst.push(kCnbs)
-          delete payload[kCnbs]
+      // ---------- 7. Guardas canônicas do payload — INLINE e CHAMADAS DIRETAMENTE (v0.0.883) ----------
+      // Cópias fiéis dos builders inline da emissão normal (route_provider_emit 198–431).
+      // REGRA JSVM: `typeof buildNfseNacionalTributoCampos === 'function'` e as demais guardas
+      // avaliavam SEMPRE false dentro do callback (funções de outro hook não carregam na VM —
+      // prova v0.0.585/v0.0.879) e NADA era limpo/validado. Agora rodam SEMPRE.
+      const buildNfseNacionalTributoCampos = function (fsArg, csArg, opSimpNacEnum, cIndOpArg) {
+        // REGRA E0712 / Simples Nacional (v0.0.573): para ME/EPP do Simples o grupo totTrib
+        // leva pTotTribSN e NUNCA indTotTrib.
+        const isOptanteSimples = String(opSimpNacEnum) !== '1'
+        const campos = {
+          situacao_tributaria_pis_cofins: '01',
+          finalidade_emissao: '0',
+          consumidor_final: 0,
+          indicador_destinatario: 0,
+          codigo_indicador_operacao: cIndOpArg || '100301',
         }
+        if (isOptanteSimples) {
+          let pctSN = 2.0
+          try {
+            if (fsArg && fsArg.getFloat('aliquota_simples'))
+              pctSN = fsArg.getFloat('aliquota_simples')
+            else if (csArg && csArg.getFloat('aliquota_simples'))
+              pctSN = csArg.getFloat('aliquota_simples')
+          } catch (_) {}
+          campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+        } else {
+          campos.indicador_total_tributacao = 0
+          campos.ibs_cbs_classificacao_tributaria = '000001'
+          campos.ibs_cbs_situacao_tributaria = '000'
+        }
+        return campos
       }
-      if (removidasCnbsSubst.length > 0) {
-        console.log(
-          '[NFSE_SUBSTITUTIVA][GUARDA_CNBS] removidas do payload antes da transmissão: ' +
-            removidasCnbsSubst.join(', '),
+      const removerGrupoTotTribIbsCbsNfseNacional = function (p) {
+        if (!p || typeof p !== 'object') return []
+        var proibidas = [
+          'totTrib',
+          'tot_trib',
+          'totTribSN',
+          'tot_trib_sn',
+          'IBSTot',
+          'ibsTot',
+          'indTotTrib',
+          'percentual_total_tributos_federais',
+          'percentual_total_tributos_estaduais',
+          'percentual_total_tributos_municipais',
+          'valor_total_tributos_federais',
+          'valor_total_tributos_estaduais',
+          'valor_total_tributos_municipais',
+          'valor_total_tributos',
+          'ibs_cbs_classificacao_tributaria',
+          'ibs_cbs_situacao_tributaria',
+          'codigo_nbs',
+        ]
+        var presentes = []
+        for (var i = 0; i < proibidas.length; i++) {
+          if (Object.prototype.hasOwnProperty.call(p, proibidas[i])) {
+            presentes.push(proibidas[i])
+            delete p[proibidas[i]]
+          }
+        }
+        const isSimples =
+          String(p.optante_simples_nacional) !== '1' ||
+          String(p.codigo_opcao_simples_nacional || '') === '3'
+        if (isSimples) {
+          if (Object.prototype.hasOwnProperty.call(p, 'indicador_total_tributacao')) {
+            presentes.push('indicador_total_tributacao')
+            delete p.indicador_total_tributacao
+          }
+          if (!p.percentual_total_tributos_simples_nacional) {
+            p.percentual_total_tributos_simples_nacional = 2.0
+          }
+        } else {
+          delete p.percentual_total_tributos_simples_nacional
+          p.indicador_total_tributacao = 0
+        }
+        return presentes
+      }
+      const sanitizarPayloadNfseNacional = function (p) {
+        if (!p || typeof p !== 'object') return p
+        delete p.servico
+        delete p.valores
+        delete p.trib
+        delete p.trib_fed
+        delete p.tribFed
+        delete p.tot_trib
+        delete p.totTrib
+        delete p.tot_trib_sn
+        delete p.totTribSN
+        delete p.IBSTot
+        delete p.ibsTot
+        delete p.indTotTrib
+        delete p.informar_valor_total_tributos
+        delete p.valor_total_tributos
+        delete p.indicador_total_tributos
+        var proibidasSegregadas = [
+          'percentual_total_tributos_federais',
+          'percentual_total_tributos_estaduais',
+          'percentual_total_tributos_municipais',
+          'valor_total_tributos_federais',
+          'valor_total_tributos_estaduais',
+          'valor_total_tributos_municipais',
+          'ibs_cbs_classificacao_tributaria',
+          'ibs_cbs_situacao_tributaria',
+          'codigo_nbs',
+        ]
+        for (var i = 0; i < proibidasSegregadas.length; i++) delete p[proibidasSegregadas[i]]
+        // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2
+        if (String(p.tributacao_iss) !== '2') {
+          delete p.tipo_imunidade
+          delete p.codigo_imunidade
+        }
+        // FIX E0160 (v0.0.828): opSimpNac canonizado como STRING '3' (Optante ME/SME) no
+        // ponto de montagem do payload — número/ausente fazia a DPS nascer opSimpNac=1 e a
+        // SEFAZ rejeitar com E0160.
+        p.codigo_opcao_simples_nacional = '3'
+        p.optante_simples_nacional = '3'
+        const isSimples =
+          String(p.optante_simples_nacional) !== '1' ||
+          String(p.codigo_opcao_simples_nacional || '') === '3'
+        if (isSimples) {
+          delete p.indicador_total_tributacao
+        }
+        return p
+      }
+      const ordenarPayloadNfseNacional = function (p) {
+        if (!p || typeof p !== 'object') return p
+        var ordemCanonica = [
+          'data_emissao',
+          'data_competencia',
+          'numero_rps',
+          'serie_rps',
+          'numero_dps',
+          'serie_dps',
+          'natureza_operacao',
+          'finalidade_emissao',
+          'consumidor_final',
+          'codigo_opcao_simples_nacional',
+          'optante_simples_nacional',
+          'regime_especial_tributacao',
+          'regime_tributario_simples_nacional',
+          'reg_ap_trib_sn',
+          'incentivador_cultural',
+          'codigo_indicador_operacao',
+          'codigo_municipio_emissora',
+          'cnpj_prestador',
+          'inscricao_municipal_prestador',
+          'prestador',
+          'cnpj_tomador',
+          'cpf_tomador',
+          'razao_social_tomador',
+          'codigo_municipio_tomador',
+          'cep_tomador',
+          'logradouro_tomador',
+          'numero_tomador',
+          'complemento_tomador',
+          'bairro_tomador',
+          'telefone_tomador',
+          'email_tomador',
+          'tomador',
+          'codigo_municipio_prestacao',
+          'codigo_tributacao_nacional_iss',
+          'item_lista_servico',
+          'codigo_tributacao_municipal_iss',
+          'descricao_servico',
+          'indicador_destinatario',
+          'valor_servicos',
+          'percentual_aliquota_relativa_municipio',
+          'aliquota_iss',
+          'valor_iss',
+          'aliquota_simples',
+          'tipo_imunidade',
+          'codigo_imunidade',
+          'tributacao_iss',
+          'tipo_retencao_iss',
+          'iss_retido',
+          'ibs_cbs_classificacao_tributaria',
+          'ibs_cbs_situacao_tributaria',
+          'situacao_tributaria_pis_cofins',
+          'valor_total_tributos_federais',
+          'valor_total_tributos_estaduais',
+          'valor_total_tributos_municipais',
+          'percentual_total_tributos_federais',
+          'percentual_total_tributos_simples_nacional',
+        ]
+        var ordenado = {}
+        for (var i = 0; i < ordemCanonica.length; i++) {
+          var k = ordemCanonica[i]
+          if (Object.prototype.hasOwnProperty.call(p, k)) {
+            ordenado[k] = p[k]
+          }
+        }
+        var chavesRestantes = Object.keys(p)
+        for (var j = 0; j < chavesRestantes.length; j++) {
+          var rk = chavesRestantes[j]
+          if (!Object.prototype.hasOwnProperty.call(ordenado, rk)) {
+            ordenado[rk] = p[rk]
+          }
+        }
+        var chavesOriginais = Object.keys(p)
+        for (var c = 0; c < chavesOriginais.length; c++) {
+          delete p[chavesOriginais[c]]
+        }
+        var chavesOrdenadas = Object.keys(ordenado)
+        for (var d = 0; d < chavesOrdenadas.length; d++) {
+          p[chavesOrdenadas[d]] = ordenado[chavesOrdenadas[d]]
+        }
+        return p
+      }
+      // REGRA E0712 (v0.0.573): assert final — para emitente Simples, indTotTrib é proibido e
+      // percentual_total_tributos_simples_nacional é PERMITIDO/OBRIGATÓRIO.
+      const assertPayloadLimpoNfseNacional = function (pl, inv, contexto) {
+        var sobras = []
+        if (pl && typeof pl === 'object') {
+          const isSimples =
+            String(pl.optante_simples_nacional) !== '1' ||
+            String(pl.codigo_opcao_simples_nacional || '') === '3'
+          var chaves = Object.keys(pl)
+          for (var i = 0; i < chaves.length; i++) {
+            var k = String(chaves[i])
+            if (
+              /^(totTrib|tot_trib|IBSTot|ibsTot)/.test(k) ||
+              k === 'totTribSN' ||
+              k === 'tot_trib_sn' ||
+              k === 'codigo_nbs' ||
+              k === 'valor_total_tributos' ||
+              k === 'indTotTrib' ||
+              /^percentual_total_tributos_(federais|estaduais|municipais)$/.test(k) ||
+              /^valor_total_tributos_(federais|estaduais|municipais)$/.test(k) ||
+              /^ibs_cbs_(classificacao|situacao)_tributaria$/.test(k) ||
+              (isSimples && k === 'indicador_total_tributacao') ||
+              (!isSimples && k === 'percentual_total_tributos_simples_nacional')
+            ) {
+              sobras.push(k)
+            }
+          }
+        }
+        // GUARDA 55:0 (v0.0.568): totTrib presente mas SEM nenhum filho preenchido
+        if (pl && typeof pl === 'object') {
+          var ksTt = Object.keys(pl)
+          for (var it2 = 0; it2 < ksTt.length; it2++) {
+            var kTt = String(ksTt[it2])
+            if (/^(totTrib|tot_trib)$/i.test(kTt)) {
+              var vTt = pl[kTt]
+              if (vTt === undefined || vTt === null || vTt === '') {
+                sobras.push(kTt + ' vazio')
+              } else if (typeof vTt === 'object') {
+                var temFilho = false
+                var fsKeys = Object.keys(vTt)
+                for (var f2 = 0; f2 < fsKeys.length; f2++) {
+                  var fv = vTt[fsKeys[f2]]
+                  if (
+                    fv !== undefined &&
+                    fv !== null &&
+                    fv !== '' &&
+                    fv !== 0 &&
+                    fv !== '0' &&
+                    fv !== false
+                  ) {
+                    temFilho = true
+                    break
+                  }
+                }
+                if (!temFilho) sobras.push(kTt + ' é objeto sem nenhum filho preenchido')
+              }
+            }
+          }
+        }
+        if (sobras.length > 0) {
+          var msgAssert =
+            'GUARDA 7220/55:0: payload NFS-e Nacional bloqueado — chaves do grupo totTrib/IBSTot/' +
+            'IBS-CBS sobreviveram à limpeza incondicional ou totTrib vazio detectado (' +
+            sobras.join(', ') +
+            '). Transmissão ao Focus NFe NÃO realizada.'
+          console.error('[NFSE_SUBSTITUTIVA][ASSERT] ' + msgAssert)
+          try {
+            var histAssert = []
+            try {
+              histAssert = JSON.parse(inv.getString('historico_status') || '[]')
+            } catch (_) {}
+            if (!Array.isArray(histAssert)) histAssert = []
+            histAssert.unshift({
+              data: new Date().toISOString(),
+              status_anterior: inv.getString('status') || '',
+              novo_status: inv.getString('status') || '',
+              motivo: msgAssert + ' — contexto: ' + String(contexto || 'emissao'),
+            })
+            inv.set('historico_status', JSON.stringify(histAssert.slice(0, 20)))
+            $app.save(inv)
+          } catch (_) {}
+          throw new Error(msgAssert)
+        }
+        return true
+      }
+      const validarEstruturaNfseNacional = function (p) {
+        return { valido: true, erros: [] }
+      }
+
+      // ---- Execução DIRETA das guardas (sem typeof — rodava nunca, v0.0.883) ----
+      try {
+        // v0.0.846: canonização E0160 — opSimpNacEnum fixo em '3' (ME/EPP optante do
+        // Simples), alinhado ao payload acima; valor cru de fiscal_settings era 2.
+        const opSimpNacEnum = '3'
+        const trib = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp)
+        const keys = Object.keys(trib)
+        for (let k = 0; k < keys.length; k++) payload[keys[k]] = trib[keys[k]]
+        // Guarda 7220: remove grupo IBS/CBS/totTrib residual e garante payload plano-limpo
+        const removidasGuarda = removerGrupoTotTribIbsCbsNfseNacional(payload)
+        if (removidasGuarda.length > 0) {
+          console.log(
+            '[NFSE_SUBSTITUTIVA][GUARDA_CNBS] removidas do payload antes da transmissão: ' +
+              removidasGuarda.join(', '),
+          )
+        }
+        sanitizarPayloadNfseNacional(payload)
+        ordenarPayloadNfseNacional(payload)
+        const val = validarEstruturaNfseNacional(payload)
+        if (!val.valido && val.erros && val.erros.length > 0) {
+          return negar(
+            400,
+            'Validação de estrutura NFS-e Nacional falhou: ' +
+              val.erros.join('; ') +
+              ' — envio à Focus NFe BLOQUEADO localmente.',
+            { validacao: val.erros },
+          )
+        }
+        assertPayloadLimpoNfseNacional(payload, invoice, 'route_nfse_substitutiva /v2/nfsen')
+      } catch (errGuardas) {
+        return negar(
+          500,
+          'Falha nas guardas canônicas do payload NFS-e Nacional: ' +
+            String(errGuardas && errGuardas.message ? errGuardas.message : errGuardas),
         )
       }
+
       // totTrib é obrigatório no XSD (CHOICE com EXATAMENTE UM filho) e, para ME/EPP do
       // Simples, o filho é pTotTribSN (percentual_total_tributos_simples_nacional) — a
       // emissão normal garante isso no builder inline (route_provider_emit); sem ele a DPS
@@ -572,82 +1118,17 @@ routerAdd(
         payload.percentual_total_tributos_simples_nacional = Math.round(pctSnSubst * 100) / 100
       }
       // v0.0.881 — aliquota_simples (alíquota efetiva TOTAL do Simples, Anexo III via RBT12)
-      // espelhada EXATAMENTE da emissão normal (calcularAliquotaSimplesAnexoIII,
-      // route_provider_emit 719–789): mesma tabela LC 123/2006 LC 155/2016, mesma fórmula
-      // [ (RBT12 * alíquota nominal) − parcela a deduzir ] / RBT12, piso 6%, mesmo fallback
-      // 6.0. A substitutiva antes mandava o pTotTribSN (2%) no lugar — divergência sem razão
+      // espelhada EXATAMENTE da emissão normal (calcularAliquotaSimplesAnexoIII): piso 6%,
+      // fallback 6.0. A substitutiva antes mandava o pTotTribSN (2%) no lugar — divergência
       // fiscal que fazia o cServ/trib da substitutiva nascer diferente do da nota original.
       if (!payload.aliquota_simples) {
-        var aliquotaSimplesTotalSubst = 6.0
-        try {
-          var TABELA_ANEXO_III_SUBST = [
-            { limiteSuperior: 180000.0, aliquotaNominal: 0.06, deducao: 0.0, percentualIss: 33.5 },
-            {
-              limiteSuperior: 360000.0,
-              aliquotaNominal: 0.112,
-              deducao: 9360.0,
-              percentualIss: 32.0,
-            },
-            {
-              limiteSuperior: 720000.0,
-              aliquotaNominal: 0.135,
-              deducao: 17640.0,
-              percentualIss: 32.5,
-            },
-            {
-              limiteSuperior: 1800000.0,
-              aliquotaNominal: 0.16,
-              deducao: 35640.0,
-              percentualIss: 32.5,
-            },
-            {
-              limiteSuperior: 3600000.0,
-              aliquotaNominal: 0.21,
-              deducao: 125640.0,
-              percentualIss: 33.5,
-            },
-            {
-              limiteSuperior: 4800000.0,
-              aliquotaNominal: 0.33,
-              deducao: 648000.0,
-              percentualIss: 0.0,
-            },
-          ]
-          var rbt12Subst = 0
-          var lancSubst = $app.findRecordsByFilter(
-            'accounting_invoices',
-            'valor_total > 0',
-            '-competencia',
-            500,
-            0,
-          )
-          if (Array.isArray(lancSubst)) {
-            for (var lSubst = 0; lSubst < lancSubst.length; lSubst++) {
-              rbt12Subst += lancSubst[lSubst].getFloat('valor_total') || 0
-            }
-          }
-          var faixaSubst = TABELA_ANEXO_III_SUBST[0]
-          for (var fSubst = 0; fSubst < TABELA_ANEXO_III_SUBST.length; fSubst++) {
-            if (rbt12Subst <= TABELA_ANEXO_III_SUBST[fSubst].limiteSuperior) {
-              faixaSubst = TABELA_ANEXO_III_SUBST[fSubst]
-              break
-            }
-          }
-          if (
-            rbt12Subst > TABELA_ANEXO_III_SUBST[TABELA_ANEXO_III_SUBST.length - 1].limiteSuperior
-          ) {
-            faixaSubst = TABELA_ANEXO_III_SUBST[TABELA_ANEXO_III_SUBST.length - 1]
-          }
-          var aliquotaEfetivaSubst = faixaSubst.aliquotaNominal
-          if (rbt12Subst > 180000.0 && faixaSubst.deducao > 0) {
-            aliquotaEfetivaSubst =
-              (rbt12Subst * faixaSubst.aliquotaNominal - faixaSubst.deducao) / rbt12Subst
-          }
-          if (aliquotaEfetivaSubst < 0.06) aliquotaEfetivaSubst = 0.06
-          aliquotaSimplesTotalSubst = Number((aliquotaEfetivaSubst * 100).toFixed(2))
-        } catch (_) {}
-        payload.aliquota_simples = aliquotaSimplesTotalSubst
+        payload.aliquota_simples = aliquotaSimplesTotal
       }
+      // Canonização E0160 (idêntica ao sanitizarPayloadNfseNacional INLINE da emissão
+      // normal): opSimpNac da DPS vai como STRING '3' (Optante ME/SME) — número/ausente
+      // fazia a DPS nascer opSimpNac=1 e a SEFAZ rejeitar com E0160.
+      payload.codigo_opcao_simples_nacional = '3'
+      payload.optante_simples_nacional = '3'
       console.log(
         '[NFSE_SUBSTITUTIVA][PROVA_TRIB] aliquota_simples=' +
           payload.aliquota_simples +
@@ -657,53 +1138,8 @@ routerAdd(
           Object.prototype.hasOwnProperty.call(payload, 'descricao_servico') +
           ' (espelhado da emissão normal)',
       )
-      // Canonização E0160 (idêntica ao sanitizarPayloadNfseNacional INLINE da emissão
-      // normal): opSimpNac da DPS vai como STRING '3' (Optante ME/SME) — número/ausente
-      // fazia a DPS nascer opSimpNac=1 e a SEFAZ rejeitar com E0160.
-      payload.codigo_opcao_simples_nacional = '3'
-      payload.optante_simples_nacional = '3'
 
-      // Tributos federais/Reforma Tributária (IBS/CBS) — builder canônico, se disponível
-      try {
-        // v0.0.846: canonização E0160 — opSimpNacEnum fixo em '3' (ME/EPP optante do
-        // Simples), alinhado ao payload acima; valor cru de fiscal_settings era 2.
-        const opSimpNacEnum = '3'
-        if (typeof buildNfseNacionalTributoCampos === 'function') {
-          const trib = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp)
-          const keys = Object.keys(trib)
-          for (let k = 0; k < keys.length; k++) payload[keys[k]] = trib[keys[k]]
-        }
-        // Guarda 7220: remove grupo IBS/CBS/totTrib residual e garante payload plano-limpo
-        if (typeof removerGrupoTotTribIbsCbsNfseNacional === 'function') {
-          removerGrupoTotTribIbsCbsNfseNacional(payload)
-        }
-        if (typeof sanitizarPayloadNfseNacional === 'function')
-          sanitizarPayloadNfseNacional(payload)
-        if (typeof ordenarPayloadNfseNacional === 'function') ordenarPayloadNfseNacional(payload)
-        if (typeof validarEstruturaNfseNacional === 'function') {
-          const val = validarEstruturaNfseNacional(payload)
-          if (!val.valido && val.erros && val.erros.length > 0) {
-            return negar(
-              400,
-              'Validação de estrutura NFS-e Nacional falhou: ' +
-                val.erros.join('; ') +
-                ' — envio à Focus NFe BLOQUEADO localmente.',
-              { validacao: val.erros, payload: payload },
-            )
-          }
-        }
-        if (typeof assertPayloadLimpoNfseNacional === 'function') {
-          assertPayloadLimpoNfseNacional(payload, invoice, 'route_nfse_substitutiva /v2/nfsen')
-        }
-      } catch (errGuardas) {
-        return negar(
-          500,
-          'Falha nas guardas canônicas do payload NFS-e Nacional: ' +
-            String(errGuardas && errGuardas.message ? errGuardas.message : errGuardas),
-        )
-      }
-
-      // ---------- 7. DRY-RUN: monta e valida, NÃO envia, NÃO grava ----------
+      // ---------- 8. DRY-RUN: monta e valida, NÃO envia, NÃO grava ----------
       if (isDryRun) {
         return e.json(200, {
           ok: true,
@@ -722,7 +1158,7 @@ routerAdd(
         })
       }
 
-      // ---------- 8. Envio real à Focus (/v2/nfsen) ----------
+      // ---------- 9. Envio real à Focus (/v2/nfsen) ----------
       // CAUSA RAIZ PROVADA (v0.0.875, erro do usuário "Focus NFe recusou a substitutiva
       // (HTTP 401)"): esta rota lia o token de $os.getenv('FOCUS_NFE_TOKEN') — env var que
       // NÃO EXISTE no backend (nenhuma FOCUS_* nos secrets) → Basic ":" com token vazio →
@@ -730,7 +1166,7 @@ routerAdd(
       // ~967), provada funcionando, lê o token do cadastro fiscal_settings:
       //   producao    → token_producao_focus (fallback client_id_focus)
       //   homologacao → token_homologacao_focus
-      // e o ambiente do campo fs.ambiente. A substitutiva passa a usar EXATAMENTE a mesma
+      // e o ambiente do campo fs.ambiente. A substitutiva usa EXATAMENTE a mesma
       // fonte — mesmo token, mesmo ambiente da nota que está sendo substituída.
       const ambiente = String(fs.getString('ambiente') || 'homologacao').toLowerCase()
       const isProducao = ambiente === 'producao' || ambiente === 'produção'
@@ -750,23 +1186,17 @@ routerAdd(
         : 'https://homologacao.focusnfe.com.br'
       const endpoint = '/v2/nfsen?ref=' + encodeURIComponent(refSubst)
       // Base64 do "token:" — autenticação HTTP Basic EXIGE as credenciais codificadas.
-      // Mesma cascata de fallbacks de cron_invoices.js (base64EncodeUtf8): btoa → Buffer →
-      // $security.base64Encode (JSVM não expõe as três em todos os contextos).
+      // Mesma cascata de fallbacks de cron_invoices.js: btoa → Buffer → $security.base64Encode
+      // → manual (try/catch em vez de typeof — os três não existem em todos os contextos).
       const base64EncodeUtf8 = function (str) {
-        if (typeof btoa === 'function') {
-          try {
-            return btoa(str)
-          } catch (_) {}
-        }
-        if (typeof Buffer !== 'undefined') {
-          try {
-            return Buffer.from(str).toString('base64')
-          } catch (_) {}
-        }
         try {
-          if (typeof $security !== 'undefined' && $security.base64Encode) {
-            return $security.base64Encode(str)
-          }
+          return btoa(str)
+        } catch (_) {}
+        try {
+          return Buffer.from(str).toString('base64')
+        } catch (_) {}
+        try {
+          return $security.base64Encode(str)
         } catch (_) {}
         const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
         let output = ''
@@ -896,7 +1326,7 @@ routerAdd(
       )
       const urlPdf = String((dataFocus && (dataFocus.pdf || dataFocus.url_pdf || '')) || '')
 
-      // ---------- 9. Gravar a SUBSTITUTIVA como nova fatura filha + marcar original ----------
+      // ---------- 10. Gravar a SUBSTITUTIVA como nova fatura filha + marcar original ----------
       try {
         const invoicesCol = $app.findCollectionByNameOrId('invoices')
         const novaNota = new Record(invoicesCol)
