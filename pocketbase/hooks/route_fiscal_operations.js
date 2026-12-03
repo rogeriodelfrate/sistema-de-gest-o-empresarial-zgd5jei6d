@@ -337,6 +337,178 @@ routerAdd(
         $app.save(invoice)
       }
 
+      // ---- v0.0.905 (PEÇA 1): TRANSFERÊNCIA DE RECEITA para a substitutiva viva ----
+      // A NFS-e substitutiva nasce com lancamento_financeiro_auto=false porque a receita já
+      // foi lançada na ORIGINAL. Quando a original é CANCELADA, o estorno deixaria a
+      // substitutiva SEM receita (receita perdida). Aqui, na MESMA operação de
+      // cancelamento, a receita é (re)criada na fatura da substitutiva — mesma coleção e
+      // mesmos campos do lançamento existente — de forma IDEMPOTENTE: se a substitutiva
+      // já tiver lançamento ativo, nada é duplicado.
+      let receitaTransferidaInfo = null
+      if (invoice && finalInvoiceStatus === 'Cancelada') {
+        try {
+          // 1. Substitutiva viva mais recente desta fatura (substituindo_id aponta p/ a original)
+          let substViva = null
+          const substRecs = $app.findRecordsByFilter(
+            'invoices',
+            'substituindo_id = "' + invoice.id + '"',
+            '-created',
+            10,
+            0,
+          )
+          for (let sIdx = 0; sIdx < substRecs.length; sIdx++) {
+            const candSubst = substRecs[sIdx]
+            const stServCand = candSubst.getString('status_servico') || ''
+            const stFatCand = candSubst.getString('status') || ''
+            if (stServCand === 'Autorizada' && stFatCand !== 'Cancelada') {
+              substViva = candSubst
+              break
+            }
+          }
+          if (!substViva) {
+            console.log(
+              '[SUBSTITUTIVA][RECEITA_TRANSFERIDA] fatura ' +
+                (invoice.getString('numero') || invoice.id) +
+                ' cancelada SEM substitutiva viva — nada a transferir.',
+            )
+          } else {
+            // 2. Idempotência: a substitutiva já possui lançamento ativo?
+            const lancSubst = $app.findRecordsByFilter(
+              'accounting_invoices',
+              'invoice_id = "' + substViva.id + '" && status_lancamento = "ativo"',
+              '-created',
+              1,
+              0,
+            )
+            if (lancSubst && lancSubst.length > 0) {
+              console.log(
+                '[SUBSTITUTIVA][RECEITA_TRANSFERIDA] idempotente: substitutiva ' +
+                  substViva.getString('numero') +
+                  ' já possui lançamento ativo (R$ ' +
+                  lancSubst[0].getFloat('valor_total') +
+                  ') — nada criado.',
+              )
+              receitaTransferidaInfo = { status: 'ja_existia', substitutiva_id: substViva.id }
+            } else {
+              // 3. Espelha o lançamento da original (mesma coleção/campos do existente)
+              let lancOrig = null
+              const lancOrigRecs = $app.findRecordsByFilter(
+                'accounting_invoices',
+                'invoice_id = "' + invoice.id + '"',
+                '-created',
+                1,
+                0,
+              )
+              if (lancOrigRecs && lancOrigRecs.length > 0) lancOrig = lancOrigRecs[0]
+              const valorReceita = lancOrig
+                ? lancOrig.getFloat('valor_total') || invoice.getFloat('valor')
+                : invoice.getFloat('valor')
+              if (!valorReceita || valorReceita <= 0) {
+                console.error(
+                  '[SUBSTITUTIVA][RECEITA_TRANSFERIDA] valor da receita zerado/ausente na fatura ' +
+                    (invoice.getString('numero') || invoice.id) +
+                    ' — transferência NÃO realizada.',
+                )
+              } else {
+                const accCol = $app.findCollectionByNameOrId('accounting_invoices')
+                const novoLanc = new Record(accCol)
+                const hojeIso = new Date().toISOString()
+                novoLanc.set(
+                  'data_emissao',
+                  lancOrig && lancOrig.getString('data_emissao')
+                    ? lancOrig.getString('data_emissao')
+                    : hojeIso.slice(0, 10),
+                )
+                novoLanc.set(
+                  'competencia',
+                  lancOrig && lancOrig.getString('competencia')
+                    ? lancOrig.getString('competencia')
+                    : hojeIso.slice(0, 7),
+                )
+                novoLanc.set(
+                  'tipo',
+                  lancOrig && lancOrig.getString('tipo')
+                    ? lancOrig.getString('tipo')
+                    : invoice.getString('tipo') || 'servico',
+                )
+                novoLanc.set(
+                  'numero_nota',
+                  substViva.getString('numero_nfse') || substViva.getString('numero') || '',
+                )
+                novoLanc.set(
+                  'cliente',
+                  lancOrig && lancOrig.getString('cliente')
+                    ? lancOrig.getString('cliente')
+                    : invoice.getString('cliente') || '',
+                )
+                novoLanc.set('valor_total', valorReceita)
+                novoLanc.set(
+                  'observacao',
+                  'Receita transferida da NFS-e original ' +
+                    (invoice.getString('numero') || invoice.id) +
+                    ' cancelada — substitutiva ' +
+                    (substViva.getString('numero') || substViva.id),
+                )
+                novoLanc.set('origem_lancamento', 'sistema')
+                novoLanc.set('status_lancamento', 'ativo')
+                novoLanc.set('invoice_id', substViva.id)
+                $app.save(novoLanc)
+                // Estado financeiro da substitutiva passa a refletir a receita recebida
+                substViva.set('lancamento_financeiro_auto', true)
+                substViva.set(
+                  'financeiro_status_detalhe',
+                  'Receita transferida da NFS-e original ' +
+                    (invoice.getString('numero') || invoice.id) +
+                    ' cancelada — lançamento criado automaticamente no cancelamento.',
+                )
+                let histSubstTransf = []
+                try {
+                  const rawHST = substViva.getString('historico_status')
+                  if (rawHST) histSubstTransf = JSON.parse(rawHST)
+                } catch (_) {}
+                if (!Array.isArray(histSubstTransf)) histSubstTransf = []
+                histSubstTransf.unshift({
+                  data: hojeIso,
+                  usuario: e.auth ? e.auth.id : 'sistema',
+                  usuario_nome: userNome || 'Cancelamento Fiscal',
+                  status_anterior: 'sem receita própria',
+                  novo_status: 'receita transferida',
+                  motivo:
+                    'Receita de R$ ' +
+                    valorReceita.toFixed(2) +
+                    ' transferida da NFS-e original ' +
+                    (invoice.getString('numero') || invoice.id) +
+                    ' (cancelada) para esta fatura substitutiva.',
+                })
+                substViva.set('historico_status', JSON.stringify(histSubstTransf.slice(0, 30)))
+                $app.save(substViva)
+                receitaTransferidaInfo = {
+                  status: 'transferida',
+                  valor: valorReceita,
+                  substitutiva_id: substViva.id,
+                  lancamento_id: novoLanc.id,
+                }
+                console.log(
+                  '[SUBSTITUTIVA][RECEITA_TRANSFERIDA] receita R$ ' +
+                    valorReceita +
+                    ' transferida da fatura ' +
+                    (invoice.getString('numero') || invoice.id) +
+                    ' (cancelada) para a substitutiva ' +
+                    substViva.getString('numero') +
+                    ' — lançamento id ' +
+                    novoLanc.id,
+                )
+              }
+            }
+          }
+        } catch (errTransf) {
+          console.error(
+            '[SUBSTITUTIVA][RECEITA_TRANSFERIDA] FALHA ao transferir receita para a substitutiva: ' +
+              String(errTransf && errTransf.message ? errTransf.message : errTransf),
+          )
+        }
+      }
+
       return e.json(200, {
         ok: true,
         message:
