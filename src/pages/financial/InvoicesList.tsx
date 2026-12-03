@@ -691,6 +691,72 @@ export default function InvoicesList({
     }
   }
 
+  // NFS-e SUBSTITUTIVA: consulta do provedor para a fatura substitutiva pendente.
+  // Usa a MESMA rota de consulta já usada pela conciliação em massa
+  // (GET /backend/v1/fiscal/nfe/{ref}/consultar), que atualiza o registro
+  // pré-criado por numero_provedor — sem criar duplicata. Só leitura/consulta:
+  // nenhum hook de emissão ou cron é alterado.
+  const handleConsultarSubstitutiva = async (inv: InvoiceModel, refSubst: string) => {
+    setConsultingId(inv.id)
+    try {
+      const res = await pb.send(
+        `/backend/v1/fiscal/nfe/${encodeURIComponent(refSubst)}/consultar`,
+        {
+          method: 'GET',
+          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate (padrão v0.0.871/872).
+          headers: {
+            Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+          },
+        },
+      )
+      const sit = String(res?.status || res?.status_sefaz || '').toLowerCase()
+      const msgProvedor = String(res?.mensagem_sefaz || res?.detalhes?.mensagem_sefaz || '')
+      if (sit === 'autorizado' || sit === 'autorizada' || res?.status_sefaz === '100') {
+        toast({
+          title: 'NFS-e substitutiva autorizada!',
+          description: 'O PDF oficial já está disponível no botão "Ver PDF (Substitutiva)".',
+        })
+      } else if (
+        sit === 'erro_autorizacao' ||
+        sit === 'rejeitado' ||
+        sit === 'rejeitada' ||
+        sit === 'denegado'
+      ) {
+        toast({
+          title: 'NFS-e substitutiva rejeitada',
+          description: msgProvedor || 'Motivo registrado no histórico (Notas da Fatura).',
+          variant: 'destructive',
+          duration: 10000,
+        })
+      } else if (sit === 'cancelado' || sit === 'cancelada') {
+        toast({
+          title: 'NFS-e substitutiva cancelada no provedor',
+          description: msgProvedor || 'Motivo registrado no histórico (Notas da Fatura).',
+          variant: 'destructive',
+        })
+      } else {
+        toast({
+          title: 'Substitutiva ainda em processamento',
+          description:
+            'A prefeitura/Focus NFe ainda não retornou a autorização. Tente consultar novamente em instantes.',
+        })
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao consultar substitutiva',
+        description:
+          err?.data?.error ||
+          err?.response?.data?.error ||
+          err?.message ||
+          'Falha na consulta ao provedor fiscal.',
+        variant: 'destructive',
+      })
+    } finally {
+      setConsultingId(null)
+      loadData()
+    }
+  }
+
   const handleOpenCancelModal = async (
     inv: InvoiceModel,
     targetRef?: string,
@@ -3042,6 +3108,108 @@ export default function InvoicesList({
                               )}
                           </>
                         )}
+
+                        {/* NFS-e SUBSTITUTIVA: Consultar / Ver PDF (igual à nota original).
+                            A fatura substitutiva nasce Rascunho + status_servico 'Pendente' (processando no Focus).
+                            - Pendente: botão "Consultar" chama a consulta do provedor (mesma rota da conciliação)
+                              e recarrega o estado — quando autorizar, o registro vira Emitida/Autorizada sem duplicar.
+                            - Autorizada: botão "Ver PDF (Substitutiva)" (url_pdf_provedor quando preenchido pelo
+                              provedor; senão a rota url_provedor; senão o proxy /danfe por numero_provedor).
+                            - Rejeitada/Cancelada: motivo permanece visível no histórico (Notas da Fatura). */}
+                        {(inv as any).substitutiva === true &&
+                          (() => {
+                            const backendBaseSubst = (
+                              import.meta.env.VITE_POCKETBASE_URL || ''
+                            ).replace(/\/$/, '')
+                            const refSubst =
+                              String(inv.numero_provedor || '')
+                                .split(';')[0]
+                                ?.trim() || ''
+                            if (!refSubst) return null
+
+                            const substAutorizada =
+                              inv.status_servico === 'Autorizada' ||
+                              inv.status_servico === 'autorizada' ||
+                              Boolean(inv.numero_nfse) ||
+                              Boolean((inv as any).url_pdf_provedor)
+                            const substProcessando =
+                              !substAutorizada &&
+                              (inv.status_servico === 'Pendente' ||
+                                inv.status_servico === 'processando_autorizacao' ||
+                                (Array.isArray(inv.historico_status) &&
+                                  (inv.historico_status[0] as any)?.situacao_provedor ===
+                                    'processando_autorizacao'))
+                            const substCancelada =
+                              inv.status_servico === 'Cancelada' || inv.status === 'Cancelada'
+                            const substRejeitada =
+                              !substAutorizada &&
+                              !substProcessando &&
+                              !substCancelada &&
+                              Array.isArray(inv.historico_status) &&
+                              (inv.historico_status[0] as any)?.tem_erro === true
+
+                            if (substAutorizada) {
+                              const upProvedor = String((inv as any).url_provedor || '')
+                              const pdfUrlProvedor = String((inv as any).url_pdf_provedor || '')
+                              const pdfHref = pdfUrlProvedor.startsWith('http')
+                                ? pdfUrlProvedor
+                                : upProvedor.startsWith('http')
+                                  ? upProvedor
+                                  : `${backendBaseSubst}${
+                                      upProvedor.startsWith('/')
+                                        ? upProvedor
+                                        : `/backend/v1/fiscal/nfe/${encodeURIComponent(refSubst)}/danfe`
+                                    }`
+                              return (
+                                <a
+                                  href={pdfHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 h-7 px-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors shadow-2xs"
+                                  title="Abrir PDF oficial da NFS-e substitutiva (mesmo acesso da nota original)"
+                                >
+                                  <ExternalLink className="h-3 w-3 text-emerald-700" />
+                                  <span>Ver PDF (Substitutiva)</span>
+                                </a>
+                              )
+                            }
+
+                            if (substProcessando) {
+                              return (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleConsultarSubstitutiva(inv, refSubst)}
+                                  disabled={consultingId === inv.id}
+                                  className="h-7 px-2 text-xs border-sky-300 text-sky-800 bg-sky-50 hover:bg-sky-100 font-semibold"
+                                  title="Consultar situação da NFS-e substitutiva na prefeitura (Focus NFe) e atualizar esta fatura"
+                                >
+                                  <RefreshCw
+                                    className={`h-3 w-3 mr-1 ${consultingId === inv.id ? 'animate-spin text-sky-600' : 'text-sky-700'}`}
+                                  />
+                                  <span>
+                                    {consultingId === inv.id ? 'Consultando...' : 'Consultar'}
+                                  </span>
+                                </Button>
+                              )
+                            }
+
+                            // Rejeitada/Cancelada: motivo fica visível no histórico (Notas da Fatura)
+                            return (
+                              <span
+                                className={`inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                  substRejeitada
+                                    ? 'text-rose-700 bg-rose-50 border-rose-300'
+                                    : 'text-slate-600 bg-slate-100 border-slate-300'
+                                }`}
+                                title="Situação da NFS-e substitutiva — veja o motivo no histórico (Notas da Fatura)"
+                              >
+                                {substRejeitada
+                                  ? 'Substitutiva rejeitada'
+                                  : 'Substitutiva cancelada'}
+                              </span>
+                            )
+                          })()}
 
                         {/* BOTÕES DE EMISSÃO DE NF E RECIBO (REGRA UNIVERSAL v0.0.414):
                           - Botão de emitir NF (juntas/separadas) SOMENTE na linha principal da fatura (mãe / fatura_mae ou não-filha e não-recebível).
