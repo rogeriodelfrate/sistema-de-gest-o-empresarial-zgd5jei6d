@@ -1682,7 +1682,53 @@ routerAdd(
       const gravarFaturaSubst = function (statusEstado, statusServicoEstado, motivoTxt) {
         const invoicesCol = $app.findCollectionByNameOrId('invoices')
         const novaNota = new Record(invoicesCol)
-        novaNota.set('numero', (invoice.getString('numero') || '') + '-SUBST')
+        // v0.0.891: o campo 'numero' tem constraint de unicidade na coleção invoices.
+        // Quando a substitutiva anterior foi CANCELADA, o registro dela continua
+        // ocupando o numero "REC-XXX-SUBST" → a pré-gravação da nova substitutiva
+        // colidia ("numero: Value must be unique" → 500, envio NÃO realizado).
+        // Checar ANTES de gravar; se ocupado, sufixo incremental legível (-2, -3...),
+        // repetindo a checagem até achar numero livre (limite de 20 tentativas).
+        const numeroDesejadoSubst = (invoice.getString('numero') || '') + '-SUBST'
+        let numeroFinalSubst = numeroDesejadoSubst
+        let houveColisaoNumero = false
+        try {
+          let tentativaNumero = 1
+          while (tentativaNumero < 20) {
+            let jaExisteNumero = []
+            try {
+              jaExisteNumero = $app.findRecordsByFilter(
+                'invoices',
+                'numero = "' + numeroFinalSubst.replace(/"/g, '') + '"',
+                '',
+                1,
+                0,
+              )
+            } catch (_) {
+              jaExisteNumero = []
+            }
+            if (!jaExisteNumero || jaExisteNumero.length === 0) break
+            houveColisaoNumero = true
+            tentativaNumero = tentativaNumero + 1
+            numeroFinalSubst = numeroDesejadoSubst + '-' + tentativaNumero
+          }
+        } catch (errNumero) {
+          console.error(
+            '[NFSE_SUBSTITUTIVA][NUMERO] falha ao checar unicidade do numero: ' +
+              String(errNumero && errNumero.message ? errNumero.message : errNumero) +
+              ' — mantendo numero desejado.',
+          )
+        }
+        console.log(
+          '[NFSE_SUBSTITUTIVA][NUMERO] numero final da substitutiva: ' +
+            numeroFinalSubst +
+            ' (desejado ' +
+            numeroDesejadoSubst +
+            ') — ' +
+            (houveColisaoNumero
+              ? 'colisão RESOLVIDA com sufixo incremental'
+              : 'numero livre, sem colisão'),
+        )
+        novaNota.set('numero', numeroFinalSubst)
         novaNota.set('cliente', invoice.getString('cliente'))
         novaNota.set('data_emissao', new Date().toISOString().slice(0, 10))
         novaNota.set('data_vencimento', invoice.getString('data_vencimento'))
