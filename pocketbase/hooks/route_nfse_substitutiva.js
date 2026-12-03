@@ -153,6 +153,10 @@ routerAdd(
       }
 
       // Já existe substitutiva em andamento/autorizada para esta original? (idempotência)
+      // v0.0.889: substitutiva CANCELADA (autorizada e cancelada no provedor, ex.
+      // REC-099-SUBST) NÃO bloqueia a reemissão — só estados "vivos" bloqueiam:
+      // Autorizada, Pendente/Processando, Rascunho, Erro/Rejeitada (podem ainda virar nota).
+      // Cancelada nunca bloqueia: o cancelamento foi o passo que liberou a reemissão.
       try {
         const existentes = $app.findRecordsByFilter(
           'invoices',
@@ -163,14 +167,29 @@ routerAdd(
         )
         if (existentes && existentes.length > 0 && existentes[0].getBool('substitutiva')) {
           const sub = existentes[0]
-          return negar(
-            409,
-            'Já existe substitutiva para esta nota (id ' +
+          const subStatusServico = (sub.getString('status_servico') || '').trim().toLowerCase()
+          const subStatus = (sub.getString('status') || '').trim().toLowerCase()
+          const ehCancelada =
+            subStatusServico === 'cancelada' ||
+            subStatusServico === 'cancelado' ||
+            subStatus === 'cancelada'
+          if (!ehCancelada) {
+            return negar(
+              409,
+              'Já existe substitutiva para esta nota (id ' +
+                sub.id +
+                ', status ' +
+                sub.getString('status_servico') +
+                '). Use-a ou cancele-a antes de emitir outra.',
+              { substitutiva_id: sub.id },
+            )
+          }
+          console.log(
+            '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] substitutiva anterior cancelada (id ' +
               sub.id +
-              ', status ' +
-              sub.getString('status_servico') +
-              '). Use-a ou cancele-a antes de emitir outra.',
-            { substitutiva_id: sub.id },
+              ', status_servico=' +
+              subStatusServico +
+              ') — não bloqueia nova emissão.',
           )
         }
         // Notas "desdobradas" têm refs múltiplas no numero_provedor ("refA;refB") — bloquear,
