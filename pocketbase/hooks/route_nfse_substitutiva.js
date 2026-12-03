@@ -174,23 +174,273 @@ routerAdd(
             subStatusServico === 'cancelado' ||
             subStatus === 'cancelada'
           if (!ehCancelada) {
-            return negar(
-              409,
-              'Já existe substitutiva para esta nota (id ' +
+            // v0.0.890 — CONSULTA AO VIVO ANTES DO BLOQUEIO 409: o estado LOCAL da
+            // substitutiva pode estar OBSOLETO. Caso real (REC-099-SUBST, id
+            // p2vv84kypfqsdew): a usuária cancelou a nota no provedor Focus, mas o
+            // registro local ficou status_servico='Autorizada' (a rota de cancelamento
+            // grava só o campo `status`, nunca `status_servico`) e status='Rascunho'
+            // (reversão manual) — a checagem local a classificava como "viva" e o 409
+            // bloqueava a reemissão para sempre. Antes de negar, o estado REAL é
+            // perguntado ao Focus (GET /v2/nfsen/{ref da substitutiva}, MESMO token/
+            // ambiente de fiscal_settings da emissão normal e do bloco de descrição
+            // verbatim mais abaixo). Se o Focus disser 'cancelado' (ou equivalente):
+            // (a) o registro local é NORMALIZADO para status='Cancelada' +
+            // status_servico='Cancelado' (valores aceitos pelos selects — 'Pendente'
+            // NÃO existe em status) e (b) a nova emissão SEGUE normalmente (sem 409).
+            // Se a consulta ao Focus FALHAR (rede / HTTP ≠ 200 / sem token), o
+            // comportamento de bloqueio se MANTÉM (409) com o motivo logado — a
+            // proteção contra duplicidade nunca é afrouxada por erro técnico.
+            const refSubstViva = (sub.getString('numero_provedor') || '').trim()
+            let focuDizCancelada = false
+            let motivoConsultaSubstViva = ''
+            if (refSubstViva && refSubstViva.indexOf(';') < 0) {
+              try {
+                const fsBloq = $app.findFirstRecordByData(
+                  'fiscal_settings',
+                  'singleton_key',
+                  'only',
+                )
+                const ambBloq = String(
+                  (fsBloq ? fsBloq.getString('ambiente') : '') || 'homologacao',
+                ).toLowerCase()
+                const isProdBloq = ambBloq === 'producao' || ambBloq === 'produção'
+                const tokenBloq = isProdBloq
+                  ? (
+                      (fsBloq ? fsBloq.getString('token_producao_focus') : '') ||
+                      (fsBloq ? fsBloq.getString('client_id_focus') : '') ||
+                      ''
+                    ).trim()
+                  : ((fsBloq ? fsBloq.getString('token_homologacao_focus') : '') || '').trim()
+                if (!tokenBloq) {
+                  motivoConsultaSubstViva =
+                    'token Focus ausente em fiscal_settings (ambiente ' + ambBloq + ')'
+                } else {
+                  // Base64 no JSVM: cascata completa btoa → Buffer → $security → manual
+                  // (mesma sequência comprovada do cron_invoices.js).
+                  var b64Bloq = ''
+                  try {
+                    b64Bloq = btoa(tokenBloq + ':')
+                  } catch (errB64a) {
+                    b64Bloq = ''
+                  }
+                  if (!b64Bloq) {
+                    try {
+                      b64Bloq = Buffer.from(tokenBloq + ':').toString('base64')
+                    } catch (errB64b) {
+                      b64Bloq = ''
+                    }
+                  }
+                  if (!b64Bloq) {
+                    try {
+                      b64Bloq = $security.base64Encode(tokenBloq + ':')
+                    } catch (errB64c) {
+                      b64Bloq = ''
+                    }
+                  }
+                  if (!b64Bloq) {
+                    var charsBloq =
+                      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+                    var outBloq = ''
+                    var c1B, c2B, c3B, e1B, e2B, e3B, e4B
+                    var iB = 0
+                    while (iB < tokenBloq.length) {
+                      c1B = tokenBloq.charCodeAt(iB++)
+                      c2B = tokenBloq.charCodeAt(iB++)
+                      c3B = tokenBloq.charCodeAt(iB++)
+                      e1B = c1B >> 2
+                      e2B = ((c1B & 3) << 4) | (c2B >> 4)
+                      e3B = isNaN(c2B) ? 64 : ((c2B & 15) << 2) | (c3B >> 6)
+                      e4B = isNaN(c2B) || isNaN(c3B) ? 64 : c3B & 63
+                      outBloq +=
+                        charsBloq.charAt(e1B) +
+                        charsBloq.charAt(e2B) +
+                        charsBloq.charAt(e3B) +
+                        charsBloq.charAt(e4B)
+                    }
+                    b64Bloq = outBloq
+                  }
+                  var authBloq = 'Basic ' + b64Bloq
+                  if (!b64Bloq) {
+                    motivoConsultaSubstViva = 'falha ao codificar credencial Basic'
+                  } else {
+                    const urlBloq =
+                      (isProdBloq
+                        ? 'https://api.focusnfe.com.br'
+                        : 'https://homologacao.focusnfe.com.br') +
+                      '/v2/nfsen/' +
+                      encodeURIComponent(refSubstViva)
+                    var resBloq = null
+                    try {
+                      resBloq = $http.send({
+                        url: urlBloq,
+                        method: 'GET',
+                        headers: {
+                          Authorization: authBloq,
+                          Accept: 'application/json',
+                          'User-Agent':
+                            'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional substitutiva idempotencia consulta viva)',
+                        },
+                        timeout: 20,
+                      })
+                    } catch (errHttpBloq) {
+                      resBloq = null
+                      motivoConsultaSubstViva = String(
+                        errHttpBloq && errHttpBloq.message ? errHttpBloq.message : errHttpBloq,
+                      )
+                    }
+                    if (resBloq && resBloq.statusCode === 200) {
+                      var dataBloq = {}
+                      try {
+                        dataBloq = JSON.parse(String(resBloq.raw || '{}'))
+                      } catch (errJsonBloq) {
+                        dataBloq = {}
+                        motivoConsultaSubstViva =
+                          'resposta Focus não é JSON válido: ' +
+                          String(
+                            errJsonBloq && errJsonBloq.message ? errJsonBloq.message : errJsonBloq,
+                          )
+                      }
+                      const statusFoco = String(dataBloq.status || '')
+                        .trim()
+                        .toLowerCase()
+                      console.log(
+                        '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] consulta ao vivo da substitutiva viva (id ' +
+                          sub.id +
+                          ', ref ' +
+                          refSubstViva +
+                          ') → status Focus "' +
+                          (statusFoco || 'vazio') +
+                          '" (local: status=' +
+                          sub.getString('status') +
+                          ', status_servico=' +
+                          sub.getString('status_servico') +
+                          ')',
+                      )
+                      if (
+                        statusFoco === 'cancelado' ||
+                        statusFoco === 'cancelada' ||
+                        statusFoco === 'canceled' ||
+                        statusFoco === 'cancelled'
+                      ) {
+                        focuDizCancelada = true
+                      } else if (
+                        statusFoco === 'autorizado' ||
+                        statusFoco === 'emitido' ||
+                        statusFoco === 'aprovado' ||
+                        statusFoco === 'erro_autorizacao' ||
+                        statusFoco === 'rejeitado' ||
+                        statusFoco === 'erro' ||
+                        statusFoco === '' ||
+                        statusFoco.indexOf('processando') === 0 ||
+                        statusFoco === 'pendente'
+                      ) {
+                        // Estado VIVO confirmado ao vivo — bloqueio se mantém (proteção).
+                        motivoConsultaSubstViva = ''
+                      } else {
+                        motivoConsultaSubstViva =
+                          'status desconhecido no Focus: "' + (statusFoco || 'vazio') + '"'
+                      }
+                    } else {
+                      motivoConsultaSubstViva =
+                        'HTTP ' +
+                        (resBloq ? String(resBloq.statusCode) : 'sem resposta') +
+                        ' ao consultar a substitutiva viva no Focus'
+                    }
+                  }
+                }
+              } catch (errBloqLive) {
+                motivoConsultaSubstViva = String(
+                  errBloqLive && errBloqLive.message ? errBloqLive.message : errBloqLive,
+                )
+              }
+            } else {
+              motivoConsultaSubstViva = 'sem numero_provedor (ref Focus) no registro local'
+            }
+
+            if (focuDizCancelada) {
+              // (a) normaliza o registro local obsoleto para Cancelada/Cancelado
+              try {
+                const subNorm = $app.findRecordById('invoices', sub.id)
+                if (subNorm) {
+                  const servAntesNorm = subNorm.getString('status_servico') || ''
+                  subNorm.set('status', 'Cancelada')
+                  subNorm.set('status_servico', 'Cancelado')
+                  var histNorm = []
+                  try {
+                    var rawHN = subNorm.getString('historico_status')
+                    if (rawHN) histNorm.push.apply(histNorm, JSON.parse(rawHN))
+                  } catch (_) {}
+                  if (!Array.isArray(histNorm)) histNorm = []
+                  histNorm.unshift({
+                    data: new Date().toISOString(),
+                    usuario: e.auth ? e.auth.id : '',
+                    usuario_nome:
+                      (e.auth && (e.auth.getString('name') || e.auth.getString('email'))) ||
+                      'Substitutiva',
+                    status_anterior: servAntesNorm,
+                    novo_status: 'Cancelado',
+                    motivo:
+                      'NORMALIZADO pela checagem de idempotência: registro local obsoleto — a nota já estava CANCELADA no provedor fiscal (Focus NFe, ref ' +
+                      refSubstViva +
+                      '), confirmado por consulta ao vivo antes da reemissão da substitutiva.',
+                  })
+                  subNorm.set('historico_status', JSON.stringify(histNorm.slice(0, 30)))
+                  $app.save(subNorm)
+                  console.log(
+                    '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] registro local normalizado p/ Cancelada/Cancelado (id ' +
+                      sub.id +
+                      ', antes status_servico=' +
+                      servAntesNorm +
+                      ') — Focus confirmou cancelado ao vivo; nova emissão segue sem bloqueio.',
+                  )
+                }
+              } catch (errNormBloq) {
+                console.error(
+                  '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] falha ao normalizar registro local obsoleto (id ' +
+                    sub.id +
+                    '): ' +
+                    String(errNormBloq && errNormBloq.message ? errNormBloq.message : errNormBloq) +
+                    ' — a emissão segue mesmo assim (o Focus já confirmou o cancelamento).',
+                )
+              }
+              // (b) NÃO bloqueia — segue para a emissão da nova substitutiva.
+            } else {
+              // Bloqueio 409 mantido: estado vivo confirmado ao vivo, ou consulta
+              // falhou (rede/HTTP/token) — a proteção nunca é afrouxada por erro.
+              const msgBloq409 =
+                'Já existe substitutiva para esta nota (id ' +
                 sub.id +
                 ', status ' +
                 sub.getString('status_servico') +
-                '). Use-a ou cancele-a antes de emitir outra.',
-              { substitutiva_id: sub.id },
+                '). Use-a ou cancele-a antes de emitir outra.' +
+                (motivoConsultaSubstViva
+                  ? ' (Não foi possível confirmar o estado real no provedor fiscal: ' +
+                    motivoConsultaSubstViva +
+                    '.)'
+                  : '')
+              console.error(
+                '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] bloqueio 409 mantido (id ' +
+                  sub.id +
+                  ', ref ' +
+                  refSubstViva +
+                  ', focuDizCancelada=' +
+                  focuDizCancelada +
+                  ', motivo_consulta=' +
+                  (motivoConsultaSubstViva || 'estado vivo confirmado ao vivo') +
+                  ')',
+              )
+              return negar(409, msgBloq409, { substitutiva_id: sub.id })
+            }
+          }
+          if (ehCancelada) {
+            console.log(
+              '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] substitutiva anterior cancelada (id ' +
+                sub.id +
+                ', status_servico=' +
+                subStatusServico +
+                ') — não bloqueia nova emissão.',
             )
           }
-          console.log(
-            '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] substitutiva anterior cancelada (id ' +
-              sub.id +
-              ', status_servico=' +
-              subStatusServico +
-              ') — não bloqueia nova emissão.',
-          )
         }
         // Notas "desdobradas" têm refs múltiplas no numero_provedor ("refA;refB") — bloquear,
         // pois a substituição no padrão Nacional referencia UMA chave de acesso só.
