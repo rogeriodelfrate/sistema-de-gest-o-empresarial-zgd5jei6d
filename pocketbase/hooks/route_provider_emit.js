@@ -2811,6 +2811,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           )
         }
 
+        // CORREÇÃO CST/CSOSN (REC-0109-PRD): a Sefaz rejeita com "Informado CST para
+        // emissor do Simples Nacional (CRT=1 ou 4)" quando o grupo ICMS do item usa
+        // CST (regime normal). Com CRT=1 (Simples Nacional) o grupo é CSOSN:
+        // venda -> 102 (tributada s/ crédito); locação de bem móvel -> 400
+        // (não tributada pelo Simples Nacional), equivalente ao CST 40 usado antes.
+        // CRT=4 (MEI) usa 102/400 também (sem permissão de crédito). Lucro
+        // Presumido/Real (CRT=3) segue com CST (venda 40 = não incidente mantido
+        // apenas para esse regime). Fonte do regime: fiscal_settings.regime_tributario.
+        const regimeTribEmit = String(fs.getString('regime_tributario') || 'Simples Nacional')
+          .trim()
+          .toLowerCase()
+        const ehSimplesNacionalEmit =
+          regimeTribEmit.indexOf('simples') >= 0 || regimeTribEmit.indexOf('mei') >= 0
+        const csosnDoItem = ehItemLocacaoEmit ? '400' : '102'
         const itemObj = {
           numero_item: idx + 1,
           codigo_produto: 'PROD-' + (idx + 1),
@@ -2827,8 +2841,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codigo_ncm: ehItemLocacaoEmit ? '' : cleanDigits(it.ncm) || '85258019',
           inclui_no_total: 1,
           icms_origem: 0,
-          // locação de bens móveis: CST 40 (ICMS não incidente); venda: Simples s/ crédito
-          icms_situacao_tributaria: ehItemLocacaoEmit ? '40' : '102',
+          // Simples/MEI (CRT=1|4): CSOSN — locação 400, venda 102.
+          // Demais regimes: CST do regime normal (locação 40).
+          icms_situacao_tributaria: ehSimplesNacionalEmit
+            ? csosnDoItem
+            : ehItemLocacaoEmit
+              ? '40'
+              : '102',
           pis_situacao_tributaria: '07',
           cofins_situacao_tributaria: '07',
         }
@@ -2854,6 +2873,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             '" -> codigo_ncm=' +
             String(itemObj.codigo_ncm || '(vazio)') +
             (ehItemLocacaoEmit ? ' (locação — NCM omitido por regra)' : ''),
+        )
+        // PROVA CST/CSOSN (REC-0109-PRD): registra o código tributário do ICMS
+        // efetivamente enviado ao Focus NFe por item (CSOSN p/ Simples, CST p/ regime normal).
+        console.log(
+          '[route_provider_emit][ICMS] item ' +
+            String(idx + 1) +
+            ' -> icms_situacao_tributaria=' +
+            String(itemObj.icms_situacao_tributaria) +
+            ' (' +
+            (ehSimplesNacionalEmit ? 'CSOSN' : 'CST') +
+            ', regime emitente: ' +
+            regimeTribEmit +
+            (ehItemLocacaoEmit ? ', item de locação' : '') +
+            ')',
         )
         return itemObj
       })
@@ -3221,9 +3254,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
     }
 
-    // FONTE CANÔNICA FISCAL: verificar autorização no banco de dados
-    // (status_produto = 'Autorizada' ou numero_nfe_oficial preenchido)
-    // na própria fatura, na fatura mãe (se for filha) ou nas filhas (se for mãe)
+    // FONTE CANÔNICA FISCAL (v0.0.899): autorização = status_produto 'Autorizada'
+    // OU número oficial + status do provedor não-erro. Número oficial gravado numa
+    // tentativa REJEITADA (ex. REC-0109-PRD, rejeição CST/CSOSN) NÃO é nota
+    // autorizada — reemissão segue liberada ("Tentar Novamente").
     const isCanonicalStatusAutorizada = (st) => {
       const s = String(st || '').toLowerCase()
       return s === 'autorizada' || s === 'autorizado'
@@ -3232,20 +3266,66 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     function checkDatabaseNfeAutorizada(invRec) {
       if (!invRec) return null
       const stProd = invRec.getString('status_produto')
+      const stProv = invRec.getString('situacao_provedor') || ''
+      const stProvLc = String(stProv).trim().toLowerCase()
       const numOficial = invRec.getString('numero_nfe_oficial')
       const numNfe = invRec.getString('numero_nfe')
-      if (
-        isCanonicalStatusAutorizada(stProd) ||
-        (numOficial && numOficial.trim()) ||
-        (numNfe && numNfe.trim())
-      ) {
+      if (isCanonicalStatusAutorizada(stProd)) {
         return {
           status: 'autorizado',
           numero: (numOficial || numNfe || '').trim(),
           source: 'database_record',
         }
       }
+      // Número oficial sem status autorizado: só conta quando NÃO há evidência
+      // de erro/rejeição na fatura (status_produto 'Erro' ou historico_status
+      // registrando rejeição/erro de autorização — ex. REC-0109-PRD).
+      if ((numOficial && numOficial.trim()) || (numNfe && numNfe.trim())) {
+        const evidenciaErro =
+          String(stProd || '')
+            .toLowerCase()
+            .indexOf('erro') >= 0 || historicoIndicaErro(invRec)
+        if (!evidenciaErro) {
+          return {
+            status: 'autorizado',
+            numero: (numOficial || numNfe || '').trim(),
+            source: 'database_record',
+          }
+        }
+        console.log(
+          '[route_provider_emit][REEMISSAO] numero oficial presente mas fatura com evidência de erro/rejeição (status_produto="' +
+            stProd +
+            '") — tratado como NÃO autorizada (reemissão liberada)',
+        )
+      }
       return null
+    }
+
+    // Examina a ÚLTIMA entrada de historico_status (JSON da fatura) procurando
+    // registro de rejeição/erro de autorização da tentativa mais recente (grava
+    // pela vigília e pela emissão). Só a última entrada: erro antigo de uma nota
+    // depois autorizada NÃO libera reemissão.
+    function historicoIndicaErro(invRec) {
+      try {
+        const raw = invRec.getString('historico_status') || ''
+        if (!raw) return false
+        const arr = JSON.parse(raw)
+        if (!Array.isArray(arr) || arr.length === 0) return false
+        for (let h = arr.length - 1; h >= 0; h--) {
+          const entry = arr[h]
+          if (!entry) continue
+          const novo = String(entry.novo_status || '').toLowerCase()
+          const motivo = String(entry.motivo || '').toLowerCase()
+          if (!novo && !motivo) continue
+          return (
+            novo.indexOf('erro') >= 0 ||
+            novo.indexOf('rejeitad') >= 0 ||
+            motivo.indexOf('erro_autorizacao') >= 0 ||
+            motivo.indexOf('rejei') >= 0
+          )
+        }
+      } catch (_) {}
+      return false
     }
 
     if (!autorizadaNfeInfo) {

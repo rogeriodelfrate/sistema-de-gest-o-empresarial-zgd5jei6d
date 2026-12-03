@@ -66,6 +66,47 @@ interface NoteAttempt {
   isCancelada: boolean
 }
 
+// REGRA CANÔNICA (alinhada ao backend v0.0.900, REC-0109-PRD): número oficial
+// gravado numa tentativa REJEITADA (ex. numero_nfe_oficial=246712 + rejeição
+// "Informado CST para emissor do Simples Nacional (CRT=1 ou 4)") NÃO prova
+// autorização. Autorização = status 'Autorizada' OU número oficial SEM evidência
+// de erro/rejeição (status contendo 'erro' ou última entrada de historico_status
+// marcando erro/rejeição). Espelha checkDatabaseNfeAutorizada do backend.
+const isStatusAutorizada = (st?: string | null) => {
+  const s = String(st || '')
+    .trim()
+    .toLowerCase()
+  return s === 'autorizada' || s === 'autorizado'
+}
+
+const numeroSemEvidenciaErro = (num?: string | null, st?: string | null, historico?: unknown) => {
+  const n = String(num || '').trim()
+  if (!n) return false
+  if (
+    String(st || '')
+      .toLowerCase()
+      .indexOf('erro') >= 0
+  )
+    return false
+  if (Array.isArray(historico) && historico.length > 0) {
+    // Só a ÚLTIMA entrada conta: erro antigo de nota depois autorizada não libera nada
+    for (let h = historico.length - 1; h >= 0; h--) {
+      const entry = historico[h] as { novo_status?: string; motivo?: string } | null
+      if (!entry) continue
+      const novo = String(entry.novo_status || '').toLowerCase()
+      const motivo = String(entry.motivo || '').toLowerCase()
+      if (!novo && !motivo) continue
+      return !(
+        novo.indexOf('erro') >= 0 ||
+        novo.indexOf('rejeitad') >= 0 ||
+        motivo.indexOf('erro_autorizacao') >= 0 ||
+        motivo.indexOf('rejei') >= 0
+      )
+    }
+  }
+  return true
+}
+
 export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   open,
   onOpenChange,
@@ -762,12 +803,13 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             // REGRA: Se a nota já está autorizada (status_produto='Autorizada' ou numero_nfe_oficial),
             // erros antigos do histórico não devem ser exibidos como falha ativa.
             const jaAutorizada =
-              invoice.status_produto === 'Autorizada' ||
-              invoice.status_produto === 'autorizada' ||
-              invoice.status_servico === 'Autorizada' ||
-              invoice.status_servico === 'autorizada' ||
-              Boolean(invoice.numero_nfe_oficial) ||
-              Boolean(invoice.numero_nfe) ||
+              isStatusAutorizada(invoice.status_produto) ||
+              isStatusAutorizada(invoice.status_servico) ||
+              numeroSemEvidenciaErro(
+                invoice.numero_nfe_oficial || invoice.numero_nfe,
+                invoice.status_produto,
+                invoice.historico_status,
+              ) ||
               Boolean(invoice.numero_rps) ||
               Boolean(invoice.numero_nfse)
 
@@ -954,16 +996,20 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
 
             const hasAutPrdFromRecord =
               isProdStatusAutorizada(invoice.status_produto) ||
-              Boolean(
-                invoice.numero_nfe_oficial && String(invoice.numero_nfe_oficial).trim() !== '',
+              numeroSemEvidenciaErro(
+                invoice.numero_nfe_oficial || invoice.numero_nfe,
+                invoice.status_produto,
+                invoice.historico_status,
               ) ||
-              Boolean(invoice.numero_nfe && String(invoice.numero_nfe).trim() !== '') ||
               childrenInvoices.some(
                 (ch) =>
                   (ch.nota_divisao === 'desdobrada_produto' || ch.tipo === 'produto') &&
                   (isProdStatusAutorizada(ch.status_produto) ||
-                    Boolean(ch.numero_nfe_oficial && String(ch.numero_nfe_oficial).trim() !== '') ||
-                    Boolean(ch.numero_nfe && String(ch.numero_nfe).trim() !== '')),
+                    numeroSemEvidenciaErro(
+                      ch.numero_nfe_oficial || ch.numero_nfe,
+                      ch.status_produto,
+                      ch.historico_status,
+                    )),
               )
             const hasAutPrd = hasAutPrdFromAttempts || hasAutPrdFromRecord
 
@@ -1370,24 +1416,22 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                                       deduplicatedAttempts.some(
                                         (a) => a.tipo === 'produto' && a.isAutorizada,
                                       ) ||
-                                      invoice.status_produto === 'Autorizada' ||
-                                      invoice.status_produto === 'autorizada' ||
-                                      Boolean(
-                                        invoice.numero_nfe_oficial &&
-                                        String(invoice.numero_nfe_oficial).trim() !== '',
-                                      ) ||
-                                      Boolean(
-                                        invoice.numero_nfe &&
-                                        String(invoice.numero_nfe).trim() !== '',
+                                      isStatusAutorizada(invoice.status_produto) ||
+                                      numeroSemEvidenciaErro(
+                                        invoice.numero_nfe_oficial || invoice.numero_nfe,
+                                        invoice.status_produto,
+                                        invoice.historico_status,
                                       ) ||
                                       childrenInvoices.some(
                                         (ch) =>
                                           (ch.nota_divisao === 'desdobrada_produto' ||
                                             ch.tipo === 'produto') &&
-                                          (ch.status_produto === 'Autorizada' ||
-                                            ch.status_produto === 'autorizada' ||
-                                            Boolean(ch.numero_nfe_oficial) ||
-                                            Boolean(ch.numero_nfe)),
+                                          (isStatusAutorizada(ch.status_produto) ||
+                                            numeroSemEvidenciaErro(
+                                              ch.numero_nfe_oficial || ch.numero_nfe,
+                                              ch.status_produto,
+                                              ch.historico_status,
+                                            )),
                                       )
                                     const blockedByOrder = isSrv && isSplitInvoice && !hasAutPrd
 
