@@ -302,12 +302,170 @@ routerAdd(
           : novaDiscriminacao
       }
       if (!descricaoFinalSubst) descricaoFinalSubst = novaDiscriminacao
+
+      // ---------- 2d. BUSCA VERBATIM da NFS-e ORIGINAL na Focus NFe (v0.0.889 — pedido
+      // expresso da usuária: "EU QUERO O TEXTO QUE DIGITEI NA NOTA. COM DISTINÇÃO DOS
+      // LOCAIS E VALORES UNITÁRIOS"): o texto digitado na emissão da original (locais
+      // "Quadra (1), Pátio Externo (2), Entrada (1)", valores unitários) NUNCA foi
+      // persistido no ERP — só existe no provedor. Consulta a NFS-e original pelo ref
+      // dela (GET /v2/nfsen/{refOriginal} — a MESMA API/credencial da emissão e da
+      // consulta, fiscal_settings: ambiente decide token_producao_focus|token_homologacao_focus;
+      // lido de novo aqui pois esta seção roda ANTES da seção 3/9) e usa o campo
+      // descricao_servico DA RESPOSTA verbatim como descrição da substitutiva. A busca
+      // acontece AQUI, ANTES da montagem do payload (seção 6) e da PRÉ-GRAVAÇÃO da fatura
+      // (passo 8d) — assim o registro da fatura substitutiva já nasce com o texto correto
+      // em observacoes. Se a consulta falhar (rede, HTTP ≠ 200, campo vazio, sem token),
+      // MANTÉM o fallback montado dos registros acima (itens + local da unidade +
+      // nova_discriminacao) e a emissão não quebra. REGRAS JSVM respeitadas: nada de
+      // spread, nada de typeof-function-guard, nada de top-level; base64 inline.
+      var fonteDescricaoSubst = 'fallback_registros'
+      try {
+        var base64DescSubst = function (str) {
+          try {
+            return btoa(str)
+          } catch (_) {}
+          try {
+            return Buffer.from(str).toString('base64')
+          } catch (_) {}
+          try {
+            return $security.base64Encode(str)
+          } catch (_) {}
+          const charsDesc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+          let outputDesc = ''
+          let ch1, ch2, ch3, en1, en2, en3, en4
+          let idesc = 0
+          const inputDesc = String(str)
+          while (idesc < inputDesc.length) {
+            ch1 = inputDesc.charCodeAt(idesc++)
+            ch2 = inputDesc.charCodeAt(idesc++)
+            ch3 = inputDesc.charCodeAt(idesc++)
+            en1 = ch1 >> 2
+            en2 = ((ch1 & 3) << 4) | (ch2 >> 4)
+            en3 = isNaN(ch2) ? 64 : ((ch2 & 15) << 2) | (ch3 >> 6)
+            en4 = isNaN(ch3) ? 64 : ch3 & 63
+            outputDesc +=
+              charsDesc.charAt(en1) +
+              charsDesc.charAt(en2) +
+              charsDesc.charAt(en3) +
+              charsDesc.charAt(en4)
+          }
+          return outputDesc
+        }
+        const fsDesc = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+        const ambienteDesc = String(
+          (fsDesc ? fsDesc.getString('ambiente') : '') || 'homologacao',
+        ).toLowerCase()
+        const isProducaoDesc = ambienteDesc === 'producao' || ambienteDesc === 'produção'
+        const tokenDesc = isProducaoDesc
+          ? (
+              (fsDesc ? fsDesc.getString('token_producao_focus') : '') ||
+              (fsDesc ? fsDesc.getString('client_id_focus') : '') ||
+              ''
+            ).trim()
+          : ((fsDesc ? fsDesc.getString('token_homologacao_focus') : '') || '').trim()
+        if (tokenDesc) {
+          const baseUrlDesc = isProducaoDesc
+            ? 'https://api.focusnfe.com.br'
+            : 'https://homologacao.focusnfe.com.br'
+          const authDesc = 'Basic ' + base64DescSubst(tokenDesc + ':')
+          var resDesc = null
+          try {
+            resDesc = $http.send({
+              url: baseUrlDesc + '/v2/nfsen/' + encodeURIComponent(refOriginal),
+              method: 'GET',
+              headers: {
+                Authorization: authDesc,
+                Accept: 'application/json',
+                'User-Agent':
+                  'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional substitutiva leitura da original)',
+              },
+              timeout: 20,
+            })
+          } catch (errHttpDesc) {
+            console.error(
+              '[NFSE_SUBSTITUTIVA][DESCRICAO_ORIGINAL_FALHA] GET da original: ' +
+                String(errHttpDesc && errHttpDesc.message ? errHttpDesc.message : errHttpDesc),
+            )
+            resDesc = null
+          }
+          if (resDesc && resDesc.statusCode === 200) {
+            var dataDesc = {}
+            try {
+              dataDesc = JSON.parse(String(resDesc.raw || '{}'))
+            } catch (_) {
+              dataDesc = {}
+            }
+            // A Focus /v2/nfsen devolve descricao_servico NO TOPO da resposta — o mesmo
+            // texto enviado na emissão da original (digitado pelo usuário, com locais e
+            // valores unitários). Fallbacks de estrutura por segurança.
+            var candDesc = ''
+            try {
+              var candsDesc = [
+                dataDesc.descricao_servico,
+                dataDesc.servico && dataDesc.servico.descricao_servico,
+                dataDesc.servico && dataDesc.servico.descricao,
+              ]
+              for (var cd = 0; cd < candsDesc.length; cd++) {
+                var txtCd = String(candsDesc[cd] || '').trim()
+                if (txtCd) {
+                  candDesc = txtCd
+                  break
+                }
+              }
+            } catch (_) {
+              candDesc = ''
+            }
+            if (candDesc) {
+              // Preserva a linha "Referente à Proposta..." sem duplicá-la: se o texto da
+              // original JÁ a contém (ela foi enviada na emissão da original), usa o texto
+              // verbatim sozinho; senão, concatena como hoje.
+              const novaLower = String(novaDiscriminacao || '').toLowerCase()
+              const focusLower = candDesc.toLowerCase()
+              if (novaLower && focusLower.indexOf(novaLower) >= 0) {
+                descricaoFinalSubst = candDesc
+              } else {
+                descricaoFinalSubst = novaDiscriminacao
+                  ? candDesc + ' | ' + novaDiscriminacao
+                  : candDesc
+              }
+              fonteDescricaoSubst = 'focus_original_verbatim'
+            } else {
+              console.error(
+                '[NFSE_SUBSTITUTIVA][DESCRICAO_ORIGINAL_FALHA] Focus devolveu a nota ' +
+                  refOriginal +
+                  ' mas SEM descricao_servico — usando fallback de registros.',
+              )
+            }
+          } else {
+            console.error(
+              '[NFSE_SUBSTITUTIVA][DESCRICAO_ORIGINAL_FALHA] HTTP ' +
+                (resDesc ? String(resDesc.statusCode) : 'sem resposta') +
+                ' ao consultar a original ' +
+                refOriginal +
+                ' — usando fallback de registros.',
+            )
+          }
+        } else {
+          console.error(
+            '[NFSE_SUBSTITUTIVA][DESCRICAO_ORIGINAL_FALHA] token Focus ausente em fiscal_settings (ambiente ' +
+              ambienteDesc +
+              ') — usando fallback de registros.',
+          )
+        }
+      } catch (errDescSubst) {
+        console.error(
+          '[NFSE_SUBSTITUTIVA][DESCRICAO_ORIGINAL_FALHA] ' +
+            String(errDescSubst && errDescSubst.message ? errDescSubst.message : errDescSubst),
+        )
+      }
       console.log(
-        '[NFSE_SUBSTITUTIVA][DESCRICAO] texto discriminado montado dos registros da fatura (' +
+        '[NFSE_SUBSTITUTIVA][DESCRICAO] fonte=' +
+          fonteDescricaoSubst +
+          ' (focus_original_verbatim = texto digitado na ORIGINAL, buscado ao vivo na Focus; fallback_registros = itens+local da unidade), itens montados=' +
           descrItensPartesSubst.length +
-          ' itens, local "' +
+          ', local="' +
           localExecSubst +
-          '"): ' +
+          '" — texto final da discriminação: ' +
           descricaoFinalSubst.substring(0, 300),
       )
 
