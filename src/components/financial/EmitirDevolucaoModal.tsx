@@ -1,0 +1,364 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { toast } from 'src/hooks/use-toast'
+import { authedSend } from 'src/lib/authedRequest'
+import { Button } from 'src/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from 'src/components/ui/dialog'
+import { Input } from 'src/components/ui/input'
+import { Label } from 'src/components/ui/label'
+import { RadioGroup, RadioGroupItem } from 'src/components/ui/radio-group'
+import { Alert, AlertDescription, AlertTitle } from 'src/components/ui/alert'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from 'src/components/ui/table'
+import { CheckCircle2, Loader2, Undo2 } from 'src/components/ui/icons'
+import type { Invoice, InvoiceItem } from 'src/types/erp'
+
+interface Props {
+  invoice: Invoice | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onDevolucaoAutorizada?: () => void
+}
+
+interface ItemDevolucao {
+  id: string
+  nome: string
+  quantidadeOriginal: number
+  precoUnitario: number
+  quantidade: string
+}
+
+function round2(v: number) {
+  return Math.round((Number(v) || 0) * 100) / 100
+}
+
+function carregarItens(inv: Invoice): ItemDevolucao[] {
+  const itens: InvoiceItem[] = Array.isArray(inv.items) ? inv.items : []
+  return itens.map((it) => ({
+    id: it.id,
+    nome: it.nome || it.descricao || 'Item',
+    quantidadeOriginal: Number(it.quantidade) || 0,
+    precoUnitario: Number(it.precoUnitario || it.valorUnitario || it.preco_unitario || 0),
+    quantidade: '',
+  }))
+}
+
+export function EmitirDevolucaoModal({
+  invoice,
+  open,
+  onOpenChange,
+  onDevolucaoAutorizada,
+}: Props) {
+  const [modo, setModo] = useState<'integral' | 'parcial'>('integral')
+  const [itens, setItens] = useState<ItemDevolucao[]>([])
+  const [enviando, setEnviando] = useState(false)
+  const [pendencia, setPendencia] = useState<null | { numero: string }>(null)
+  const [erros, setErros] = useState<Record<string, string>>({})
+
+  const resetar = useCallback(() => {
+    if (invoice) setItens(carregarItens(invoice))
+    setModo('integral')
+    setPendencia(null)
+    setErros({})
+  }, [invoice])
+
+  useEffect(() => {
+    if (open && invoice) resetar()
+  }, [open, resetar])
+
+  const totalParcial = useMemo(
+    () =>
+      round2(
+        itens.reduce((acc, it) => {
+          const q = modo === 'integral' ? it.quantidadeOriginal : Number(it.quantidade)
+          return acc + (Number.isFinite(q) && q > 0 ? q * it.precoUnitario : 0)
+        }, 0),
+      ),
+    [itens, modo],
+  )
+
+  const temErroValidacao = itens.some((it) => {
+    if (modo !== 'parcial') return false
+    const q = Number(it.quantidade)
+    return it.quantidade !== '' && (!Number.isFinite(q) || q < 0 || q > it.quantidadeOriginal)
+  })
+
+  const podeEnviar =
+    !enviando &&
+    !temErroValidacao &&
+    itens.some((it) =>
+      modo === 'integral'
+        ? it.quantidadeOriginal > 0
+        : Number(it.quantidade) > 0 && Number(it.quantidade) <= it.quantidadeOriginal,
+    )
+
+  function setQuantidade(itemId: string, valor: string) {
+    setErros((prev) => {
+      const next = { ...prev }
+      delete next[itemId]
+      return next
+    })
+    setItens((prev) =>
+      prev.map((it) => (it.id === itemId ? { ...it, quantidade: valor.replace(',', '.') } : it)),
+    )
+  }
+
+  function validarQuantidades(): boolean {
+    if (modo === 'integral') return true
+    const novosErros: Record<string, string> = {}
+    for (const it of itens) {
+      const q = Number(it.quantidade)
+      if (it.quantidade !== '' && (!Number.isFinite(q) || q < 0)) {
+        novosErros[it.id] = 'Quantidade inválida'
+      } else if (q > it.quantidadeOriginal) {
+        novosErros[it.id] =
+          `Não pode exceder ${it.quantidadeOriginal} (quantidade da nota original)`
+      }
+    }
+    setErros(novosErros)
+    return Object.keys(novosErros).length === 0
+  }
+
+  async function enviarDevolucao() {
+    if (!invoice || !validarQuantidades()) return
+    setEnviando(true)
+    try {
+      const quantidades: Record<string, number> = {}
+      if (modo === 'parcial') {
+        for (const it of itens) {
+          const q = Number(it.quantidade)
+          if (Number.isFinite(q) && q > 0) quantidades[it.id] = q
+        }
+      }
+      const res = await authedSend<{
+        ok: boolean
+        status?: string
+        pendencia?: boolean
+        error?: string
+        message?: string
+        numero?: string
+        invoice_id?: string
+      }>('/backend/v1/fiscal/devolucao', {
+        method: 'POST',
+        body: JSON.stringify({ invoice_id: invoice.id, modo, quantidades }),
+      })
+      const data = res.data
+      if (!res.ok || !data.ok) {
+        toast({
+          variant: 'destructive',
+          title: 'Erro na devolução',
+          description: data.error || 'Falha ao enviar devolução à SEFAZ.',
+        })
+        return
+      }
+      if (data.pendencia) {
+        setPendencia({ numero: data.numero || invoice.numero })
+        toast({
+          title: 'Devolução em processamento',
+          description:
+            'A nota foi enviada à SEFAZ e está sendo autorizada. Acompanhe pela consulta.',
+        })
+      } else {
+        toast({
+          title: 'Devolução autorizada',
+          description: 'Estorno financeiro e de estoque aplicados com sucesso.',
+        })
+        onDevolucaoAutorizada?.()
+        onOpenChange(false)
+      }
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro na devolução',
+        description: err instanceof Error ? err.message : 'Falha ao enviar devolução.',
+      })
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function consultarPendencia() {
+    if (!pendencia || !invoice) return
+    try {
+      const res = await authedSend<{
+        ok: boolean
+        status?: string
+        finalizado?: boolean
+        pendencia?: boolean
+        error?: string
+      }>('/backend/v1/fiscal/devolucao/consulta', {
+        method: 'POST',
+        body: JSON.stringify({ invoice_id: invoice.id }),
+      })
+      if (!res.ok || !res.data.ok) {
+        toast({
+          variant: 'destructive',
+          title: 'Devolução rejeitada',
+          description: res.data.error || 'A SEFAZ rejeitou a devolução.',
+        })
+        return
+      }
+      if (res.data.finalizado) {
+        toast({ title: 'Devolução autorizada', description: 'Estornos aplicados.' })
+        setPendencia(null)
+        onDevolucaoAutorizada?.()
+        onOpenChange(false)
+      } else {
+        toast({
+          title: 'Ainda processando',
+          description: 'A SEFAZ ainda não autorizou. Tente novamente em instantes.',
+        })
+      }
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro na consulta',
+        description: err instanceof Error ? err.message : 'Falha na consulta.',
+      })
+    }
+  }
+
+  if (!invoice) return null
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Undo2 className="h-5 w-5" />
+            Emitir devolução (estorno) — NF-e {invoice.numero}
+          </DialogTitle>
+          <DialogDescription>
+            Emite uma NF-e de devolução (finalidade 4) referenciando a nota original. Ao autorizar,
+            os estornos financeiro e de estoque são aplicados proporcionalmente.
+          </DialogDescription>
+        </DialogHeader>
+
+        {pendencia ? (
+          <div className="space-y-4">
+            <Alert className="border-yellow-500 bg-yellow-50 text-yellow-900 dark:bg-yellow-950 dark:text-yellow-100">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <AlertTitle>Devolução em processamento</AlertTitle>
+              <AlertDescription>
+                A NF-e de devolução {pendencia.numero} foi enviada à SEFAZ e está em processamento.
+                Não houve erro — aguarde a autorização e consulte novamente.
+              </AlertDescription>
+            </Alert>
+            <DialogFooter>
+              <Button onClick={consultarPendencia} disabled={enviando}>
+                <CheckCircle2 className="mr-2 h-4 w-4" />
+                Consultar novamente
+              </Button>
+              <Button variant="outline" onClick={() => onOpenChange(false)}>
+                Fechar
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="space-y-3">
+              <Label>Modo de devolução</Label>
+              <RadioGroup
+                value={modo}
+                onValueChange={(v) => setModo(v as 'integral' | 'parcial')}
+                className="flex flex-col gap-2 sm:flex-row"
+              >
+                <div className="flex items-center space-x-2 rounded-md border p-3 sm:flex-1">
+                  <RadioGroupItem value="integral" id="modo-integral" />
+                  <Label htmlFor="modo-integral" className="cursor-pointer font-normal">
+                    Integral — devolver todos os itens da nota
+                  </Label>
+                </div>
+                <div className="flex items-center space-x-2 rounded-md border p-3 sm:flex-1">
+                  <RadioGroupItem value="parcial" id="modo-parcial" />
+                  <Label htmlFor="modo-parcial" className="cursor-pointer font-normal">
+                    Parcial — escolher quantidade por item
+                  </Label>
+                </div>
+              </RadioGroup>
+            </div>
+
+            <div className="rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Item</TableHead>
+                    <TableHead className="text-right">Qtd. original</TableHead>
+                    {modo === 'parcial' && (
+                      <TableHead className="w-32 text-right">Qtd. a devolver</TableHead>
+                    )}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {itens.map((it) => (
+                    <TableRow key={it.id}>
+                      <TableCell>{it.nome}</TableCell>
+                      <TableCell className="text-right">{it.quantidadeOriginal}</TableCell>
+                      {modo === 'parcial' && (
+                        <TableCell className="text-right">
+                          <Input
+                            id={`qtd-${it.id}`}
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            max={it.quantidadeOriginal}
+                            step="any"
+                            value={it.quantidade}
+                            onChange={(ev) => setQuantidade(it.id, ev.target.value)}
+                            aria-label={`Quantidade a devolver de ${it.nome}`}
+                            className="text-right"
+                          />
+                          {erros[it.id] && (
+                            <p className="mt-1 text-xs text-destructive">{erros[it.id]}</p>
+                          )}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            <p className="text-sm text-muted-foreground">
+              Valor total a devolver:{' '}
+              <span className="font-semibold text-foreground">R$ {totalParcial.toFixed(2)}</span>
+            </p>
+          </div>
+        )}
+
+        {!pendencia && (
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={enviando}>
+              Cancelar
+            </Button>
+            <Button onClick={enviarDevolucao} disabled={!podeEnviar}>
+              {enviando ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Enviando…
+                </>
+              ) : (
+                <>
+                  <Undo2 className="mr-2 h-4 w-4" />
+                  Emitir devolução
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
