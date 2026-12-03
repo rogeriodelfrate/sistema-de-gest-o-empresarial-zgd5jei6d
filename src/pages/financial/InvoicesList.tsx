@@ -1763,9 +1763,57 @@ export default function InvoicesList({
     const result: InvoiceModel[] = []
     const processedChildIds = new Set<string>()
 
+    // Limpeza de registros MORTOS de NFS-e substitutiva (só na listagem — NADA é apagado
+    // do banco): pré-gravações abandonadas (status_servico 'Erro', SEM número de nota
+    // autorizada — ex. "REC-117-SUBST" que nunca saiu) poluem a lista. Critério
+    // conservador (esconder menos): só oculta a morta que NÃO é a última tentativa da
+    // sua cadeia de substituição (cadeia = mesma raiz de número: "REC-117-SUBST-2" →
+    // "REC-117"). Autorizadas, canceladas e a última tentativa ficam SEMPRE visíveis.
+    // Com busca ou filtro ativo nada é ocultado (facilita localizar o registro se
+    // precisar conferir).
+    const mortasOcultaveisIds = new Set<string>()
+    if (!isSearchOrFilterActive) {
+      const cadeiasSubst = new Map<string, InvoiceModel[]>()
+      invoices.forEach((inv) => {
+        if ((inv as any).substitutiva !== true) return
+        const raiz = String(inv.numero || '').split('-SUBST')[0]
+        if (!raiz) return
+        const lista = cadeiasSubst.get(raiz) || []
+        lista.push(inv)
+        cadeiasSubst.set(raiz, lista)
+      })
+      cadeiasSubst.forEach((tentativas) => {
+        // `invoices` chega ordenado por -created: índice 0 = tentativa mais recente.
+        for (let idx = 1; idx < tentativas.length; idx++) {
+          const cand = tentativas[idx]
+          const stServico = String(cand.status_servico || '')
+          if (stServico !== 'Erro') continue
+          const stFatura = String(cand.status || '')
+          if (
+            stFatura === 'Autorizada' ||
+            stFatura === 'Cancelada' ||
+            stFatura === 'Paga' ||
+            stFatura === 'Parcialmente Paga' ||
+            stFatura === 'Vencida'
+          ) {
+            continue
+          }
+          const temNumeroNota =
+            Boolean(String((cand as any).numero_nfse || '').trim()) ||
+            Boolean(String(cand.numero_nfe_oficial || '').trim())
+          if (temNumeroNota) continue
+          mortasOcultaveisIds.add(cand.id)
+        }
+      })
+    }
+    const baseListagem =
+      mortasOcultaveisIds.size > 0
+        ? filtered.filter((i) => !mortasOcultaveisIds.has(i.id))
+        : filtered
+
     // Localiza todas as faturas mãe presentes na listagem
     const maeIds = new Set(
-      filtered.filter((i) => isBipartidaMae(i) && !isBipartidaFilha(i)).map((i) => i.id),
+      baseListagem.filter((i) => isBipartidaMae(i) && !isBipartidaFilha(i)).map((i) => i.id),
     )
 
     // NFS-e SUBSTITUTIVA nunca é "filha de desdobramento": é documento fiscal em
@@ -1775,7 +1823,7 @@ export default function InvoicesList({
 
     // Mapeamento de filhas por ID da fatura-mãe
     const childrenByMaeId = new Map<string, InvoiceModel[]>()
-    filtered.forEach((inv) => {
+    baseListagem.forEach((inv) => {
       if (inv.fatura_pai && maeIds.has(inv.fatura_pai) && !isSubstitutiva(inv)) {
         const list = childrenByMaeId.get(inv.fatura_pai) || []
         list.push(inv)
@@ -1783,7 +1831,7 @@ export default function InvoicesList({
       }
     })
 
-    filtered.forEach((inv) => {
+    baseListagem.forEach((inv) => {
       // Se for filha de uma mãe já presente, pulamos aqui pois será inserida logo após a mãe se expandida
       // (exceto substitutiva: sempre com linha própria — botões de consulta/PDF)
       if (inv.fatura_pai && maeIds.has(inv.fatura_pai) && !isSubstitutiva(inv)) {
@@ -1803,7 +1851,15 @@ export default function InvoicesList({
     })
 
     return result
-  }, [filtered, expandedBipartiteIds, search, statusFilter, minValueFilter, maxValueFilter])
+  }, [
+    filtered,
+    expandedBipartiteIds,
+    search,
+    statusFilter,
+    minValueFilter,
+    maxValueFilter,
+    invoices,
+  ])
 
   // KPIs — Cálculo com suporte a faturas bipartidas (sem duplicar valores)
   const kpis = useMemo(() => {

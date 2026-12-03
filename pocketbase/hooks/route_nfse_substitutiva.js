@@ -663,6 +663,116 @@ routerAdd(
       }
       if (!descricaoFinalSubst) descricaoFinalSubst = novaDiscriminacao
 
+      // ---------- 2e. REFERÊNCIA À NOTA SUBSTITUÍDA na discriminação (pedido do cliente
+      // final: "a substitutiva parece uma nota nova sem vínculo"). Na NFS-e não existe
+      // campo oficial de "nota substituída" visível no PDF, então a referência vai NO
+      // TEXTO da discriminação, sempre no INÍCIO: "NFS-e substitutiva da NFS-e nº X,
+      // emitida em DD/MM/AAAA e cancelada em DD/MM/AAAA. " + descrição normal.
+      // Idempotente: se o texto já começa com "NFS-e substitutiva", não duplica.
+      // Se os dados não forem encontrados, emite SEM a frase (nunca bloquear a emissão)
+      // e registra o motivo no log [NFSE_SUBSTITUTIVA][REFERENCIA].
+      var fraseReferenciaSubst = ''
+      var motivoSemReferenciaSubst = ''
+      try {
+        // 1. Número oficial da nota cancelada: numero_nfse (autorização Nacional);
+        //    fallback numero_nfe_oficial (mesma nota registrada por rotas antigas).
+        var numeroOriginalSubst = (
+          invoice.getString('numero_nfse') ||
+          invoice.getString('numero_nfe_oficial') ||
+          ''
+        ).trim()
+        // 2. Data de emissão: data_emissao da fatura; fallback data de criação do registro.
+        var dataEmissaoBrSubst = ''
+        try {
+          var rawEmissaoSubst =
+            invoice.getString('data_emissao') || invoice.getString('created') || ''
+          if (rawEmissaoSubst) {
+            dataEmissaoBrSubst = String(rawEmissaoSubst)
+              .substring(0, 10)
+              .split('-')
+              .reverse()
+              .join('/')
+          }
+        } catch (errDataEmSubst) {
+          console.error(
+            '[NFSE_SUBSTITUTIVA][REFERENCIA] falha ao ler data de emissão da original: ' +
+              String(
+                errDataEmSubst && errDataEmSubst.message ? errDataEmSubst.message : errDataEmSubst,
+              ),
+          )
+        }
+        // 3. Data de cancelamento: NÃO existe campo próprio — extraída da trilha
+        //    historico_status (a última entrada com novo_status Cancelada/Cancelado).
+        var dataCancelamentoBrSubst = ''
+        try {
+          var rawHistSubst = invoice.getString('historico_status') || ''
+          if (rawHistSubst) {
+            var histArrSubst = JSON.parse(rawHistSubst)
+            if (Array.isArray(histArrSubst)) {
+              for (var hIdx = 0; hIdx < histArrSubst.length; hIdx++) {
+                var hSubst = histArrSubst[hIdx]
+                var novoStSubst = String((hSubst && hSubst.novo_status) || '')
+                if (novoStSubst === 'Cancelada' || novoStSubst === 'Cancelado') {
+                  var dataHistSubst = String((hSubst && hSubst.data) || '')
+                  if (dataHistSubst) {
+                    dataCancelamentoBrSubst = dataHistSubst
+                      .substring(0, 10)
+                      .split('-')
+                      .reverse()
+                      .join('/')
+                  }
+                  break
+                }
+              }
+            }
+          }
+        } catch (errHistSubst) {
+          console.error(
+            '[NFSE_SUBSTITUTIVA][REFERENCIA] falha ao ler historico_status da original: ' +
+              String(errHistSubst && errHistSubst.message ? errHistSubst.message : errHistSubst),
+          )
+        }
+        if (!numeroOriginalSubst) {
+          motivoSemReferenciaSubst =
+            'nota original sem numero_nfse/numero_nfe_oficial gravado — frase de referência omitida'
+        } else if (!dataEmissaoBrSubst) {
+          motivoSemReferenciaSubst =
+            'nota original sem data de emissão — frase de referência omitida'
+        } else {
+          fraseReferenciaSubst =
+            'NFS-e substitutiva da NFS-e nº ' +
+            numeroOriginalSubst +
+            ', emitida em ' +
+            dataEmissaoBrSubst +
+            (dataCancelamentoBrSubst ? ' e cancelada em ' + dataCancelamentoBrSubst : '') +
+            '. '
+          if (descricaoFinalSubst.toLowerCase().indexOf('nfs-e substitutiva') === 0) {
+            // Idempotência: a base já traz a frase de referência no início — não duplicar.
+            fraseReferenciaSubst = ''
+          }
+        }
+      } catch (errRefSubst) {
+        motivoSemReferenciaSubst =
+          'erro ao montar frase de referência: ' +
+          String(errRefSubst && errRefSubst.message ? errRefSubst.message : errRefSubst)
+        fraseReferenciaSubst = ''
+      }
+      if (fraseReferenciaSubst) {
+        descricaoFinalSubst = fraseReferenciaSubst + descricaoFinalSubst
+        console.log(
+          '[NFSE_SUBSTITUTIVA][REFERENCIA] frase de referência incluída no início da discriminação: "' +
+            fraseReferenciaSubst.trim() +
+            '" — texto final: ' +
+            descricaoFinalSubst.substring(0, 300),
+        )
+      } else {
+        console.log(
+          '[NFSE_SUBSTITUTIVA][REFERENCIA] SEM frase de referência' +
+            (motivoSemReferenciaSubst ? ' — motivo: ' + motivoSemReferenciaSubst : '') +
+            ' — emissão segue normalmente.',
+        )
+      }
+
       // ---------- 2d. BUSCA VERBATIM da NFS-e ORIGINAL na Focus NFe (v0.0.889 — pedido
       // expresso da usuária: "EU QUERO O TEXTO QUE DIGITEI NA NOTA. COM DISTINÇÃO DOS
       // LOCAIS E VALORES UNITÁRIOS"): o texto digitado na emissão da original (locais
