@@ -1880,11 +1880,38 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // continua JAMAIS regrindo o contador, piso 1630 intacto).
       // =========================================================================
       let rpsReservado = Number(nfseNumberingInfo.usedRpsNumero) || 1
+      // PISO LOCAL (v0.0.901 — RPS ÚNICO, causa raiz [E0014] REC-099/REC-117_SRV):
+      // maior numero_rps JÁ GRAVADO em invoices (qualquer estado, incluindo
+      // canceladas/rejeitadas) + 1. Sem isto, uma rota cuja reserva própria falhou
+      // (ou cujo contador estava atrasado) retransmitia RPS que OUTRA rota
+      // (substitutiva/devolução/cron) já consumiu na SEFAZ — "RPS 1683 já usado".
+      // Mesmo mecanismo espelhado da substitutiva (v0.0.892, provado).
+      try {
+        let pisoLocalRpe = 0
+        const recsRpsRpe = $app.findRecordsByFilter(
+          'invoices',
+          "numero_rps != ''",
+          '-created',
+          200,
+          0,
+        )
+        for (let irRpe = 0; irRpe < recsRpsRpe.length; irRpe++) {
+          const vRpsRpe = parseInt(recsRpsRpe[irRpe].getString('numero_rps'), 10)
+          if (!isNaN(vRpsRpe) && vRpsRpe > pisoLocalRpe) pisoLocalRpe = vRpsRpe
+        }
+        if (pisoLocalRpe + 1 > rpsReservado) rpsReservado = pisoLocalRpe + 1
+        if (!(rpsReservado > 1629)) rpsReservado = 1630
+      } catch (errPisoRpe) {
+        console.warn(
+          '[PROVA_NUMERACAO] (manual) falha ao calcular piso local (segue com o contador): ' +
+            String(errPisoRpe && errPisoRpe.message ? errPisoRpe.message : errPisoRpe),
+        )
+      }
       try {
         const fsReserva = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
         if (fsReserva) {
           const atualReserva = fsReserva.getInt('proximo_numero_nfse') || 0
-          rpsReservado = Math.max(atualReserva, nfseNumberingInfo.usedRpsNumero || 0, 1630)
+          rpsReservado = Math.max(atualReserva, rpsReservado, 1630)
           fsReserva.set('proximo_numero_nfse', rpsReservado + 1)
           $app.save(fsReserva)
           if (fsReserva.getInt('proximo_numero_nfse') > (fs.getInt('proximo_numero_nfse') || 0)) {
