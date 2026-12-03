@@ -1258,7 +1258,168 @@ routerAdd(
         statusProvedor === 'emitido' ||
         statusProvedor === 'aprovado'
 
-      if (res.statusCode !== 200 && res.statusCode !== 201 && res.statusCode !== 202) {
+      // ---------- v0.0.884 — CONSULTA AUTOMÁTICA quando o Focus ACEITA o envio mas a nota
+      // ainda NÃO está autorizada (status processando_autorizacao / processando / pendente).
+      // Estado real provado (REC-099, 03/12): Focus devolve HTTP 202 + status
+      // "processando_autorizacao" — a prefeitura ainda processa a DPS; NÃO é falha. Antes a
+      // rota devolvia 202 ok:false "Falha ao emitir" e o usuário ficava sem a nota. Agora a
+      // própria rota consulta o endpoint de leitura da Focus (GET /v2/nfsen/{ref}, mesma
+      // credencial/ambiente da emissão — token de fiscal_settings) em tentativas
+      // SEQUENCIAIS (JSVM: sem setTimeout/sleep — cada tentativa é um GET novo em loop for).
+      // Resultado devolvido ao frontend SEMPRE explícito: estado_final = 'autorizada' |
+      // 'rejeitada' | 'processando' | 'erro_comunicacao' — o frontend trata cada um.
+      let estadoFinal = 'desconhecido'
+      if (autorizado) {
+        estadoFinal = 'autorizada'
+      } else if (
+        statusProvedor.indexOf('processando') === 0 ||
+        statusProvedor === '' ||
+        statusProvedor === 'pendente'
+      ) {
+        // Tenta primeiro a resposta do próprio POST: alguns erros REAIS de schema/validação
+        // chegam com HTTP 2xx + status vazio + campo erros preenchido — nesse caso é
+        // rejeição, não pendência.
+        const errosPost = dataFocus.erros || dataFocus.error || dataFocus.mensagem_sefaz || ''
+        const temErroRealPost =
+          Array.isArray(errosPost) ? errosPost.length > 0 : String(errosPost || '').trim() !== ''
+        if (!temErroRealPost) {
+          estadoFinal = 'processando'
+        } else {
+          estadoFinal = 'rejeitada'
+        }
+      } else {
+        estadoFinal = 'rejeitada'
+      }
+
+      // Loop de consulta: só quando o envio foi ACEITO e o estado é pendência de processo.
+      // 6 tentativas; cada GET à Focus tem timeout de 15s (sem sleep no JSVM — tentativas
+      // em sequência, o que já dá alguns segundos de margem entre elas).
+      if (estadoFinal === 'processando') {
+        for (let tent = 1; tent <= 6; tent++) {
+          let resCons = null
+          try {
+            resCons = $http.send({
+              url: baseUrl + '/v2/nfsen/' + encodeURIComponent(refSubst),
+              method: 'GET',
+              headers: {
+                Authorization: authHeader,
+                Accept: 'application/json',
+                'User-Agent':
+                  'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional substitutiva consulta /v2/nfsen)',
+              },
+              timeout: 15,
+            })
+          } catch (errCons) {
+            console.error(
+              '[NFSE_SUBSTITUTIVA][CONSULTA_FALHA] tentativa ' +
+                tent +
+                ': ' +
+                String(errCons && errCons.message ? errCons.message : errCons),
+            )
+            resCons = null
+          }
+          if (resCons && resCons.statusCode === 200) {
+            let consData = {}
+            try {
+              consData = JSON.parse(String(resCons.raw || '{}'))
+            } catch (_) {
+              consData = {}
+            }
+            const statusCons = String(consData.status || '').toLowerCase()
+            console.log(
+              '[NFSE_SUBSTITUTIVA][CONSULTA] tentativa ' +
+                tent +
+                ' ref ' +
+                refSubst +
+                ' → status ' +
+                (statusCons || 'vazio'),
+            )
+            if (
+              statusCons === 'autorizado' ||
+              statusCons === 'emitido' ||
+              statusCons === 'aprovado'
+            ) {
+              dataFocus = consData
+              estadoFinal = 'autorizada'
+              break
+            }
+            if (
+              statusCons === 'erro_autorizacao' ||
+              statusCons === 'rejeitado' ||
+              statusCons === 'erro'
+            ) {
+              dataFocus = consData
+              estadoFinal = 'rejeitada'
+              break
+            }
+            if (statusCons === 'cancelado' || statusCons === 'cancelada') {
+              dataFocus = consData
+              estadoFinal = 'cancelada'
+              break
+            }
+          } else {
+            console.warn(
+              '[NFSE_SUBSTITUTIVA][CONSULTA] tentativa ' +
+                tent +
+                ' ref ' +
+                refSubst +
+                ' → HTTP ' +
+                (resCons ? String(resCons.statusCode) : 'sem resposta'),
+            )
+          }
+        }
+      }
+
+      // Mensagem de rejeição REAL (Focus/município) — mesma extração da consulta
+      // canônica (route_nfe_consultar ~1434): erros[] → mensagem_sefaz → mensagem.
+      let mensagemRejeicaoSubst = ''
+      if (estadoFinal === 'rejeitada') {
+        var errosArrSubst = dataFocus.erros
+        var detalhesSubst = ''
+        if (Array.isArray(errosArrSubst) && errosArrSubst.length > 0) {
+          var partes = []
+          for (var iEr = 0; iEr < errosArrSubst.length; iEr++) {
+            var itEr = errosArrSubst[iEr]
+            if (!itEr) continue
+            if (typeof itEr === 'string') {
+              partes.push(itEr)
+              continue
+            }
+            var codEr = itEr.codigo || itEr.codigo_sefaz || ''
+            var msgEr = itEr.mensagem || itEr.message || JSON.stringify(itEr)
+            var corrEr = itEr.correcao ? ' (Correção: ' + itEr.correcao + ')' : ''
+            partes.push((codEr ? '[' + codEr + '] ' : '') + msgEr + corrEr)
+          }
+          detalhesSubst = partes.join(' | ')
+        } else if (typeof errosArrSubst === 'string' && errosArrSubst.trim() !== '') {
+          detalhesSubst = errosArrSubst
+        } else if (errosArrSubst && typeof errosArrSubst === 'object') {
+          try {
+            detalhesSubst = JSON.stringify(errosArrSubst)
+          } catch (_) {
+            detalhesSubst = String(errosArrSubst)
+          }
+        }
+        if (!detalhesSubst) {
+          var msgSefazSubst = dataFocus.mensagem_sefaz || dataFocus.mensagem || ''
+          if (msgSefazSubst && typeof msgSefazSubst === 'object') {
+            try {
+              detalhesSubst = JSON.stringify(msgSefazSubst)
+            } catch (_) {
+              detalhesSubst = String(msgSefazSubst)
+            }
+          } else if (typeof msgSefazSubst === 'string') {
+            detalhesSubst = msgSefazSubst
+          }
+        }
+        mensagemRejeicaoSubst =
+          detalhesSubst ||
+          (res.statusCode !== 200 && res.statusCode !== 201 && res.statusCode !== 202
+            ? 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').'
+            : 'Rejeição no processamento da substitutiva (sem detalhe retornado pelo provedor).')
+      }
+
+      if (estadoFinal === 'rejeitada') {
         // Erro da Focus: registrar falha na original e devolver no padrão dos modais
         try {
           const hist = []
@@ -1272,7 +1433,9 @@ routerAdd(
             usuario_nome: e.auth.getString('name') || e.auth.getString('email') || 'Substitutiva',
             status_anterior: invoice.getString('status_servico'),
             novo_status: invoice.getString('status_servico'),
-            motivo: 'Tentativa de SUBSTITUTIVA recusada pela Focus: ' + rawResp.substring(0, 500),
+            motivo:
+              'Tentativa de SUBSTITUTIVA recusada pela Focus: ' +
+              (mensagemRejeicaoSubst || rawResp.substring(0, 500)),
           })
           invoice.set('historico_status', JSON.stringify(hist.slice(0, 30)))
           $app.save(invoice)
@@ -1284,22 +1447,43 @@ routerAdd(
             rawResp.substring(0, 800),
         )
         // 401/403 do provedor = credencial (não recusa fiscal) — mensagem tipada, padrão
-        // da emissão normal (route_provider_emit 3422/3563/4648).
-        const authMsg =
-          res.statusCode === 401 || res.statusCode === 403
-            ? 'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal.'
-            : 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').'
+        // da emissão normal (route_provider_emit 3422/3563/4648). Demais recusas devolvem
+        // a mensagem REAL da Focus/município (exigência v0.0.884), nunca texto genérico.
+        let msgRejeicao
+        if (res.statusCode === 401 || res.statusCode === 403) {
+          msgRejeicao =
+            'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal.'
+        } else if (mensagemRejeicaoSubst) {
+          msgRejeicao = 'Substitutiva rejeitada pela Focus NFe / Prefeitura: ' + mensagemRejeicaoSubst
+        } else {
+          msgRejeicao = 'Focus NFe recusou a substitutiva (HTTP ' + res.statusCode + ').'
+        }
         return e.json(502, {
           ok: false,
-          error: authMsg,
+          estado: 'rejeitada',
+          error: msgRejeicao,
           detalhes: dataFocus,
         })
       }
 
-      if (!autorizado) {
-        // v0.0.849: log na tag antes de responder (regra: TODO 4xx/5xx logado)
+      if (estadoFinal === 'cancelada') {
+        return e.json(502, {
+          ok: false,
+          estado: 'cancelada',
+          error:
+            'A nota substitutiva ficou com status CANCELADA no provedor fiscal (Focus NFe). Nenhuma nota foi gravada no ERP.',
+          detalhes: dataFocus,
+        })
+      }
+
+      if (estadoFinal !== 'autorizada') {
+        // v0.0.884: pendência EXPLÍCITA e distinta de erro — o Focus aceitou o envio e a
+        // prefeitura ainda processa mesmo após as consultas automáticas. O frontend trata
+        // esse estado com re-consulta própria (não é falha vermelha).
         console.error(
-          '[NFSE_SUBSTITUTIVA][PENDENTE] Focus aceitou o envio mas NÃO autorizou (status ' +
+          '[NFSE_SUBSTITUTIVA][PENDENTE] Focus aceitou o envio mas NÃO autorizou após consultas (estado ' +
+            estadoFinal +
+            ', status ' +
             (statusProvedor || 'desconhecido') +
             ') — ref ' +
             refSubst +
@@ -1308,12 +1492,14 @@ routerAdd(
         )
         return e.json(202, {
           ok: false,
-          pending: true,
-          error:
-            'Focus NFe aceitou o envio mas a nota ainda não está autorizada (status: ' +
-            (statusProvedor || 'desconhecido') +
-            '). Consulte a nota em /v2/nfsen/' +
-            refSubst,
+          pendente: true,
+          estado: 'processando',
+          status: statusProvedor || 'processando_autorizacao',
+          error: '',
+          mensagem:
+            'Substitutiva aceita pelo provedor e em processamento de autorização. O sistema continuará acompanhando automaticamente.',
+          ref_focus: refSubst,
+          url_danfe: '/backend/v1/fiscal/nfe/' + encodeURIComponent(refSubst) + '/danfe',
           detalhes: dataFocus,
         })
       }
