@@ -2571,9 +2571,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         })
       let res = sendNfsenRpe()
 
-      // E0014 ("DPS já existe"): incrementa o RPS, GRAVA o novo número na fatura e
-      // retransmite — MÁXIMO 2 tentativas extras (nunca loop infinito; guarda
-      // [PROVA_NUMERACAO] mantém piso > 1629).
+      // E0014 ("DPS já existe"): o número já foi consumido no Ambiente Nacional.
+      // RESERVA REAL de um número NOVO (releitura fresca do contador + piso local —
+      // mesmo mecanismo da reserva inicial), GRAVA na fatura e retransmite — MÁXIMO
+      // 2 tentativas extras (nunca loop infinito; guarda [PROVA_NUMERACAO] mantém
+      // piso > 1629). Nunca ++ local: um ++ de memória retransmite número que outra
+      // rota já reservou/consumiu (causa raiz REC-099/REC-117_SRV).
       for (let tentE0014Rpe = 0; tentE0014Rpe < 2; tentE0014Rpe++) {
         const rawRespRpe = String(res.raw || '')
         const isE0014Rpe =
@@ -2582,15 +2585,29 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           res.statusCode !== 202 &&
           rawRespRpe.indexOf('E0014') >= 0
         if (!isE0014Rpe) break
-        const novoRpsRpe = Number(nfseNumberingInfo.usedRpsNumero) + 1
+        let novoRpsRpe = 0
         try {
-          const fsAvanco = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
-          if (fsAvanco && fsAvanco.getInt('proximo_numero_nfse') < novoRpsRpe) {
-            fsAvanco.set('proximo_numero_nfse', novoRpsRpe)
-            $app.save(fsAvanco)
+          const fsRe = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+          if (fsRe) {
+            novoRpsRpe = fsRe.getInt('proximo_numero_nfse') || 0
+            let pisoLocalE0014 = 0
+            const recsE0014 = $app.findRecordsByFilter(
+              'invoices',
+              "numero_rps != ''",
+              '-created',
+              200,
+              0,
+            )
+            for (let irE0014 = 0; irE0014 < recsE0014.length; irE0014++) {
+              const vE0014 = parseInt(recsE0014[irE0014].getString('numero_rps'), 10)
+              if (!isNaN(vE0014) && vE0014 > pisoLocalE0014) pisoLocalE0014 = vE0014
+            }
+            novoRpsRpe = Math.max(novoRpsRpe, pisoLocalE0014 + 1, 1630)
+            fsRe.set('proximo_numero_nfse', novoRpsRpe + 1)
+            $app.save(fsRe)
           }
         } catch (_) {}
-        if (novoRpsRpe <= 1629) {
+        if (!(novoRpsRpe > 1629)) {
           throw new Error('GUARDA PROVA_NUMERACAO: retransmissão com RPS <= 1629 bloqueada.')
         }
         nfseNumberingInfo.usedRpsNumero = novoRpsRpe
@@ -3090,6 +3107,59 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           },
         ],
         items: itemsNfe,
+      }
+      // RESERVA ATÔMICA DE NF-e ANTES DO SEND (mesma família do fix RPS):
+      // antes o payload recebia o número lido no topo da requisição e o contador
+      // só avançava PÓS-sucesso — duas emissões (manual/cron/devolução) liam o
+      // mesmo proximo_numero_nfe e a SEFAZ rejeitava por DUPLICIDADE (204/539).
+      // Agora CADA transmissão reserva seu número no banco antes de enviar
+      // (releitura fresca + PISO LOCAL pelo maior numero_nfe_oficial gravado +
+      // piso 1; nunca regride — exclusão de fatura nunca regride o contador).
+      let nfeReservada = Number(nfeNumberingInfo.usedNfeNumero) || 1
+      try {
+        let pisoLocalNfe = 0
+        const recsNfeRes = $app.findRecordsByFilter(
+          'invoices',
+          "numero_nfe_oficial != ''",
+          '-created',
+          200,
+          0,
+        )
+        for (let irNfeRes = 0; irNfeRes < recsNfeRes.length; irNfeRes++) {
+          const vNfeRes = parseInt(recsNfeRes[irNfeRes].getString('numero_nfe_oficial'), 10)
+          if (!isNaN(vNfeRes) && vNfeRes > pisoLocalNfe) pisoLocalNfe = vNfeRes
+        }
+        if (pisoLocalNfe + 1 > nfeReservada) nfeReservada = pisoLocalNfe + 1
+      } catch (errPisoNfe) {
+        console.warn(
+          '[PROVA_NUMERACAO] (NF-e) falha ao calcular piso local (segue com o contador): ' +
+            String(errPisoNfe && errPisoNfe.message ? errPisoNfe.message : errPisoNfe),
+        )
+      }
+      try {
+        const fsReservaNfe = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+        if (fsReservaNfe) {
+          const atualReservaNfe = fsReservaNfe.getInt('proximo_numero_nfe') || 0
+          nfeReservada = Math.max(atualReservaNfe, nfeReservada, 1)
+          fsReservaNfe.set('proximo_numero_nfe', nfeReservada + 1)
+          $app.save(fsReservaNfe)
+          if (fsReservaNfe.getInt('proximo_numero_nfe') > (fs.getInt('proximo_numero_nfe') || 0)) {
+            fs = fsReservaNfe
+          }
+          nfeNumberingInfo.usedNfeNumero = nfeReservada
+          console.log(
+            '[PROVA_NUMERACAO] (NF-e) Nº ' +
+              nfeReservada +
+              ' RESERVADO atomicamente para esta transmissão (proximo_numero_nfe=' +
+              fsReservaNfe.getInt('proximo_numero_nfe') +
+              ') — nenhuma outra emissão pode usar este número.',
+          )
+        }
+      } catch (errReservaNfe) {
+        console.warn(
+          '[route_provider_emit] Falha na reserva atômica de NF-e (seguindo com número em memória):',
+          errReservaNfe,
+        )
       }
       if (nfeNumberingInfo.usedNfeNumero) {
         payload.numero = String(nfeNumberingInfo.usedNfeNumero)

@@ -2131,12 +2131,138 @@ routerAdd(
         })
       }
 
-      const rawResp = String(res.raw || '')
+      let rawResp = String(res.raw || '')
       let dataFocus = {}
       try {
         dataFocus = JSON.parse(rawResp)
       } catch (_) {
         dataFocus = { raw: rawResp }
+      }
+      // RETRY E0014 ("DPS já existe") — v0.0.903: o número reservado já havia sido
+      // consumido no Ambiente Nacional por outra rota. RESERVA REAL de número NOVO
+      // (releitura fresca do contador + PISO LOCAL pelo maior numero_rps gravado
+      // em invoices, qualquer estado) ANTES do reenvio — nunca ++ local nem
+      // reutilização do mesmo conjunto Série+Número (mesmo mecanismo da emissão
+      // normal, route_provider_emit). MÁXIMO 2 tentativas extras.
+      for (let tentE0014Sub = 0; tentE0014Sub < 2; tentE0014Sub++) {
+        const isE0014Sub =
+          res.statusCode !== 200 &&
+          res.statusCode !== 201 &&
+          res.statusCode !== 202 &&
+          rawResp.indexOf('E0014') >= 0
+        if (!isE0014Sub) break
+        let novoRpsSub = 0
+        try {
+          const fsReE0014Sub = $app.findFirstRecordByData(
+            'fiscal_settings',
+            'singleton_key',
+            'only',
+          )
+          if (fsReE0014Sub) {
+            novoRpsSub = fsReE0014Sub.getInt('proximo_numero_nfse') || 0
+            let pisoLocalE0014Sub = 0
+            const recsE0014Sub = $app.findRecordsByFilter(
+              'invoices',
+              "numero_rps != ''",
+              '-created',
+              200,
+              0,
+            )
+            for (let irE0014Sub = 0; irE0014Sub < recsE0014Sub.length; irE0014Sub++) {
+              const vE0014Sub = parseInt(recsE0014Sub[irE0014Sub].getString('numero_rps'), 10)
+              if (!isNaN(vE0014Sub) && vE0014Sub > pisoLocalE0014Sub) pisoLocalE0014Sub = vE0014Sub
+            }
+            novoRpsSub = Math.max(novoRpsSub, pisoLocalE0014Sub + 1, 1630)
+            fsReE0014Sub.set('proximo_numero_nfse', novoRpsSub + 1)
+            $app.save(fsReE0014Sub)
+          }
+        } catch (errResE0014Sub) {
+          console.error(
+            '[NFSE_SUBSTITUTIVA][RPS] falha na reserva de retry E0014: ' +
+              String(
+                errResE0014Sub && errResE0014Sub.message ? errResE0014Sub.message : errResE0014Sub,
+              ),
+          )
+        }
+        if (!(novoRpsSub > 1629)) {
+          if (faturaSubstId) {
+            try {
+              atualizarFaturaSubst(
+                faturaSubstId,
+                'Cancelada',
+                'Erro',
+                'GUARDA PROVA_NUMERACAO: retransmissão E0014 com RPS <= 1629 bloqueada — envio não retransmitido.',
+              )
+            } catch (_) {}
+          }
+          return e.json(400, {
+            ok: false,
+            error: 'GUARDA PROVA_NUMERACAO: retransmissão E0014 com RPS <= 1629 bloqueada.',
+          })
+        }
+        proxRps = novoRpsSub
+        payload.numero_dps = String(novoRpsSub)
+        payload.numero_rps = String(novoRpsSub)
+        try {
+          const invSubRetry = $app.findRecordById('invoices', faturaSubstId)
+          invSubRetry.set('numero_rps', String(novoRpsSub))
+          invSubRetry.set('serie_rps', String(serieRps))
+          $app.save(invSubRetry)
+        } catch (_) {}
+        console.log(
+          '[NFSE_SUBSTITUTIVA][RPS] E0014 (' +
+            (tentE0014Sub + 1) +
+            '/2) — RESERVADO novo RPS ' +
+            novoRpsSub +
+            ' (releitura fresca + piso local) e retransmitindo; contador agora em ' +
+            (novoRpsSub + 1),
+        )
+        try {
+          res = $http.send({
+            url: baseUrl + endpoint,
+            method: 'POST',
+            body: JSON.stringify(payload),
+            headers: {
+              Authorization: authHeader,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional substitutiva /v2/nfsen)',
+            },
+            timeout: 120,
+          })
+        } catch (errHttpE0014Sub) {
+          if (faturaSubstId) {
+            try {
+              atualizarFaturaSubst(
+                faturaSubstId,
+                'Cancelada',
+                'Erro',
+                'Falha de COMUNICAÇÃO no reenvio E0014 (envio não recebido pelo provedor): ' +
+                  String(
+                    errHttpE0014Sub && errHttpE0014Sub.message
+                      ? errHttpE0014Sub.message
+                      : errHttpE0014Sub,
+                  ),
+              )
+            } catch (_) {}
+          }
+          return e.json(502, {
+            ok: false,
+            error:
+              'Falha de comunicação com a Focus NFe (reenvio E0014): ' +
+              String(
+                errHttpE0014Sub && errHttpE0014Sub.message
+                  ? errHttpE0014Sub.message
+                  : errHttpE0014Sub,
+              ),
+          })
+        }
+        rawResp = String(res.raw || '')
+        try {
+          dataFocus = JSON.parse(rawResp)
+        } catch (_) {
+          dataFocus = { raw: rawResp }
+        }
       }
       const statusProvedor = String(dataFocus.status || '').toLowerCase()
       const autorizado =

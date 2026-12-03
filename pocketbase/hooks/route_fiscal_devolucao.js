@@ -354,13 +354,51 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
       numeroFinal = numeroBase + '-' + sfx
     }
     // Reserva atômica do número da NF-e ANTES do envio (padrão v0.0.642)
+    // v0.0.903: PISO LOCAL unificado (mesmo mecanismo das outras rotas) — releitura
+    // FRESCA do fiscal_settings (findRecordById, nunca o objeto `fs` da requisição,
+    // que pode estar defasado se outra rota avançou o contador nesta emissão) +
+    // maior numero_nfe_oficial JÁ GRAVADO em invoices (qualquer estado) + 1 —
+    // sem isto a devolução podia retransmitir NF-e consumida pela emissão manual/cron.
     let numeroNfe = 0
     let serieNfe = ''
     try {
-      const fsReserva = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+      let fsReserva = null
+      try {
+        fsReserva = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+      } catch (_) {
+        fsReserva = null
+      }
+      if (!fsReserva && fs && fs.id) {
+        try {
+          fsReserva = $app.findRecordById('fiscal_settings', fs.id)
+        } catch (_) {
+          fsReserva = fs
+        }
+      }
       if (fsReserva) {
         numeroNfe = fsReserva.getInt('proximo_numero_nfe') || 1
         serieNfe = fsReserva.getString('serie_nfe') || '1'
+        try {
+          let pisoLocalNfeDev = 0
+          const recsNfeDev = $app.findRecordsByFilter(
+            'invoices',
+            "numero_nfe_oficial != ''",
+            '-created',
+            200,
+            0,
+          )
+          for (let irNfeDev = 0; irNfeDev < recsNfeDev.length; irNfeDev++) {
+            const vNfeDev = parseInt(recsNfeDev[irNfeDev].getString('numero_nfe_oficial'), 10)
+            if (!isNaN(vNfeDev) && vNfeDev > pisoLocalNfeDev) pisoLocalNfeDev = vNfeDev
+          }
+          if (pisoLocalNfeDev + 1 > numeroNfe) numeroNfe = pisoLocalNfeDev + 1
+        } catch (errPisoDev) {
+          console.warn(
+            '[DEVOLUCAO][NUMERACAO] falha ao calcular piso local (segue com o contador): ' +
+              String(errPisoDev && errPisoDev.message ? errPisoDev.message : errPisoDev),
+          )
+        }
+        numeroNfe = Math.max(numeroNfe, 1)
         fsReserva.set('proximo_numero_nfe', numeroNfe + 1)
         $app.save(fsReserva)
         console.log(
@@ -369,7 +407,8 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
             ' (série ' +
             serieNfe +
             ') reservada — proximo_numero_nfe=' +
-            fsReserva.getInt('proximo_numero_nfe'),
+            fsReserva.getInt('proximo_numero_nfe') +
+            ' (releitura fresca + piso local aplicado)',
         )
       }
     } catch (errRes) {

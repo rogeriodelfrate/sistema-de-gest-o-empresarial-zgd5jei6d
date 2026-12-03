@@ -7378,6 +7378,32 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // intacto). O padrão antigo (avançar só pós-sucesso) deixava duas emissões
         // próximas lerem o mesmo proximo_numero_nfse e transmitirem RPS duplicado.
         let usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1630
+        // PISO LOCAL (v0.0.903 — RPS ÚNICO, causa raiz da REC-117_SRV "RPS 1683 já
+        // usado"): maior numero_rps JÁ GRAVADO em invoices (qualquer estado,
+        // incluindo canceladas/rejeitadas) + 1. Sem isto, o cron lia o contador da
+        // fiscal_settings que OUTRA rota (manual/substitutiva/devolução) já tinha
+        // avançado de forma desalinhada e retransmitia RPS consumido na SEFAZ.
+        // Mesmo mecanismo da reserva manual (route_provider_emit, v0.0.902).
+        try {
+          let pisoLocalCron = 0
+          const recsRpsCron = $app.findRecordsByFilter(
+            'invoices',
+            "numero_rps != ''",
+            '-created',
+            200,
+            0,
+          )
+          for (let irCron = 0; irCron < recsRpsCron.length; irCron++) {
+            const vRpsCron = parseInt(recsRpsCron[irCron].getString('numero_rps'), 10)
+            if (!isNaN(vRpsCron) && vRpsCron > pisoLocalCron) pisoLocalCron = vRpsCron
+          }
+          if (pisoLocalCron + 1 > usedRpsNum) usedRpsNum = pisoLocalCron + 1
+        } catch (errPisoCron) {
+          console.warn(
+            '[PROVA_NUMERACAO] (rotina) falha ao calcular piso local (segue com o contador): ' +
+              String(errPisoCron && errPisoCron.message ? errPisoCron.message : errPisoCron),
+          )
+        }
         try {
           const fsReservaCron = $app.findFirstRecordByData(
             'fiscal_settings',
@@ -7395,7 +7421,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 usedRpsNum +
                 ' RESERVADO atomicamente (proximo_numero_nfse=' +
                 (usedRpsNum + 1) +
-                ') — nenhuma outra emissão pode usar este número.',
+                ') — nenhuma outra emissão pode usar este número (piso local aplicado).',
             )
           }
         } catch (errReservaCron) {
@@ -7806,11 +7832,34 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             res.statusCode !== 202 &&
             JSON.stringify(respData || {}).indexOf('E0014') >= 0
           if (!isE0014Cron) break
-          usedRpsNum = usedRpsNum + 1
+          // RESERVA REAL no retry (v0.0.903): releitura fresca do contador + piso
+          // local (maior numero_rps gravado + 1) ANTES do reenvio — nunca ++ local,
+          // que retransmite número que outra rota já reservou/consumiu.
           try {
-            if ((freshFs.getInt('proximo_numero_nfse') || 1) < usedRpsNum) {
-              freshFs.set('proximo_numero_nfse', usedRpsNum)
-              $app.save(freshFs)
+            const fsReE0014Cron = $app.findFirstRecordByData(
+              'fiscal_settings',
+              'singleton_key',
+              'only',
+            )
+            if (fsReE0014Cron) {
+              usedRpsNum = fsReE0014Cron.getInt('proximo_numero_nfse') || usedRpsNum
+              let pisoLocalE0014Cron = 0
+              const recsE0014Cron = $app.findRecordsByFilter(
+                'invoices',
+                "numero_rps != ''",
+                '-created',
+                200,
+                0,
+              )
+              for (let irE0014Cron = 0; irE0014Cron < recsE0014Cron.length; irE0014Cron++) {
+                const vE0014Cron = parseInt(recsE0014Cron[irE0014Cron].getString('numero_rps'), 10)
+                if (!isNaN(vE0014Cron) && vE0014Cron > pisoLocalE0014Cron)
+                  pisoLocalE0014Cron = vE0014Cron
+              }
+              usedRpsNum = Math.max(usedRpsNum, pisoLocalE0014Cron + 1, 1630)
+              fsReE0014Cron.set('proximo_numero_nfse', usedRpsNum + 1)
+              $app.save(fsReE0014Cron)
+              freshFs = fsReE0014Cron
             }
           } catch (_) {}
           if (usedRpsNum <= 1629) {
