@@ -1248,7 +1248,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               if (!codEmissao) codEmissao = prodRecord.getString('codigo_emissao') || ''
               var codLc116_6 = prodRecord.getString('lc116_codigo6') || ''
               if (!cnaeItem) cnaeItem = prodRecord.getString('cnae') || ''
-              if (!ncmItem) ncmItem = prodRecord.getString('ncm') || ''
+              // v0.0.893 (NCM errado na fatura apesar do cadastro correto — CABO PARALELO
+              // 2X1,50MM): o NCM do CADASTRO ATUAL do produto É a fonte; o valor congelado
+              // no invoice_item (snapshot de orçamento/cron, podia nascer vazio/antigo) só
+              // entra como fallback quando o produto não for achado ou não tiver NCM.
+              const ncmCadastro = prodRecord.getString('ncm') || ''
+              if (ncmCadastro && ncmCadastro !== ncmItem) {
+                console.log(
+                  `[route_provider_emit][NCM] Item "${it.getString('nome_item') || it.id}": NCM do cadastro (${ncmCadastro}) substitui valor congelado do item da fatura (${ncmItem || 'vazio'}).`,
+                )
+              }
+              ncmItem = ncmCadastro || ncmItem || ''
               if (!cfopItem) cfopItem = prodRecord.getString('cfop') || ''
             }
           } catch (_) {}
@@ -1963,15 +1973,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           .join(' | ') ||
         invoice.getString('observacoes') ||
         ''
+      // v0.0.893: typeof de função de OUTRO hook removido (QA) — no JSVM o handler roda
+      // em VM isolada e o check era SEMPRE false (ramo morto, nunca executou). Mantido
+      // exatamente o comportamento do ramo que de fato rodava: NBS do item (se houver),
+      // senão o default '101061300'.
       const codigoNbsFinal =
-        typeof resolverCodigoNbsNfseNacional === 'function'
-          ? resolverCodigoNbsNfseNacional(
-              itemServicoPrimeiro,
-              discriminacaoBruta,
-              codTribNacionalIss,
-            )
-          : (itemServicoPrimeiro && (itemServicoPrimeiro.codigo_nbs || itemServicoPrimeiro.nbs)) ||
-            '101061300'
+        (itemServicoPrimeiro && (itemServicoPrimeiro.codigo_nbs || itemServicoPrimeiro.nbs)) ||
+        '101061300'
 
       // Situação perante Simples Nacional no padrão nacional:
       // opSimpNac: '1' | '2' | '3' (1 = Não Optante; 2 = Optante Simples Nacional / MEI; 3 = Optante ME/EPP)
@@ -2836,6 +2844,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             : 12
         }
 
+        // v0.0.893: log de PROVA da fonte do NCM (bug do CABO PARALELO 2X1,50MM) —
+        // registra exatamente o NCM que segue ao Focus NFe para cada item.
+        console.log(
+          '[route_provider_emit][NCM] item ' +
+            String(idx + 1) +
+            ' "' +
+            String(itemObj.descricao || '') +
+            '" -> codigo_ncm=' +
+            String(itemObj.codigo_ncm || '(vazio)') +
+            (ehItemLocacaoEmit ? ' (locação — NCM omitido por regra)' : ''),
+        )
         return itemObj
       })
 
@@ -4328,7 +4347,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           quantidade: itM.getFloat('quantidade') || 1,
           preco_unitario: itM.getFloat('preco_unitario') || subM,
           subtotal: subM,
-          ncm: itM.getString('ncm') || (prodRecM ? prodRecM.getString('ncm') : ''),
+          // v0.0.893: mesma fonte de NCM do carregador principal — cadastro ATUAL do
+          // produto primeiro; valor congelado do invoice_item só como fallback.
+          ncm: (prodRecM ? prodRecM.getString('ncm') : '') || itM.getString('ncm') || '',
           cfop: itM.getString('cfop') || (prodRecM ? prodRecM.getString('cfop') : ''),
           codigo_servico_municipal:
             itM.getString('codigo_municipal') ||
