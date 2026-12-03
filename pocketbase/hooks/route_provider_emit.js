@@ -1192,7 +1192,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         if (pt === 'servico' || pt === 'serviço') return true
         if (pt === 'produto') return false
       }
-      // Se possui código municipal ou LC116 mas NÃO possui NCM, é serviço
+      // RAIZ REC-120 (rateio LC 116): código de serviço é DECISIVO. LC 116 e código
+      // municipal só existem para serviços tributados por ISS — um item que os
+      // possui é SERVIÇO mesmo que o cadastro também traga NCM (itens híbridos,
+      // ex. "Lançamento de cabo em duto existente" com NCM 8544 + LC 14.01, ou
+      // "Montagem de rack..." com NCM + LC 14.06). Antes, o caso "tem os dois"
+      // caía na heurística de nome e itens de serviço sem palavra-chave eram
+      // classificados como PRODUTO, saindo do bloco de serviços e gerando NFS-e
+      // com valor menor sem nenhum erro (perda silenciosa).
       const hasNcm = Boolean(
         cleanDigits(itemObjAux?.ncm || (prodRecord ? prodRecord.getString('ncm') : '')),
       )
@@ -1201,8 +1208,181 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         itemObjAux?.codigo_servico_municipal ||
         (prodRecord && (prodRecord.getString('lc116') || prodRecord.getString('codigo_municipal'))),
       )
-      if (hasServiceCodes && !hasNcm) return true
+      if (hasServiceCodes) return true
       if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+      if (
+        lower.startsWith('instala') ||
+        lower.startsWith('manuten') ||
+        lower.startsWith('configura') ||
+        lower.startsWith('visita') ||
+        lower.startsWith('serviço') ||
+        lower.startsWith('servico') ||
+        lower.startsWith('mão de obra') ||
+        lower.startsWith('mao de obra') ||
+        lower.includes('reparação') ||
+        lower.includes('reparacao')
+      ) {
+        return true
+      }
+      return false
+    }
+=======
+      if (hasServiceCodes) return true
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+=======
+
+      const lower = String(itName || '')
+=======
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+=======
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+      if (
+        lower.startsWith('instala') ||
+=======
+      if (hasServiceCodes) return true
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+      if (
+        lower.startsWith('instala') ||
+=======
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+=======
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+=======
+      if (hasServiceCodes) return true
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+=======
+
+      const lower = String(itName || '')
+=======
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+=======
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+      if (
+        lower.startsWith('instala') ||
+        lower.startsWith('manuten') ||
+        lower.startsWith('configura') ||
+        lower.startsWith('visita') ||
+        lower.startsWith('serviço') ||
+        lower.startsWith('servico') ||
+        lower.startsWith('mão de obra') ||
+        lower.startsWith('mao de obra') ||
+        lower.includes('reparação') ||
+        lower.includes('reparacao')
+      ) {
+        return true
+      }
+      return false
+    }
+=======
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+      if (
+        lower.startsWith('instala') ||
+        lower.startsWith('manuten') ||
+        lower.startsWith('configura') ||
+        lower.startsWith('visita') ||
+        lower.startsWith('serviço') ||
+        lower.startsWith('servico') ||
+        lower.startsWith('mão de obra') ||
+        lower.startsWith('mao de obra') ||
+        lower.includes('reparação') ||
+        lower.includes('reparacao')
+      ) {
+        return true
+      }
+      return false
+    }
+=======
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+=======
+      if (hasServiceCodes) return true
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+=======
+
+      const lower = String(itName || '')
+=======
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+=======
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+      if (
+        lower.startsWith('instala') ||
+=======
+      if (hasServiceCodes) return true
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+      if (
+        lower.startsWith('instala') ||
+=======
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+=======
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+=======
+      if (hasServiceCodes) return true
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
+=======
+
+      const lower = String(itName || '')
+=======
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+=======
 
       const lower = String(itName || '')
         .toLowerCase()
