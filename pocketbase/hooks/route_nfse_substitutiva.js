@@ -169,11 +169,23 @@ routerAdd(
           const sub = existentes[0]
           const subStatusServico = (sub.getString('status_servico') || '').trim().toLowerCase()
           const subStatus = (sub.getString('status') || '').trim().toLowerCase()
+          // v0.0.892 — ESTADOS MORTOS não bloqueiam. Dois tipos:
+          //  (a) Cancelada/Cancelado — a nota EXISTIU e foi cancelada no provedor;
+          //  (b) Erro/Rejeitada — a nota NUNCA chegou a existir (DPS rejeitada, ex. E0014).
+          // Rejeição é definitiva no Ambiente Nacional: o conjunto Série+Número da DPS
+          // rejeitada nunca pode ser reenviado (E0014) — a reemissão deve sempre seguir
+          // com RPS NOVO, nunca ficar presa num 409 por causa de uma rejeição anterior.
+          const ehEstadoMorto =
+            subStatusServico === 'cancelada' ||
+            subStatusServico === 'cancelado' ||
+            subStatus === 'cancelada' ||
+            subStatusServico === 'erro' ||
+            subStatusServico === 'rejeitada'
           const ehCancelada =
             subStatusServico === 'cancelada' ||
             subStatusServico === 'cancelado' ||
             subStatus === 'cancelada'
-          if (!ehCancelada) {
+          if (!ehEstadoMorto) {
             // v0.0.890 — CONSULTA AO VIVO ANTES DO BLOQUEIO 409: o estado LOCAL da
             // substitutiva pode estar OBSOLETO. Caso real (REC-099-SUBST, id
             // p2vv84kypfqsdew): a usuária cancelou a nota no provedor Focus, mas o
@@ -192,6 +204,7 @@ routerAdd(
             // proteção contra duplicidade nunca é afrouxada por erro técnico.
             const refSubstViva = (sub.getString('numero_provedor') || '').trim()
             let focuDizCancelada = false
+            let focuDizRejeitada = false
             let motivoConsultaSubstViva = ''
             if (refSubstViva && refSubstViva.indexOf(';') < 0) {
               try {
@@ -324,12 +337,17 @@ routerAdd(
                       ) {
                         focuDizCancelada = true
                       } else if (
+                        statusFoco === 'erro_autorizacao' ||
+                        statusFoco === 'rejeitado' ||
+                        statusFoco === 'erro'
+                      ) {
+                        // v0.0.892 — rejeição confirmada ao vivo é estado MORTO: a DPS
+                        // rejeitada nunca vira nota; reemissão liberada com RPS novo.
+                        focuDizRejeitada = true
+                      } else if (
                         statusFoco === 'autorizado' ||
                         statusFoco === 'emitido' ||
                         statusFoco === 'aprovado' ||
-                        statusFoco === 'erro_autorizacao' ||
-                        statusFoco === 'rejeitado' ||
-                        statusFoco === 'erro' ||
                         statusFoco === '' ||
                         statusFoco.indexOf('processando') === 0 ||
                         statusFoco === 'pendente'
@@ -404,6 +422,14 @@ routerAdd(
                 )
               }
               // (b) NÃO bloqueia — segue para a emissão da nova substitutiva.
+            } else if (focuDizRejeitada) {
+              console.log(
+                '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] rejeição confirmada ao vivo (id ' +
+                  sub.id +
+                  ', ref ' +
+                  refSubstViva +
+                  ') — nota rejeitada NUNCA chegou a existir; reemissão liberada com DPS/RPS novo (E0014 nunca reutiliza número).',
+              )
             } else {
               // Bloqueio 409 mantido: estado vivo confirmado ao vivo, ou consulta
               // falhou (rede/HTTP/token) — a proteção nunca é afrouxada por erro.
@@ -432,13 +458,14 @@ routerAdd(
               return negar(409, msgBloq409, { substitutiva_id: sub.id })
             }
           }
-          if (ehCancelada) {
+          if (ehEstadoMorto) {
             console.log(
-              '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] substitutiva anterior cancelada (id ' +
+              '[NFSE_SUBSTITUTIVA][IDEMPOTENCIA] substitutiva anterior em estado MORTO (id ' +
                 sub.id +
                 ', status_servico=' +
                 subStatusServico +
-                ') — não bloqueia nova emissão.',
+                (ehCancelada ? ', cancelada' : ', rejeitada/erro') +
+                ') — não bloqueia nova emissão; RPS novo será reservado.',
             )
           }
         }
@@ -1183,11 +1210,61 @@ routerAdd(
 
       const refSubst = 'SUBST-' + (invoice.getString('numero') || invoice.id) + '-' + Date.now()
 
-      // Numeração da DPS: fonte canônica = fiscal_settings (mesma da emissão em
-      // route_provider_emit.js). proxRps/serieRps antes disso eram usados sem
-      // nunca terem sido definidos (ReferenceError em runtime — JSVM/Goja).
-      const proxRps = fs.getInt('proximo_numero_nfse') || 1
+      // Numeração da DPS — v0.0.892 (CAUSA RAIZ DO E0014): antes este hook LIA o contador
+      // `proximo_numero_nfse` SEM RESERVAR: o número só avançava no ramo AUTORIZADA, então
+      // todo reenvio (rejeição, falha de rede, E0014) reutilizava o MESMO conjunto
+      // Série+Número+CNPJ+Município — e o Ambiente Nacional nunca aceita número de DPS já
+      // enviado, MESMO de nota cancelada/rejeitada ([E0014]).
+      // Mecanismo ESPELHADO DA EMISSÃO NORMAL (cron_invoices.js, provado funcionando):
+      //  1. contador de fiscal_settings (mesma fonte da emissão normal);
+      //  2. PISO local: maior numero_rps JÁ GRAVADO em invoices (qualquer estado —
+      //     incluindo canceladas/rejeitadas), + 1;
+      //  3. RESERVA: persiste contador+1 em fiscal_settings ANTES do $http.send —
+      //     cada envio consome o número, autorizado ou não; nunca há reuso.
       const serieRps = fs.getInt('serie_nfse') || 1
+      let proxRps = fs.getInt('proximo_numero_nfse') || 1
+      let fonteRps = 'contador fiscal_settings'
+      try {
+        let maxRpsLocal = 0
+        const recsRps = $app.findRecordsByFilter('invoices', "numero_rps != ''", '-created', 200, 0)
+        for (let ir = 0; ir < recsRps.length; ir++) {
+          const vRps = parseInt(recsRps[ir].getString('numero_rps'), 10)
+          if (!isNaN(vRps) && vRps > maxRpsLocal) maxRpsLocal = vRps
+        }
+        if (maxRpsLocal >= proxRps) {
+          proxRps = maxRpsLocal + 1
+          fonteRps = 'piso local (maior numero_rps gravado em invoices, qualquer estado) + 1'
+        }
+      } catch (errRpsLocal) {
+        console.error(
+          '[NFSE_SUBSTITUTIVA][RPS] falha ao calcular piso local: ' +
+            String(errRpsLocal && errRpsLocal.message ? errRpsLocal.message : errRpsLocal) +
+            ' — usando apenas o contador de fiscal_settings.',
+        )
+      }
+      // RESERVA ANTES DO ENVIO (id relido agora — janela mínima de corrida com o cron)
+      try {
+        const fsReserva = $app.findRecordById('fiscal_settings', fs.id)
+        fsReserva.set('proximo_numero_nfse', proxRps + 1)
+        $app.save(fsReserva)
+      } catch (errReserva) {
+        console.error(
+          '[NFSE_SUBSTITUTIVA][RPS] falha ao persistir reserva do contador: ' +
+            String(errReserva && errReserva.message ? errReserva.message : errReserva) +
+            ' — emissão segue (o piso local cobrirá a próxima emissão).',
+        )
+      }
+      console.log(
+        '[NFSE_SUBSTITUTIVA][RPS] numero_dps/numero_rps escolhido: ' +
+          proxRps +
+          ', serie: ' +
+          serieRps +
+          ', fonte: ' +
+          fonteRps +
+          ' — RESERVADO antes do envio; contador agora em ' +
+          (proxRps + 1) +
+          ' (nunca reutiliza número, mesmo de nota cancelada/rejeitada)',
+      )
 
       const payload = {
         data_emissao: isoEmissao,
