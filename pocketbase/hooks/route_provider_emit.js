@@ -1484,6 +1484,62 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         grupoA.total = Math.round(grupoA.total * 100) / 100
         gruposA.push(grupoA)
       }
+      // PROVA_RATEIO (causa raiz REC-120 / v0.0.900+): log obrigatório do rateio —
+      // cada item, o grupo em que caiu, seu lc116/cnae, e a CONCILIAÇÃO da soma dos
+      // grupos contra o total de serviços da fatura-mãe. Nada é descartado no
+      // agrupamento (todo item entra em exatamente um grupo, inclusive itens sem
+      // código → __PRINCIPAL__); este log prova isso item a item em produção.
+      for (let pA = 0; pA < gruposA.length; pA++) {
+        for (let iA2 = 0; iA2 < gruposA[pA].itens.length; iA2++) {
+          console.log(
+            '[PROVA_RATEIO_LC116] item="' +
+              (gruposA[pA].itens[iA2].item || '?') +
+              '" | subtotal=' +
+              (Number(gruposA[pA].itens[iA2].subtotal) || 0).toFixed(2) +
+              ' | lc116=' +
+              (gruposA[pA].itens[iA2].lc116 || '(sem código)') +
+              ' | cnae=' +
+              (gruposA[pA].itens[iA2].cnae || '(sem CNAE)') +
+              ' | grupo=' +
+              gruposA[pA].chave,
+          )
+        }
+        console.log(
+          '[PROVA_RATEIO_LC116] grupo=' +
+            gruposA[pA].chave +
+            ' | lc116=' +
+            (gruposA[pA].lc116 || '(sem código)') +
+            ' | itens=' +
+            gruposA[pA].itens.length +
+            ' | total=' +
+            gruposA[pA].total.toFixed(2),
+        )
+      }
+      // CONCILIAÇÃO (nunca nota incompleta): a soma dos grupos TEM que bater com o
+      // total de serviços informado (tolerância de centavos por arredondamento de
+      // grupo). Se divergir, lança erro — os chamadores fazem fallback para nota
+      // ÚNICA com TODOS os itens (nada perdido), e o warn registra a divergência.
+      const somaGruposA = gruposA.reduce((acc, g) => acc + g.total, 0)
+      const totalRefA = Math.round((Number(totalSrv) || 0) * 100) / 100
+      const tolA = gruposA.length * 0.01 + 0.01
+      if (Math.abs(somaGruposA - totalRefA) > tolA) {
+        throw new Error(
+          'GUARDA PROVA_RATEIO: soma dos grupos LC 116 (R$ ' +
+            somaGruposA.toFixed(2) +
+            ') diverge do total de serviços da fatura (R$ ' +
+            totalRefA.toFixed(2) +
+            ') — agrupamento descartado, nota única com TODOS os itens será usada.',
+        )
+      }
+      console.log(
+        '[PROVA_RATEIO_LC116] grupos=' +
+          gruposA.length +
+          ' | soma=' +
+          somaGruposA.toFixed(2) +
+          ' | totalServicos=' +
+          totalRefA.toFixed(2) +
+          ' | conciliado=true',
+      )
       return gruposA
     }
     let gruposSrv = [
