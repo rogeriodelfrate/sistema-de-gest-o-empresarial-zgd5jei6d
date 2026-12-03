@@ -23,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { CheckCircle2, Loader2, Undo2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Loader2, Undo2 } from 'lucide-react'
 import type { InvoiceModel, InvoiceItemModel } from '@/types/erp'
 
 interface Props {
@@ -288,6 +288,19 @@ export function EmitirDevolucaoModal({
             os estornos financeiro e de estoque são aplicados proporcionalmente.
           </DialogDescription>
         </DialogHeader>
+
+        {/* AVISO PREVENTIVO (pedido do usuário — caso MEDCOF): impedir uso indevido em
+            notas de TERCEIROS / "Operação Não Realizada" — caminho é cancelamento/SIPET. */}
+        <Alert className="border-yellow-500 bg-yellow-50 text-yellow-900 dark:bg-yellow-950 dark:text-yellow-100">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Antes de continuar: este botão não serve para nota de terceiro</AlertTitle>
+          <AlertDescription>
+            A devolução/estorno serve APENAS para notas emitidas por nós, quando a mercadoria
+            retorna. Se esta nota foi emitida por terceiro ou a operação não foi realizada
+            (&quot;Operação Não Realizada&quot;), NÃO use este botão — o caminho é o cancelamento
+            (dentro do prazo) ou o pedido extemporâneo via SIPET pelo emissor.
+          </AlertDescription>
+        </Alert>
 
         {pendencia ? (
           <div className="space-y-4">
