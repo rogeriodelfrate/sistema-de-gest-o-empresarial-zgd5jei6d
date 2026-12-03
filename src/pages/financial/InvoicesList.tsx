@@ -4688,7 +4688,8 @@ export default function InvoicesList({
       )}
 
       {/* DEVOLUÇÃO/ESTORNO NF-e (finalidade 4) — rota backend /backend/v1/fiscal/devolucao;
-          pré-grava Rascunho + status_produto Pendente, envia à Focus e estorna financeiro/estoque */}
+          pré-grava Rascunho + status_produto Pendente, envia à Focus e estorna financeiro/estoque.
+          Os itens são buscados sob demanda dentro do próprio modal (invoice_items da fatura). */}
       {invoiceForDevolucao && (
         <EmitirDevolucaoModal
           open={devolucaoModalOpen}

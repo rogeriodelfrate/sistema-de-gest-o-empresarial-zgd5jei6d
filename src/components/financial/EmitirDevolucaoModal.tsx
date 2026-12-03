@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useToast } from '@/hooks/use-toast'
 import { authedSend } from '@/lib/authedRequest'
+import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -27,7 +28,8 @@ import type { InvoiceModel, InvoiceItemModel } from '@/types/erp'
 
 interface Props {
   invoice: InvoiceModel | null
-  invoiceItems: InvoiceItemModel[]
+  /** Itens da fatura; quando omitidos, o modal busca invoice_items da fatura diretamente. */
+  invoiceItems?: InvoiceItemModel[]
   open: boolean
   onOpenChange: (open: boolean) => void
   onDevolucaoAutorizada?: () => void
@@ -45,7 +47,37 @@ function round2(v: number) {
   return Math.round((Number(v) || 0) * 100) / 100
 }
 
-function carregarItens(inv: InvoiceModel, itensItem: InvoiceItemModel[]): ItemDevolucao[] {
+// Contrato REAL do hook route_fiscal_devolucao.js (sucesso 200/202):
+// { ok: true, status: 'autorizado'|'processando_autorizacao', pendencia?: true,
+//   finalizado?: true (só consulta), invoice_id, numero, valor, message }
+// Erros (400/404/409/422/500): authedSend lança Error com o corpo embutido —
+// aqui extraímos o campo `error` do JSON que o hook devolve.
+interface RespostaDevolucao {
+  ok: boolean
+  status?: string
+  pendencia?: boolean
+  finalizado?: boolean
+  error?: string
+  message?: string
+  numero?: string
+  invoice_id?: string
+}
+
+function mensagemDeErro(err: unknown): string {
+  const base = err instanceof Error ? err.message : 'Falha na comunicação com o backend.'
+  const m = base.match(/\{[\s\S]*\}/)
+  if (m) {
+    try {
+      const parsed = JSON.parse(m[0]) as Partial<RespostaDevolucao>
+      if (parsed && parsed.error) return parsed.error
+    } catch {
+      // corpo não é JSON — usa a mensagem bruta
+    }
+  }
+  return base
+}
+
+function carregarItens(itensItem: InvoiceItemModel[]): ItemDevolucao[] {
   const itens = Array.isArray(itensItem) ? itensItem : []
   return itens.map((it) => ({
     id: it.id,
@@ -70,17 +102,38 @@ export function EmitirDevolucaoModal({
   const [erros, setErros] = useState<Record<string, string>>({})
   const { toast } = useToast()
 
+  // Os itens da fatura chegam como prop OU são buscados sob demanda (invoice_items
+  // da fatura via SDK) quando InvoicesList não os tem em mãos.
+  useEffect(() => {
+    if (!open || !invoice) return
+    if (Array.isArray(invoiceItems) && invoiceItems.length > 0) {
+      setItens(carregarItens(invoiceItems))
+      return
+    }
+    let ativo = true
+    pb.collection('invoice_items')
+      .getFullList<InvoiceItemModel>({
+        filter: `fatura = "${invoice.id}"`,
+        sort: 'created',
+        $autoCancel: false,
+      })
+      .then((regs) => {
+        if (ativo) setItens(carregarItens(regs))
+      })
+      .catch(() => {
+        if (ativo) setItens([])
+      })
+    return () => {
+      ativo = false
+    }
+  }, [open, invoice, invoiceItems])
+
   const resetar = useCallback(() => {
-    setItens(carregarItens(invoice as InvoiceModel, invoiceItems))
     setModo('integral')
     setPendencia(null)
     setErros({})
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invoice, invoiceItems])
-
-  useEffect(() => {
-    if (open && invoice) resetar()
-  }, [open, resetar])
+    setItens([])
+  }, [])
 
   const totalParcial = useMemo(
     () =>
@@ -146,20 +199,11 @@ export function EmitirDevolucaoModal({
           if (Number.isFinite(q) && q > 0) quantidades[it.id] = q
         }
       }
-      const res = await authedSend<{
-        ok: boolean
-        status?: string
-        pendencia?: boolean
-        error?: string
-        message?: string
-        numero?: string
-        invoice_id?: string
-      }>('/backend/v1/fiscal/devolucao', {
+      const data = await authedSend<RespostaDevolucao>('/backend/v1/fiscal/devolucao', {
         method: 'POST',
         body: JSON.stringify({ invoice_id: invoice.id, modo, quantidades }),
       })
-      const data = res.data
-      if (!res.ok || !data.ok) {
+      if (!data.ok) {
         toast({
           variant: 'destructive',
           title: 'Erro na devolução',
@@ -168,6 +212,7 @@ export function EmitirDevolucaoModal({
         return
       }
       if (data.pendencia) {
+        // 202 do hook: processando autorização — painel amarelo, NUNCA erro vermelho
         setPendencia({ numero: data.numero || invoice.numero })
         toast({
           title: 'Devolução em processamento',
@@ -186,7 +231,7 @@ export function EmitirDevolucaoModal({
       toast({
         variant: 'destructive',
         title: 'Erro na devolução',
-        description: err instanceof Error ? err.message : 'Falha ao enviar devolução.',
+        description: mensagemDeErro(err),
       })
     } finally {
       setEnviando(false)
@@ -196,25 +241,19 @@ export function EmitirDevolucaoModal({
   async function consultarPendencia() {
     if (!pendencia || !invoice) return
     try {
-      const res = await authedSend<{
-        ok: boolean
-        status?: string
-        finalizado?: boolean
-        pendencia?: boolean
-        error?: string
-      }>('/backend/v1/fiscal/devolucao/consulta', {
+      const data = await authedSend<RespostaDevolucao>('/backend/v1/fiscal/devolucao/consulta', {
         method: 'POST',
         body: JSON.stringify({ invoice_id: invoice.id }),
       })
-      if (!res.ok || !res.data.ok) {
+      if (!data.ok) {
         toast({
           variant: 'destructive',
           title: 'Devolução rejeitada',
-          description: res.data.error || 'A SEFAZ rejeitou a devolução.',
+          description: data.error || 'A SEFAZ rejeitou a devolução.',
         })
         return
       }
-      if (res.data.finalizado) {
+      if (data.finalizado) {
         toast({ title: 'Devolução autorizada', description: 'Estornos aplicados.' })
         setPendencia(null)
         onDevolucaoAutorizada?.()
@@ -229,7 +268,7 @@ export function EmitirDevolucaoModal({
       toast({
         variant: 'destructive',
         title: 'Erro na consulta',
-        description: err instanceof Error ? err.message : 'Falha na consulta.',
+        description: mensagemDeErro(err),
       })
     }
   }
