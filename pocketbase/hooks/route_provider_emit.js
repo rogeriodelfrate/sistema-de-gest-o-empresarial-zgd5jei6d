@@ -1549,13 +1549,24 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       )
       return gruposA
     }
-    let gruposSrv = [
-      { chave: '__PRINCIPAL__', lc116: '', itens: itensServicos, total: totalServicos },
-    ]
+    // GUARDA FAIL-FAST DO RATEIO LC 116 (v0.0.918): o throw da conciliação
+    // (__agruparServicosPorLc116Local) é PROPAGADO como erro claro de resposta
+    // ANTES de qualquer chamada ao provedor — sem fallback silencioso para nota
+    // única (defeito mapeado na v0.0.909: throw engolido em console.warn).
+    let gruposSrv = null
     try {
       gruposSrv = __agruparServicosPorLc116Local(itensServicos, totalServicos)
     } catch (errAgrupa) {
-      console.warn('[route_provider_emit] Falha não bloqueante no agrupamento LC 116:', errAgrupa)
+      const msgGuardaRaiz =
+        'Emissão travada ANTES do provedor: o rateio LC 116 dos itens de serviço não fechou com o total da fatura. ' +
+        String((errAgrupa && errAgrupa.message) || errAgrupa || 'erro desconhecido')
+      console.error('[route_provider_emit][RATEIO_LC116][GUARDA_RAIZ] ' + msgGuardaRaiz)
+      registrarFalhaFatura(invoice, 'Validação Rateio LC 116', msgGuardaRaiz)
+      return e.json(400, {
+        ok: false,
+        error: msgGuardaRaiz,
+        rateio_lc116_bloqueado: true,
+      })
     }
     const agrupamentoLc116Ativo = gruposSrv.length > 1
     if (agrupamentoLc116Ativo) {
@@ -4794,14 +4805,28 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // com refFocus estável — zero mudança para nota de código único).
     // =========================================================================
     if (isServico) {
+      // GUARDA FAIL-FAST DO RATEIO LC 116 (regra 44 CON-023): se a soma dos grupos
+      // de serviço não bater com o total da fatura, __agruparServicosPorLc116Local
+      // LANÇA erro. O throw é PROPAGADO aqui (v0.0.918): a emissão trava com erro
+      // claro ANTES de ir ao provedor Focus/Nuvem — nunca sai nota com item ou
+      // valor faltando. O try/catch anterior engolia o erro em console.warn e
+      // seguia para a emissão (defeito mapeado na v0.0.909).
       let gruposEmitSrv = null
       try {
         gruposEmitSrv = __agruparServicosPorLc116Local(itensPayloadFinal, valorNotaFinal)
       } catch (errAgrupaUnico) {
-        console.warn(
-          '[route_provider_emit] Falha não bloqueante no agrupamento LC 116 (bloco só de serviços):',
-          errAgrupaUnico,
-        )
+        const msgGuarda =
+          'Emissão travada ANTES do provedor: o rateio LC 116 dos itens de serviço não fechou com o total da fatura. ' +
+          String(
+            (errAgrupaUnico && errAgrupaUnico.message) || errAgrupaUnico || 'erro desconhecido',
+          )
+        console.error('[route_provider_emit][RATEIO_LC116][GUARDA] ' + msgGuarda)
+        registrarFalhaFatura(invoice, 'Validação Rateio LC 116', msgGuarda)
+        return e.json(400, {
+          ok: false,
+          error: msgGuarda,
+          rateio_lc116_bloqueado: true,
+        })
       }
       if (gruposEmitSrv && gruposEmitSrv.length > 1) {
         const refsGruposUnico = []
