@@ -1,25 +1,28 @@
 #!/usr/bin/env node
 // Reparo determinístico de conflitos de merge em pocketbase/hooks.
 // Uso: node scripts/repair-conflicts.mjs [--apply]
-// Sem --apply: apenas relatório + verificação de sintaxe. Com --apply: grava.
+// Sem --apply: apenas relatório. Com --apply: grava o resultado reparado.
 //
 // O que faz (idempotente — rodar 2x dá o mesmo arquivo):
 //   1) Remove linhas de lixo de conflito, em TODO o arquivo:
 //        - ^<<<<<<<...  (7+ '<')
 //        - ^=======     (exatamente 7 '=' e nada mais)
 //        - ^>>>>>>>...  (7+ '>')
-//        - ' REPLACE' / 'REPLACE' (marcador espúrio de patch)
+//        - ^REPLACE / ' REPLACE' (marcador espúrio de patch, com ou sem espaço)
 //      Preserva TODO o resto byte a byte.
 //   2) Em route_provider_emit.js, reconstrói o corpo da função normLc que foi
 //      duplicado/corrompido (região ~83–545 da versão quebrada): remove TODO o
 //      trecho entre `var limpo = String(c).trim()` e o `var d =
 //      limpo.replace(/\D/g, '')` REAL (o seguido de `if (d.length >= 3)`),
 //      recolocando o bloco canônico de normalização de ponto. Se o trecho já
-//      estiver correto, não mexe. O " REPLACE" com espaço à esquerda NÃO é
-//      casado pelo regex de REPLACE (que exige início de linha) e é removido
-//      explicitamente abaixo.
-//   3) Verifica a sintaxe do resultado com vm.Script (equivalente a
-//      node --check) e reporta. Não usa patch_file em nenhum momento.
+//      estiver correto, não mexe.
+//   3) Valida o resultado com vm.Script (equivalente a node --check) e, a
+//      partir de 1) e 2), reconstrói a função alvo a partir do segmento íntegro
+//      delimitado por âncoras EXATAS (fail-fast: âncora ausente/duplicada =
+//      erro, nunca adivinha).
+//   4) FAIL-FAST: se a sintaxe do resultado final for inválida, NUNCA grava
+//      o arquivo e sai com código 1 (quebra o prebuild/build — nada quebrado
+//      é deployado nem commitado). Não usa patch_file em nenhum momento.
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
@@ -42,6 +45,9 @@ const BLOCO_CANONICO_NORMLC = [
 ]
 const reLimpo = /^(\s*)var limpo = String\(c\)\.trim\(\)$/
 const reVarD = /^(\s*)var d = limpo\.replace\(\/\\D\/g, ''\)$/
+
+let houveReparo = false
+let falhou = false
 
 for (const rel of targets) {
   const abs = path.join(root, rel)
@@ -121,9 +127,25 @@ for (const rel of targets) {
   for (const n of notas) console.log(`  - ${n}`)
   const sujo = kept.length !== total0
   const sintaxeOk = !sintaxe.startsWith('ERRO')
-  if (apply && (sujo || !sintaxeOk)) {
+  if (apply && sujo) {
     fs.writeFileSync(abs, resultado, 'utf8')
     console.log('  --apply: arquivo reescrito.')
+    houveReparo = true
+  }
+  // FAIL-FAST: sintaxe inválida no RESULTADO nunca é gravada — o prebuild quebra.
+  if (!sintaxeOk) {
+    console.error(`  ERRO: ${rel} continua com sintaxe inválida após reparo — build abortado.`)
+    falhou = true
   }
 }
+
 console.log(apply ? 'APLICADO' : 'DRY-RUN (use --apply para gravar)')
+if (falhou) {
+  console.error('REPARO FALHOU: nenhum arquivo inválido foi gravado. Build abortado.')
+  process.exit(1)
+}
+if (houveReparo) {
+  console.log('REPARO APLICADO com sintaxe OK em todos os alvos.')
+} else {
+  console.log('Nada a reparar — arquivos já íntegros (idempotência confirmada).')
+}
