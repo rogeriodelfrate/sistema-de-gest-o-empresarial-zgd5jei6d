@@ -50,11 +50,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
-import {
-  ComprovanteBaixaSection,
-  ComprovanteExtraido,
-  calcularDivergencias,
-} from '@/components/financial/ComprovanteBaixaSection'
+import { ComprovanteBaixaSection } from '@/components/financial/ComprovanteBaixaSection'
 import { generateInstallmentsAfterEmission } from '@/services/financialReceivablesService'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
@@ -171,25 +167,9 @@ export default function InvoicesList({
   // Modal de Baixa com Carteira e Meio de Pagamento (para fatura única ou desdobrada individual)
   const [payWalletModalOpen, setPayWalletModalOpen] = useState(false)
   const [invoiceToPay, setInvoiceToPay] = useState<InvoiceModel | null>(null)
-  const [comprovanteLeitura, setComprovanteLeitura] = useState<ComprovanteExtraido | null>(null)
-  const [aceitarComObservacao, setAceitarComObservacao] = useState(false)
   const [selectedPayWalletId, setSelectedPayWalletId] = useState<string>('')
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('PIX')
   const [savingPayment, setSavingPayment] = useState(false)
-  // Divergências da leitura do comprovante — mesmo cálculo do card (fonte única)
-  const divergenciasComprovante = useMemo(
-    () =>
-      comprovanteLeitura && invoiceToPay
-        ? calcularDivergencias({
-            dados: comprovanteLeitura,
-            expectedValor: invoiceToPay.valor || 0,
-            expectedCliente: invoiceToPay?.expand?.cliente?.nome_razao || '',
-            expectedVencimento: invoiceToPay.data_vencimento || '',
-            formaAtual: selectedPaymentMethod,
-          })
-        : [],
-    [comprovanteLeitura, invoiceToPay, selectedPaymentMethod],
-  )
 
   // Modal de Emissão de Recibo
   const [receiptModalOpen, setReceiptModalOpen] = useState(false)
@@ -590,9 +570,8 @@ export default function InvoicesList({
 
     setEmittingId(inv.id)
     try {
-      // Mesmo padrão de auth da rota de leitura de comprovante (ComprovanteBaixaSection):
-      // "Bearer <token>" explícito — o token puro já fez o gate $apis.requireAuth()
-      // rejeitar com 401 "requires valid record authorization token".
+      // Padrão de auth "Bearer <token>" explícito — o token puro já fez o gate
+      // $apis.requireAuth() rejeitar com 401 "requires valid record authorization token".
       const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
       const res = await pb.send('/backend/v1/fiscal/emit', {
         method: 'POST',
@@ -1360,8 +1339,6 @@ export default function InvoicesList({
     setSelectedPayWalletId(inv.carteira || '')
     const existingMethod = (inv as any).forma_pagamento || (inv as any).meio_pagamento || 'PIX'
     setSelectedPaymentMethod(existingMethod)
-    setComprovanteLeitura(null)
-    setAceitarComObservacao(false)
     setPayWalletModalOpen(true)
   }
 
@@ -1373,27 +1350,7 @@ export default function InvoicesList({
       const prevStatus = inv.status || 'Rascunho'
       const existingHistory = Array.isArray(inv.historico_status) ? [...inv.historico_status] : []
       const todayStr = new Date().toISOString().slice(0, 10)
-      // Fase 2: quando houve leitura de comprovante, registra a conferência no
-      // histórico (a baixa em si segue idêntica ao fluxo validado).
-      const leituraVazia =
-        comprovanteLeitura &&
-        comprovanteLeitura.valor === null &&
-        !comprovanteLeitura.data_pagamento &&
-        !comprovanteLeitura.pagador &&
-        !comprovanteLeitura.forma_pagamento
-      const motivoBaixa = comprovanteLeitura
-        ? `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}. ` +
-          `Comprovante por foto conferido (valor lido: ${
-            comprovanteLeitura.valor !== null ? comprovanteLeitura.valor : 'não lido'
-          }; data lida: ${comprovanteLeitura.data_pagamento || 'não lida'}; ` +
-          `pagador lido: ${comprovanteLeitura.pagador || 'não lido'}; ` +
-          `confiança: ${comprovanteLeitura.confianca || 'n/a'})` +
-          (leituraVazia
-            ? '. LEITURA ILEGÍVEL — baixa concluída manualmente pelo usuário.'
-            : aceitarComObservacao
-              ? '. ACEITO COM DIVERGÊNCIA pelo usuário.'
-              : '. Sem divergências.')
-        : `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}`
+      const motivoBaixa = `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}`
       existingHistory.unshift({
         data: new Date().toISOString(),
         usuario: user?.id,
@@ -1442,14 +1399,9 @@ export default function InvoicesList({
       }
 
       await pb.collection('invoices').update(inv.id, payload)
-      // Fase 2: confirmação visual de baixa com comprovante anexado (critério
-      // de aceitação — o anexo da foto já foi gravado pelo upload do card).
-      toast({
-        title: 'Fatura marcada como Paga com sucesso!',
-        description: comprovanteLeitura
-          ? 'Baixa registrada com a foto do comprovante anexada à fatura.'
-          : undefined,
-      })
+      // Confirmação visual de baixa; a foto do comprovante, quando anexada,
+      // já foi gravada no upload do card (foto é anexo, nunca leitura).
+      toast({ title: 'Fatura marcada como Paga com sucesso!' })
       setPayWalletModalOpen(false)
       loadData()
     } catch (err: any) {
@@ -4393,33 +4345,17 @@ export default function InvoicesList({
               </select>
             </div>
 
-            {/* Fase 2 — leitura por foto do comprovante (módulo de extensão,
-                a baixa continua sendo gravada pelo fluxo validado abaixo) */}
+            {/* Anexo de foto do comprovante — somente anexo, sem leitura IA.
+                A baixa é preenchida manualmente e gravada pelo fluxo validado. */}
             {invoiceToPay && (
               <ComprovanteBaixaSection
                 invoiceId={invoiceToPay.id}
-                expectedValor={invoiceToPay.valor || 0}
-                expectedCliente={invoiceToPay?.expand?.cliente?.nome_razao || ''}
-                expectedVencimento={invoiceToPay.data_vencimento || ''}
-                formaAtual={selectedPaymentMethod}
-                onExtracted={setComprovanteLeitura}
-                onFormaChange={setSelectedPaymentMethod}
                 hasAttachment={Boolean(invoiceToPay.comprovante_foto)}
               />
             )}
           </div>
 
           <DialogFooter className="gap-2">
-            {comprovanteLeitura && divergenciasComprovante.length > 0 && (
-              <Button
-                variant="outline"
-                className="text-amber-700 border-amber-300 hover:bg-amber-50"
-                onClick={() => setAceitarComObservacao(true)}
-                disabled={savingPayment || aceitarComObservacao}
-              >
-                {aceitarComObservacao ? 'Divergência registrada ✓' : 'Aceitar com divergência'}
-              </Button>
-            )}
             <Button variant="outline" onClick={() => setPayWalletModalOpen(false)}>
               Cancelar
             </Button>

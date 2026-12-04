@@ -1,14 +1,12 @@
 // Utilitário compartilhado de imagem (captura em campo).
-// Conversão de File → data URL para enviar a foto ao agente nativo de
-// leitura (rota irmã do km do painel: { image_url: dataUrl }).
+// Conversão de File ⇄ data URL e compressão JPEG para anexo de foto
+// (comprovante de baixa, recibo de abastecimento, km do painel etc.).
 //
-// COMPRESSÃO (correção do 413 "Request body is too large"): a foto do
-// celular chega em resolução cheia (8-12MP) e o data URL estoura o limite
-// do corpo da chamada à API de IA (skip-ai). Toda leitura por foto passa
-// por comprimirImagemParaDataUrl / comprimirImagemParaArquivo ANTES de
-// seguir para a rota de leitura — canvas: maior borda ≤ 1600px, JPEG,
-// qualidade degradada até caber no orçamento de bytes (texto de cupom
-// continua legível nesse tamanho).
+// COMPRESSÃO: a foto do celular chega em resolução cheia (8-12MP) e o data
+// URL/attachment estoura o limite do corpo da chamada à API. Toda foto
+// passa por comprimirImagemParaDataUrl / comprimirImagemParaArquivo ANTES
+// do upload — canvas: maior borda ≤ 1600px, JPEG, qualidade degradada até
+// caber no orçamento de bytes (texto de cupom continua legível).
 
 export async function fileToDataUrl(file: File): Promise<string> {
   return new Promise<string>((resolve, reject) => {
@@ -65,7 +63,7 @@ function estimarBytes(dataUrl: string): number {
 }
 
 /** Comprime uma imagem (File, Blob ou data URL) para um data URL JPEG
- * pequeno o bastante para a leitura por IA. Redimensiona para a maior
+ * pequeno (limite do corpo da chamada à API). Redimensiona para a maior
  * borda ≤ maxEdge e degrada a qualidade até caber no orçamento de bytes —
  * nunca amplia a imagem. */
 export async function comprimirImagemParaDataUrl(
@@ -91,7 +89,7 @@ export async function comprimirImagemParaDataUrl(
 
 /** Mesma compressão, devolvida como File JPEG — para anexar a foto ao
  * registro (anexo comprimido ⇒ a releitura pela URL do arquivo também
- * passa no limite da API de IA). */
+ * passa no limite de tamanho da API). */
 export async function comprimirImagemParaArquivo(
   src: File | Blob,
   opcoes?: CompressaoImagemOpcoes,
