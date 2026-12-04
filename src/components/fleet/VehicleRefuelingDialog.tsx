@@ -44,7 +44,7 @@ import {
   REFUELING_PAYMENT_OPTIONS,
   type RefuelingPaymentType,
 } from '@/services/despesaOperacionalAbastecimento'
-import { fileToDataUrl } from '@/lib/imagem'
+import { comprimirImagemParaDataUrl, fileToDataUrl } from '@/lib/imagem'
 import { lerDadosNfceDeImagem, formatarCnpj, type LeituraQrResultado } from '@/lib/qrcode'
 import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'

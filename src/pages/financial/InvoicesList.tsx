@@ -50,7 +50,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
-import { ComprovanteBaixaSection } from '@/components/financial/ComprovanteBaixaSection'
+import ComprovanteBaixaSection from '@/components/financial/ComprovanteBaixaSection'
 import { generateInstallmentsAfterEmission } from '@/services/financialReceivablesService'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
