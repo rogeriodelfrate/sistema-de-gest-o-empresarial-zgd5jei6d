@@ -1524,8 +1524,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
       // CONCILIAÇÃO (nunca nota incompleta): a soma dos grupos TEM que bater com o
       // total de serviços informado (tolerância de centavos por arredondamento de
-      // grupo). Se divergir, lança erro — os chamadores fazem fallback para nota
-      // ÚNICA com TODOS os itens (nada perdido), e o warn registra a divergência.
+      // grupo). Se divergir, lança erro — os 2 chamadores PROPAGAM o throw como
+      // resposta 400 ANTES do provedor (guarda fail-fast v0.0.918, sem fallback
+      // silencioso para nota única).
       const somaGruposA = gruposA.reduce((acc, g) => acc + g.total, 0)
       const totalRefA = Math.round((Number(totalSrv) || 0) * 100) / 100
       const tolA = gruposA.length * 0.01 + 0.01

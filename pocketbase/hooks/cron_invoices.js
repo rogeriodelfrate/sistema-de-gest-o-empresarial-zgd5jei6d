@@ -4962,8 +4962,77 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           mensagem: 'NFS-e transmitida com sucesso',
         }
       } else {
-        const usedNfeNum = freshFs.getInt('proximo_numero_nfe') || 1
+        // =========================================================================
+        // NUMERAÇÃO DE NF-e DO CRON — MESMO MECANISMO UNIFICADO DO CAMINHO NFS-e
+        // ACIMA (v0.0.903) + reserva atômica (v0.0.919). Antes: usedNfeNum lido
+        // UMA vez de proximo_numero_nfe, SEM piso local e SEM reserva antes do
+        // POST — duas emissões concorrentes (cron + manual) podiam transmitir o
+        // MESMO número de NF-e. Agora, espelhando o branch isServico:
+        //   (1) PISO LOCAL: maior numero_nfe_oficial gravado em invoices (qualquer
+        //       estado, inclusive rejeitadas/canceladas) + 1;
+        //   (2) RESERVA ATÔMICA: releitura fresca de fiscal_settings e gravação do
+        //       piso maior em proximo_numero_nfe ANTES do POST ao Focus;
+        //   (3) RETRY EDOC141/E0014 em rejeição "número/série já utilizado" —
+        //       reler fiscal_settings + piso maior e reenviar com número novo,
+        //       até 3 tentativas, com log [EDOC141][RESERVA] (igual a
+        //       route_provider_emit.js e route_nfse_substitutiva.js).
+        // =========================================================================
+        // let (não const): o retry EDOC141/E0014 abaixo realoca o número (v0.0.919)
+        let usedNfeNum = freshFs.getInt('proximo_numero_nfe') || 1
         const usedNfeSerie = freshFs.getString('serie_nfe') || '1'
+
+        // (1) PISO LOCAL — maior numero_nfe_oficial já gravado em invoices
+        try {
+          let pisoLocalNfeCron = 0
+          const recsNfeCron = $app.findRecordsByFilter(
+            'invoices',
+            "numero_nfe_oficial != ''",
+            '-created',
+            200,
+            0,
+          )
+          for (let irNfeCron = 0; irNfeCron < recsNfeCron.length; irNfeCron++) {
+            const vNfeCron = parseInt(recsNfeCron[irNfeCron].getString('numero_nfe_oficial'), 10)
+            if (!isNaN(vNfeCron) && vNfeCron > pisoLocalNfeCron) pisoLocalNfeCron = vNfeCron
+          }
+          if (pisoLocalNfeCron + 1 > usedNfeNum) usedNfeNum = pisoLocalNfeCron + 1
+        } catch (errPisoNfeCron) {
+          console.warn(
+            '[PROVA_NUMERACAO] (rotina NF-e) falha ao calcular piso local (segue com o contador): ' +
+              String(
+                errPisoNfeCron && errPisoNfeCron.message ? errPisoNfeCron.message : errPisoNfeCron,
+              ),
+          )
+        }
+
+        // (2) RESERVA ATÔMICA em proximo_numero_nfe ANTES do POST ao Focus
+        try {
+          const fsReservaNfeCron = $app.findFirstRecordByData(
+            'fiscal_settings',
+            'singleton_key',
+            'only',
+          )
+          if (fsReservaNfeCron) {
+            const atualReservaNfeCron = fsReservaNfeCron.getInt('proximo_numero_nfe') || 0
+            usedNfeNum = Math.max(atualReservaNfeCron, usedNfeNum)
+            fsReservaNfeCron.set('proximo_numero_nfe', usedNfeNum + 1)
+            $app.save(fsReservaNfeCron)
+            freshFs = fsReservaNfeCron
+            console.log(
+              '[PROVA_NUMERACAO] (rotina NF-e) número ' +
+                usedNfeNum +
+                ' RESERVADO atomicamente (proximo_numero_nfe=' +
+                (usedNfeNum + 1) +
+                ') — nenhuma outra emissão pode usar este número (piso local aplicado).',
+            )
+          }
+        } catch (errReservaNfeCron) {
+          console.warn(
+            '[cron_invoices] Falha na reserva atômica de NF-e (seguindo com leitura simples):',
+            errReservaNfeCron,
+          )
+        }
+        if (!(usedNfeNum > 0)) usedNfeNum = 1
 
         const ufEmitCron = (fs.getString('empresa_uf') || 'SP').trim().toUpperCase()
         const ufDestCron = (tomadorPayload.endereco.uf || 'SP').trim().toUpperCase()
@@ -5298,23 +5367,110 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           serie: String(usedNfeSerie),
         }
 
-        const res = $http.send({
-          url: baseUrl + '/v2/nfe?ref=' + encodeURIComponent(refNota),
-          method: 'POST',
-          body: JSON.stringify(payload),
-          headers: {
-            Authorization: authHeader,
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          timeout: 120,
-        })
+        const enviarNfeCron = () => {
+          return $http.send({
+            url: baseUrl + '/v2/nfe?ref=' + encodeURIComponent(refNota),
+            method: 'POST',
+            body: JSON.stringify(payload),
+            headers: {
+              Authorization: authHeader,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            timeout: 120,
+          })
+        }
+        const parseRespNfeCron = (r) => {
+          try {
+            return JSON.parse(r.raw)
+          } catch (_) {
+            return r.json || {}
+          }
+        }
 
-        let respData = null
-        try {
-          respData = JSON.parse(res.raw)
-        } catch (_) {
-          respData = res.json || {}
+        let res = enviarNfeCron()
+        let respData = parseRespNfeCron(res)
+
+        // RETRY EDOC141/E0014 (v0.0.919 — espelho do caminho NFS-e deste arquivo, do
+        // route_provider_emit.js e do route_nfse_substitutiva.js): "número/série já
+        // utilizado" → reler fiscal_settings + piso local (maior numero_nfe_oficial
+        // gravado em invoices, qualquer estado), RESERVAR o número novo no contador e
+        // reenviar. Até 3 tentativas, log [EDOC141][RESERVA]; após esgotar, erro claro.
+        for (let tentE141Cron = 0; tentE141Cron < 3; tentE141Cron++) {
+          const isSucessoCron =
+            res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202
+          if (isSucessoCron) break
+          const textoRespCron = JSON.stringify(respData || {})
+          const isEdoc141Cron =
+            textoRespCron.indexOf('EDOC141') >= 0 ||
+            textoRespCron.indexOf('E0014') >= 0 ||
+            textoRespCron.toLowerCase().indexOf('já utilizado') >= 0 ||
+            textoRespCron.toLowerCase().indexOf('ja utilizado') >= 0
+          if (!isEdoc141Cron) break
+          if (tentE141Cron === 2) {
+            const msgExaustaoCron =
+              'NF-e não transmitida: a Sefaz recusou o número da nota como já utilizado (EDOC141/E0014) e as 3 tentativas de renumeração automática se esgotaram. Verifique o contador proximo_numero_nfe em fiscal_settings.'
+            console.error('[EDOC141][RESERVA] (rotina NF-e) ' + msgExaustaoCron)
+            return {
+              ok: false,
+              error: msgExaustaoCron,
+            }
+          }
+          try {
+            const fsReE141Cron = $app.findFirstRecordByData(
+              'fiscal_settings',
+              'singleton_key',
+              'only',
+            )
+            if (fsReE141Cron) {
+              let pisoReNfeCron = 0
+              const recsReNfeCron = $app.findRecordsByFilter(
+                'invoices',
+                "numero_nfe_oficial != ''",
+                '-created',
+                200,
+                0,
+              )
+              for (let irReNfeCron = 0; irReNfeCron < recsReNfeCron.length; irReNfeCron++) {
+                const vReNfeCron = parseInt(
+                  recsReNfeCron[irReNfeCron].getString('numero_nfe_oficial'),
+                  10,
+                )
+                if (!isNaN(vReNfeCron) && vReNfeCron > pisoReNfeCron) pisoReNfeCron = vReNfeCron
+              }
+              usedNfeNum = Math.max(
+                fsReE141Cron.getInt('proximo_numero_nfe') || 0,
+                pisoReNfeCron + 1,
+                usedNfeNum + 1,
+              )
+              fsReE141Cron.set('proximo_numero_nfe', usedNfeNum + 1)
+              $app.save(fsReE141Cron)
+              freshFs = fsReE141Cron
+            } else {
+              usedNfeNum = usedNfeNum + 1
+            }
+          } catch (errReE141Cron) {
+            console.warn(
+              '[EDOC141][RESERVA] (rotina NF-e) falha ao realocar número (seguindo com ++ local): ' +
+                String(
+                  errReE141Cron && errReE141Cron.message ? errReE141Cron.message : errReE141Cron,
+                ),
+            )
+            usedNfeNum = usedNfeNum + 1
+          }
+          payload.numero = String(usedNfeNum)
+          payload.serie = String(usedNfeSerie)
+          console.log(
+            '[EDOC141][RESERVA] (rotina NF-e) retransmissão com número novo ' +
+              usedNfeNum +
+              ' (proximo_numero_nfe=' +
+              (usedNfeNum + 1) +
+              ') — tentativa ' +
+              (tentE141Cron + 2) +
+              '/3.',
+          )
+          res = enviarNfeCron()
+          respData = parseRespNfeCron(res)
         }
 
         const isSuccess = res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202
@@ -5325,9 +5481,17 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           }
         }
 
-        freshFs.set('ultimo_numero_nfe_autorizado', usedNfeNum)
-        freshFs.set('proximo_numero_nfe', usedNfeNum + 1)
-        $app.save(freshFs)
+        // Contador NUNCA regride (padrão NFS-e do cron): a reserva já avançou o
+        // contador ANTES do POST; aqui só garante o piso pós-sucesso.
+        try {
+          if ((freshFs.getInt('ultimo_numero_nfe_autorizado') || 0) < usedNfeNum) {
+            freshFs.set('ultimo_numero_nfe_autorizado', usedNfeNum)
+          }
+          if ((freshFs.getInt('proximo_numero_nfe') || 0) < usedNfeNum + 1) {
+            freshFs.set('proximo_numero_nfe', usedNfeNum + 1)
+          }
+          $app.save(freshFs)
+        } catch (_) {}
 
         invoice.set('status', 'Emitida')
         invoice.set('provedor', 'focus_nfe')
