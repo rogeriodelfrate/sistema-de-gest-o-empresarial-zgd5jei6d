@@ -59,6 +59,13 @@ import VehicleFluidLevelsDialog, {
 } from '@/components/fleet/VehicleFluidLevelsDialog'
 import VehicleFluidCriticalModal from '@/components/fleet/VehicleFluidCriticalModal'
 
+/** Data/hora local AGORA em formato de input datetime-local (AAAA-MM-DDTHH:MM). */
+function agoraLocalInput(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 /* Câmera NATIVA do dispositivo (input file capture="environment"): o Android
  * abre a câmera pela intenção do sistema — sem getUserMedia. O overlay
  * anterior (LiveCameraCaptureModal) crashava o webview do PWA Android
@@ -228,12 +235,27 @@ export default function VehicleRefuelingDialog({
       const res = await lerDadosNfceDeImagem(dataUrl)
       setLeituraQr(res)
       if (res.tipo === 'nfce') {
-        const { valorTotal, dataEmissao } = res.dados
+        const { valorTotal, dataEmissao, cnpj, chave } = res.dados
         if (valorTotal !== null) setValorTotal(valorTotal)
         if (dataEmissao) setDataAbastecimento(`${dataEmissao}T12:00`)
+        // CNPJ do posto: preenche o campo "Posto" SOMENTE se estiver vazio —
+        // nunca sobrescreve o que o usuário digitou.
+        if (cnpj && !postoCombustivel.trim()) setPostoCombustivel(formatarCnpj(cnpj))
+        // Log de prova: o que foi extraído do QR no fluxo de abastecimento.
+        console.log('[QR] Abastecimento — NFC-e lida do cupom:', {
+          chave,
+          cnpj: cnpj ? formatarCnpj(cnpj) : '',
+          dataEmissao,
+          valorTotal,
+        })
         toast({ title: 'QR Code da NFC-e lido — confira os dados antes de confirmar' })
+      } else if (res.tipo === 'outro') {
+        console.log('[QR] Abastecimento — QR encontrado, mas não é NFC-e:', res.texto.slice(0, 120))
+      } else {
+        console.log('[QR] Abastecimento — nenhum QR de NFC-e encontrado na foto')
       }
-      // 'outro'/'nenhum': aviso em quadro dentro do form (abaixo), segue manual.
+      // 'outro'/'nenhum': aviso em quadro amber dentro do form (abaixo) —
+      // campos permanecem para preenchimento manual, sem gravação automática.
     } catch {
       // Erro na decodificação local: nunca bloqueia o trabalho em campo —
       // foto permanece anexada e o usuário digita manualmente.
