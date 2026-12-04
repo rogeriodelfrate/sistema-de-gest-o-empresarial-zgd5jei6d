@@ -30,6 +30,8 @@ import {
   ScanLine,
   RefreshCw,
   Droplet,
+  QrCode,
+  CheckCircle2,
 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { VehicleModel, VehicleFuelType } from '@/types/erp'
@@ -44,8 +46,8 @@ import {
   REFUELING_PAYMENT_OPTIONS,
   type RefuelingPaymentType,
 } from '@/services/despesaOperacionalAbastecimento'
-import { validarReciboAbastecimento } from '@/services/validarReciboService'
 import { comprimirImagemParaDataUrl, fileToDataUrl } from '@/lib/imagem'
+import { lerDadosNfceDeImagem, formatarCnpj, type LeituraQrResultado } from '@/lib/qrcode'
 import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
@@ -95,7 +97,13 @@ export default function VehicleRefuelingDialog({
   const [fotoRecibo, setFotoRecibo] = useState<string | null>(null)
   const [tipoPagamento, setTipoPagamento] = useState<RefuelingPaymentType>('cartao')
   const [reembolsavel, setReembolsavel] = useState(true)
-  const [validandoRecibo, setValidandoRecibo] = useState(false)
+  // Data/hora do abastecimento (campo data_hora do registro) — editável e
+  // preenchida automaticamente pelo QR da NFC-e quando o cupom a traz.
+  const [dataAbastecimento, setDataAbastecimento] = useState('')
+  // v0.0.920 Rodada 2 — leitura do QR Code da NFC-e do cupom, 100% local
+  // (src/lib/qrcode.ts, mesmo motor da Rodada 1 das despesas; zero IA).
+  const [lendoQr, setLendoQr] = useState(false)
+  const [leituraQr, setLeituraQr] = useState<LeituraQrResultado | null>(null)
   const [saving, setSaving] = useState(false)
 
   // v0.0.865 — Verificação de níveis (óleo / líquido do radiador)
@@ -138,6 +146,9 @@ export default function VehicleRefuelingDialog({
       setPostoCombustivel('')
       setObservacoes('')
       setFotoRecibo(null)
+      setLeituraQr(null)
+      setLendoQr(false)
+      setDataAbastecimento(agoraLocalInput())
       setTipoPagamento('cartao')
       setReembolsavel(true)
       setFotoPainel(null)
@@ -203,63 +214,49 @@ export default function VehicleRefuelingDialog({
     }
   }
 
-  // Anexa/valida a foto do recibo: comprime (v0.0.813) e passa pela
-  // validação de conteúdo (rota /frota/abastecimento/validar-recibo, irmã
-  // da leitura de km). A validação é AUXILIAR: nunca recusa nem descarta
-  // a foto — em caso de "não confirmado" ou erro, a foto permanece anexada
-  // e o usuário preenche os dados manualmente.
-  // A FOTO NUNCA MAIS É DESCARTADA PELA VALIDAÇÃO: a leitura por IA virou
-  // auxiliar. Com o backend com hooks congelados, o validador responde
-  // cupom_posto=false (não-JSON/falha) e o descarte antigo deixava o
-  // abastecimento sem foto — e sem foto o salvamento é bloqueado. Agora:
-  // confirmado → aviso de sucesso; não confirmado/erro → foto PERMANECE
-  // anexada (anexo) e o usuário preenche km/valor/litros/posto manualmente.
-  const validarFotoRecibo = async (dataUrl: string) => {
-    setValidandoRecibo(true)
+  // v0.0.920 Rodada 2 — leitura do QR Code da NFC-e do cupom do posto,
+  // 100% local no navegador (mesmo motor da Rodada 1 das despesas:
+  // src/lib/qrcode.ts + html5-qrcode). ZERO chamada de IA: o validador
+  // /frota/abastecimento/validar-recibo deixa de ser chamado (remoção do
+  // código morto é a Rodada 3). A foto chega comprimida (padrão do projeto,
+  // 1600px JPEG 0.75) e fica gravada só como anexo informativo.
+  const lerQrDoRecibo = async (dataUrl: string) => {
+    setLendoQr(true)
+    setLeituraQr(null)
     try {
-      const comprimida = await comprimirImagemParaDataUrl(dataUrl)
-      setFotoRecibo(comprimida) // preview imediato enquanto a IA confere
-      const res = await validarReciboAbastecimento(comprimida)
-      if (res.cupom_posto) {
-        toast({ title: 'Foto do recibo anexada e verificada!' })
-      } else {
-        toast({
-          title: 'Leitura do recibo não confirmada — foto mantida',
-          description:
-            (res.motivo ? res.motivo + ' — ' : '') +
-            'A foto continua anexada como comprovante. Confira se é o cupom do posto e preencha km, valor e litros manualmente.',
-        })
+      setFotoRecibo(dataUrl) // preview imediato; foto segue como anexo
+      const res = await lerDadosNfceDeImagem(dataUrl)
+      setLeituraQr(res)
+      if (res.tipo === 'nfce') {
+        const { valorTotal, dataEmissao } = res.dados
+        if (valorTotal !== null) setValorTotal(valorTotal)
+        if (dataEmissao) setDataAbastecimento(`${dataEmissao}T12:00`)
+        toast({ title: 'QR Code da NFC-e lido — confira os dados antes de confirmar' })
       }
+      // 'outro'/'nenhum': aviso em quadro dentro do form (abaixo), segue manual.
     } catch {
-      // Validador indisponível (rede/413/4xx/5xx/timeout): não trava o
-      // trabalho em campo — mantém a foto (comprimida se a compressão
-      // conseguiu; senão a original) e o usuário segue no manual.
-      setFotoRecibo((prev) => prev ?? dataUrl)
-      toast({
-        title: 'Não foi possível verificar o recibo agora',
-        description: 'A foto foi mantida anexada; preencha os dados manualmente e salve.',
-        variant: 'destructive',
-      })
+      // Erro na decodificação local: nunca bloqueia o trabalho em campo —
+      // foto permanece anexada e o usuário digita manualmente.
+      setLeituraQr({ tipo: 'nenhum' })
     } finally {
-      setValidandoRecibo(false)
+      setLendoQr(false)
     }
   }
 
   // Upload de foto do recibo (galeria OU câmera nativa — mesmo tratamento).
   // A câmera nativa devolve a foto em resolução máxima; para não guardar data
   // URL gigante em memória no celular (risco de travar o webview), comprime
-  // AQUI, antes de qualquer preview ou validação.
+  // AQUI, antes de qualquer preview ou leitura do QR.
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
     e.target.value = ''
     void (async () => {
       try {
-        const comprimida = await comprimirImagemParaDataUrl(file)
-        await validarFotoRecibo(comprimida)
+        await lerQrDoRecibo(await comprimirImagemParaDataUrl(file))
       } catch {
         try {
-          await validarFotoRecibo(await fileToDataUrl(file))
+          await lerQrDoRecibo(await fileToDataUrl(file))
         } catch {
           toast({ title: 'Erro ao carregar foto', variant: 'destructive' })
         }
@@ -405,6 +402,7 @@ export default function VehicleRefuelingDialog({
       const resultado = await createVehicleRefueling({
         veiculoId,
         usuarioId: userId,
+        dataHora: dataAbastecimento || undefined,
         km: kmNumber,
         tipoCombustivel,
         valorTotal: Number(valorTotal),
@@ -695,6 +693,24 @@ export default function VehicleRefuelingDialog({
               )}
             </div>
 
+            {/* Data e hora do abastecimento (data_hora) — preenchida pelo QR
+                da NFC-e quando o cupom a traz; editável a qualquer momento. */}
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="data-abastecimento"
+                className="text-xs font-semibold text-slate-700 flex items-center gap-1"
+              >
+                <QrCode className="h-3.5 w-3.5 text-amber-700" /> Data e hora do abastecimento
+              </Label>
+              <Input
+                id="data-abastecimento"
+                type="datetime-local"
+                value={dataAbastecimento}
+                onChange={(e) => setDataAbastecimento(e.target.value)}
+                className="h-11 text-base lg:text-xs font-semibold"
+              />
+            </div>
+
             {/* Km no momento do abastecimento */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
@@ -934,6 +950,54 @@ export default function VehicleRefuelingDialog({
               </div>
             </div>
 
+            {/* Leitura do QR da NFC-e — resultado em quadro (padrão Rodada 1) */}
+            {leituraQr &&
+              !lendoQr &&
+              (leituraQr.tipo === 'nfce' ? (
+                <div className="p-3 rounded-xl border border-emerald-300 bg-emerald-50 space-y-1">
+                  <p className="text-[11px] text-emerald-900 font-bold flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    Dados lidos do QR Code da NFC-e — confira e corrija antes de salvar
+                  </p>
+                  <p className="text-[11px] text-emerald-900">
+                    Valor lido:{' '}
+                    <strong>
+                      {leituraQr.dados.valorTotal !== null
+                        ? `R$ ${leituraQr.dados.valorTotal.toFixed(2).replace('.', ',')}`
+                        : '—'}
+                    </strong>
+                    {leituraQr.dados.dataEmissao ? (
+                      <>
+                        {' '}
+                        · Data lida:{' '}
+                        <strong>
+                          {leituraQr.dados.dataEmissao.split('-').reverse().join('/')}
+                        </strong>
+                      </>
+                    ) : null}
+                    {leituraQr.dados.cnpj ? (
+                      <> · CNPJ: {formatarCnpj(leituraQr.dados.cnpj)}</>
+                    ) : null}
+                  </p>
+                  <p className="text-[10.5px] text-emerald-800 break-all">
+                    Chave: {leituraQr.dados.chave}
+                  </p>
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 space-y-1">
+                  <p className="text-[11px] text-amber-800 font-bold flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    {leituraQr.tipo === 'outro'
+                      ? 'O QR Code lido não é de NFC-e'
+                      : 'QR Code de NFC-e não encontrado — preencha manualmente'}
+                  </p>
+                  <p className="text-[10.5px] text-amber-900">
+                    A leitura automática é só para cupons NFC-e com QR Code visível. Preencha valor,
+                    data e litros manualmente — a foto continua anexada como comprovante.
+                  </p>
+                </div>
+              ))}
+
             {/* Posto e Observações */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">
@@ -969,9 +1033,16 @@ export default function VehicleRefuelingDialog({
 
               {fotoRecibo ? (
                 <div className="relative rounded-xl overflow-hidden border border-amber-300 aspect-16/9 bg-black/90 flex items-center justify-center">
-                  {validandoRecibo && (
+                  {lendoQr && (
                     <span className="absolute top-2 left-2 z-10 flex items-center gap-1.5 text-[11px] font-bold text-amber-900 bg-amber-100 px-2.5 py-1 rounded-md">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Verificando a foto...
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Lendo o QR Code da NFC-e…
+                    </span>
+                  )}
+                  {/* CNPJ e chave da NFC-e (quando o QR os traz): informação de
+                      referência na tela — sem campo novo no banco. */}
+                  {leituraQr?.tipo === 'nfce' && leituraQr.dados.cnpj && (
+                    <span className="absolute top-2 right-12 z-10 max-w-[60%] truncate text-[10px] font-semibold text-emerald-900 bg-emerald-100 px-2 py-1 rounded-md">
+                      CNPJ {formatarCnpj(leituraQr.dados.cnpj)}
                     </span>
                   )}
                   {/* Preview imediato da foto anexada (corrige "a foto do
