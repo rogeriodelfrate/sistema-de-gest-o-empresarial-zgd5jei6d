@@ -72,6 +72,24 @@ import { EmitirDevolucaoModal } from '@/components/financial/EmitirDevolucaoModa
 
 export type InvoicesListModo = 'fiscal' | 'financeiro'
 
+/**
+ * Regra v0.0.915 — mesmo critério validado na Contabilidade (v0.0.914):
+ * toda NOTA fiscal autêntica tem numero_provedor preenchido; nenhuma fatura
+ * comercial REC-xxxx tem. No módulo Fiscal a listagem mostra SOMENTE notas:
+ * fatura/recebimento REC sem protocolo fiscal fica exclusivamente no Financeiro.
+ * NFS-e substitutiva em processamento (substitutiva === true) é documento fiscal
+ * em curso e permanece visível (é onde ficam Consultar / Ver PDF).
+ */
+export const isNotaFiscalParaModoFiscal = (inv: {
+  numero?: string
+  numero_provedor?: string
+  substitutiva?: boolean
+}): boolean => {
+  if (inv.substitutiva === true) return true
+  if (String(inv.numero_provedor || '').trim() !== '') return true
+  return !/^REC/i.test(String(inv.numero || '').trim())
+}
+
 // Fase 2 da reestruturação fiscal: no modo "financeiro" o ATO de emitir nota sai do
 // Financeiro (fica no módulo Fiscal) — os botões de emissão/reemissão ficam ocultos e
 // permanece apenas a CONSULTA (DANFE, XML, situação, Notas da Fatura). No modo "fiscal"
@@ -362,7 +380,10 @@ export default function InvoicesList({
           })
           .catch(() => []),
       ])
-      setInvoices(invRes)
+      // Módulo Fiscal (aba "Notas Emitidas") mostra SOMENTE notas fiscais:
+      // fatura REC-xxxx sem numero_provedor fica exclusivamente no Financeiro.
+      // Filtra na raiz → listagem, busca, filtros, KPIs e contadores herdam o filtro.
+      setInvoices(modo === 'fiscal' ? invRes.filter(isNotaFiscalParaModoFiscal) : invRes)
       if (fsRes.length > 0) setFiscalSettings(fsRes[0])
       if (compRes.length > 0) setCompanySettings(compRes[0])
       setWallets(wallRes)
