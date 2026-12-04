@@ -37,6 +37,7 @@ import ContractForm from '@/pages/proposals/ContractForm'
 import ServiceOrdersList from '@/pages/service-orders/ServiceOrdersList'
 import ServiceOrderForm from '@/pages/service-orders/ServiceOrderForm'
 
+import pb from '@/lib/pocketbase/client'
 import InventoryOverview from '@/pages/inventory/InventoryOverview'
 import StockMovements from '@/pages/inventory/StockMovements'
 
@@ -62,8 +63,11 @@ import EmBrevePage from '@/pages/common/EmBrevePage'
 import DocumentosCorporativosPage from '@/pages/documents/DocumentosCorporativosPage'
 
 // Componente de redirecionamento para o ponto de entrada correto conforme nível de acesso/permissões
+// v0.0.915 — visitante deslogado (authStore inválido) vai DIRETO para /login, sem
+// passar por rota protegida (evita flash de tela protegida/redirect duplo).
 const RootRedirect: React.FC = () => {
   const { getFirstAllowedPath } = useAuth()
+  if (!pb.authStore.isValid) return <Navigate to="/login" replace />
   return <Navigate to={getFirstAllowedPath()} replace />
 }
 

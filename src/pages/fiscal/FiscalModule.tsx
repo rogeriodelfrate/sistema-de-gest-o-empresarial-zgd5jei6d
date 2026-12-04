@@ -20,6 +20,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
+import { isNotaFiscalParaModoFiscal } from '@/pages/financial/InvoicesList'
 import {
   Receipt,
   CheckCircle2,
@@ -161,7 +162,10 @@ export default function FiscalModule() {
           verificacao_automatica_numeracao: false,
         })
       }
-      setDraftInvoices(draftsRes)
+      // v0.0.915 — esta seção mostra SOMENTE notas fiscais pendentes de emissão:
+      // fatura/recebimento REC-xxxx sem numero_provedor fica no Financeiro (painel
+      // "Notas da Fatura" da fatura), nunca aqui.
+      setDraftInvoices(draftsRes.filter(isNotaFiscalParaModoFiscal))
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar dados fiscais', variant: 'destructive' })
@@ -1243,8 +1247,9 @@ export default function FiscalModule() {
               Faturas Pendentes de Emissão Fiscal
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
-              Documentos (Rascunho ou Emitidas sem registro fiscal) prontos para transmissão ao
-              provedor.
+              Notas fiscais (Rascunho ou Emitidas sem registro fiscal) prontas para transmissão ao
+              provedor. Faturas/recebimentos REC-xxxx são emitidos pelo Financeiro ("Notas da
+              Fatura").
             </CardDescription>
           </div>
           <span className="text-xs font-semibold text-slate-600">
