@@ -1037,6 +1037,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         token: token,
       }
       var __pfRetCtx = __inlineDeterminarRetencaoIss([], cliente)
+      var __pfDocCliente = cliente ? cleanDigits(cliente.getString('documento')) : ''
+      var __pfIsCnpjTomador = __pfDocCliente.length === 14
+      var __pfTipoContribPre = cliente
+        ? (cliente.getString('tipo_contribuinte_icms') || '').trim()
+        : ''
+      var __pfSemIePre = cliente ? cliente.getBool('sem_ie') : false
+      var __pfIeCleanPre = cliente ? cleanDigits(cliente.getString('inscricao_estadual')) : ''
+      if (!__pfTipoContribPre) {
+        if (__pfSemIePre) {
+          __pfTipoContribPre = 'nao_contribuinte'
+        } else if (__pfIeCleanPre && !__pfSemIePre) {
+          __pfTipoContribPre = 'contribuinte'
+        } else {
+          __pfTipoContribPre = 'nao_contribuinte'
+        }
+      }
       var __pfProbsEntrada = globalThis.__preFlightEmissao({
         tipoNota: 'nfse',
         rota: 'route_provider_emit/entrada',
@@ -1044,11 +1060,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         tomador: cliente
           ? {
               nome: cliente.getString('nome_razao'),
-              documento: docCliente,
+              documento: __pfDocCliente,
               inscricao_estadual: cliente.getString('inscricao_estadual'),
             }
           : null,
-        exigeIe: isCnpjTomador && tipoContribuinteIcmsPre === 'contribuinte',
+        exigeIe: __pfIsCnpjTomador && __pfTipoContribPre === 'contribuinte',
         emitente: __pfEmitenteCtx,
         retencao: __pfRetCtx,
       })

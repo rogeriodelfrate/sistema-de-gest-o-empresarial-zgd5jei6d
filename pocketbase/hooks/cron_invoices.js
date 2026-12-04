@@ -4783,6 +4783,77 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           return { ok: false, error: msgValCron }
         }
 
+        // CERBERA — ROTINA DE VERIFICAÇÃO PRÉ-EMISSÃO (v0.0.933): checks 1/2/3/4
+        // (itens, soma = total, tomador doc/endereço) sobre o payload FINAL da
+        // NFS-e Nacional — ANTES de qualquer transmissão ao Focus. Bloqueia só
+        // esta fatura (return; o laço de contratos do cron segue o próximo).
+        if (typeof globalThis.__preFlightEmissao === 'function') {
+          var pfResCron = globalThis.__preFlightEmissao({
+            tipoNota: 'nfse',
+            rota: 'cron_invoices/transmissao-nfse',
+            faturaNumero: invoice.getString('numero'),
+            itens: items.map(function (it) {
+              return {
+                item: it.getString('nome_item') || 'Item',
+                lc116: (it.getString('lc116') || '').trim(),
+                codigo_municipal: (it.getString('codigo_municipal') || '').trim(),
+                cnae: (it.getString('cnae') || '').trim(),
+                quantidade: it.getFloat('quantidade') || 1,
+                preco_unitario: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
+                subtotal: it.getFloat('subtotal'),
+              }
+            }),
+            totalNota: invoice.getFloat('valor'),
+            tomador: {
+              nome: tomadorPayload.razao_social,
+              documento: docCliente,
+              logradouro: tomadorPayload.endereco.logradouro,
+              numero: tomadorPayload.endereco.numero,
+              bairro: tomadorPayload.endereco.bairro,
+              municipio: cliente.getString('municipio') || cliente.getString('cidade'),
+              uf: tomadorPayload.endereco.uf,
+              cep: tomadorPayload.endereco.cep,
+              codigo_ibge: tomadorPayload.endereco.codigo_municipio,
+            },
+            exigeEnderecoCompleto: true,
+          })
+          if (!pfResCron.ok) {
+            // v0.0.934: registro da pendência na fatura (sem derrubar o cron — o
+            // return abaixo faz o chamador pular este contrato e seguir o próximo).
+            try {
+              invoice.set('status_servico', 'Erro')
+              invoice.set(
+                'financeiro_status_detalhe',
+                'Verificação pré-emissão (cron NFS-e): ' +
+                  pfResCron.problemas.join(' | ').substring(0, 480),
+              )
+              $app.save(invoice)
+            } catch (errRegPfCron) {
+              console.warn(
+                '[PRE_FLIGHT] (rotina NFS-e) falha ao registrar pendência na fatura: ' +
+                  String(
+                    errRegPfCron && errRegPfCron.message ? errRegPfCron.message : errRegPfCron,
+                  ),
+              )
+            }
+            var msgPfCron = pfResCron.problemas.join('\n• ')
+            console.error(
+              '[PRE_FLIGHT] (rotina NFS-e) fatura=' +
+                invoice.getString('numero') +
+                ' BLOQUEADA antes da transmissão:\n• ' +
+                msgPfCron,
+            )
+            return {
+              ok: false,
+              error: 'Verificação pré-emissão encontrou pendências:\n• ' + msgPfCron,
+            }
+          }
+        } else {
+          console.warn(
+            '[PRE_FLIGHT] lib não carregada nesta VM — pre-flight NFS-e do cron ignorado',
+          )
+        }
+
         // GUARDA [PROVA_NUMERACAO] (v0.0.598) — RENUMERAÇÃO AUTOMÁTICA (não aborta mais):
         // RPS <= 1629 já foi consumido na SEFAZ (E0014). Em vez de bloquear, aloca o
         // próximo número livre do contador fiscal (garantindo > 1629, avanço atômico),
@@ -5300,6 +5371,87 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               error: msgErroCoerenciaCron,
             }
           }
+        }
+
+        // CERBERA — ROTINA DE VERIFICAÇÃO PRÉ-EMISSÃO (v0.0.933): checks 1/2/3/4
+        // (itens NCM/valor, soma = total, tomador doc/endereço) sobre os dados EXATOS
+        // da NF-e pronta (itemsNfe já com frete rateado) — ANTES de qualquer
+        // transmissão ao Focus. Bloqueia só esta fatura (return com erro registrado
+        // pelo chamador; cron segue o próximo contrato). Posição corrigida nesta
+        // rodada: o gate ficava ANTES da declaração de freteTotalCron (TDZ →
+        // ReferenceError em toda emissão NF-e do cron — v0.0.933 não emitia nada).
+        if (typeof globalThis.__preFlightEmissao === 'function') {
+          var itensNfePreFlightCron = []
+          for (let idxPfNfe = 0; idxPfNfe < itemsNfe.length; idxPfNfe++) {
+            const itPfNfe = itemsNfe[idxPfNfe]
+            itensNfePreFlightCron.push({
+              item: itPfNfe.descricao || 'Item',
+              ncm: sanitizeCleanDigits(itPfNfe.codigo_ncm) || '85437099',
+              cfop: sanitizeCleanDigits(itPfNfe.cfop),
+              quantidade: itPfNfe.quantidade_comercial || 1,
+              preco_unitario: itPfNfe.valor_unitario_comercial || itPfNfe.valor_bruto,
+              subtotal: itPfNfe.valor_bruto,
+              valor_frete: itPfNfe.valor_frete || 0,
+            })
+          }
+          var pfResNfeCron = globalThis.__preFlightEmissao({
+            tipoNota: 'nfe',
+            rota: 'cron_invoices/transmissao-nfe',
+            faturaNumero: invoice.getString('numero'),
+            itens: itensNfePreFlightCron,
+            freteNota: freteTotalCron,
+            totalNota:
+              freteTotalCron > 0
+                ? Math.round(
+                    ((invoice.getFloat('valor_produtos') || invoice.getFloat('valor')) +
+                      freteTotalCron) *
+                      100,
+                  ) / 100
+                : invoice.getFloat('valor'),
+            tomador: {
+              nome: tomadorPayload.razao_social,
+              documento: docCliente,
+              logradouro: tomadorPayload.endereco.logradouro,
+              numero: tomadorPayload.endereco.numero,
+              bairro: tomadorPayload.endereco.bairro,
+              municipio: cliente.getString('municipio') || cliente.getString('cidade'),
+              uf: tomadorPayload.endereco.uf,
+              cep: tomadorPayload.endereco.cep,
+              codigo_ibge: tomadorPayload.endereco.codigo_municipio,
+            },
+            exigeEnderecoCompleto: true,
+          })
+          if (!pfResNfeCron.ok) {
+            var msgPfNfeCron = pfResNfeCron.problemas.join('\n• ')
+            console.error(
+              '[PRE_FLIGHT] (rotina NF-e) fatura=' +
+                invoice.getString('numero') +
+                ' BLOQUEADA antes da transmissão:\n• ' +
+                msgPfNfeCron,
+            )
+            // v0.0.934: registro da pendência na fatura (sem derrubar o cron —
+            // o return abaixo faz o chamador pular este contrato e seguir o próximo).
+            try {
+              invoice.set('status_servico', 'Erro')
+              invoice.set(
+                'financeiro_status_detalhe',
+                'Verificação pré-emissão (cron NF-e): ' +
+                  pfResNfeCron.problemas.join(' | ').substring(0, 480),
+              )
+              $app.save(invoice)
+            } catch (errRegPfNfe) {
+              console.warn(
+                '[PRE_FLIGHT] (rotina NF-e) falha ao registrar pendência na fatura: ' +
+                  String(errRegPfNfe && errRegPfNfe.message ? errRegPfNfe.message : errRegPfNfe),
+              )
+            }
+            return {
+              ok: false,
+              error: 'Verificação pré-emissão encontrou pendências:\n• ' + msgPfNfeCron,
+            }
+          }
+        } else {
+          console.warn('[PRE_FLIGHT] lib não carregada nesta VM — pre-flight NF-e do cron ignorado')
         }
 
         const localDestinoCron = globalThis.__resolveLocalDestino

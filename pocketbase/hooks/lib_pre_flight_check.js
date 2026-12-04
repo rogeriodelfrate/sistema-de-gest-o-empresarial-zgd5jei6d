@@ -400,6 +400,67 @@ globalThis.__preFlightEmissao = function (ctx) {
     }
   }
 
+  // =========================================================================
+  // CHECK 7 — NFS-e SUBSTITUTIVA: frase de referência idempotente presente na
+  // descrição final ("NFS-e substitutiva da NFS-e nº X, emitida em ...").
+  // Filosofia da rota (v0.0.888): SEM dados da original, a frase é omitida e a
+  // emissão segue — então aqui a ausência do número é só log. Mas se o número
+  // EXISTE e a frase NÃO está na descrição (ou aparece DUPLICADA — idempotência
+  // violada), a substitutiva sai sem o vínculo com a nota cancelada ⇒ bloqueia.
+  // =========================================================================
+  var refSubst7 = ctx.checkReferenciaSubstitutiva || null
+  if (refSubst7) {
+    var descSubst7 = String(refSubst7.descricao || '')
+    var numOrig7 = soDigitos(refSubst7.numeroOriginal)
+    if (!descSubst7.trim()) {
+      if (numOrig7) {
+        pfProblema(
+          rotulo +
+            ': descrição da NFS-e substitutiva vazia — a frase de referência "NFS-e substitutiva da NFS-e nº ' +
+            numOrig7 +
+            '" não está presente.',
+        )
+      } else {
+        pfLog('CHECK 7 OK | descrição vazia e sem número da original — nada a validar')
+      }
+    } else if (!numOrig7) {
+      pfLog(
+        'CHECK 7 OK | nota original sem número gravado — frase de referência omitida por design (emissão liberada)',
+      )
+    } else {
+      var frase7 = 'nfs-e substitutiva da nfs-e nº ' + numOrig7
+      var descLow7 = descSubst7.toLowerCase()
+      var ocorrencias7 = 0
+      var pos7 = descLow7.indexOf(frase7)
+      while (pos7 >= 0) {
+        ocorrencias7++
+        pos7 = descLow7.indexOf(frase7, pos7 + frase7.length)
+      }
+      if (ocorrencias7 === 0) {
+        pfProblema(
+          rotulo +
+            ': frase de referência "NFS-e substitutiva da NFS-e nº ' +
+            numOrig7 +
+            '" AUSENTE na descrição final — a nota sairia sem vínculo com a NFS-e cancelada.',
+        )
+      } else if (ocorrencias7 > 1) {
+        pfProblema(
+          rotulo +
+            ': frase de referência da NFS-e nº ' +
+            numOrig7 +
+            ' aparece ' +
+            ocorrencias7 +
+            ' vezes na descrição — idempotência violada (frase duplicada).',
+        )
+      } else {
+        pfLog(
+          'CHECK 7 OK | frase de referência presente e idempotente (1 ocorrência) para a NFS-e nº ' +
+            numOrig7,
+        )
+      }
+    }
+  }
+
   if (problemas.length === 0) {
     console.log(
       '[PRE_FLIGHT][OK] nota=' + rotulo + ' | todos os checks passaram — emissão liberada',

@@ -2147,6 +2147,14 @@ routerAdd(
             documento: tomador.documento || '',
           },
           emitente: { cnpj: cnpjEmitente, ambiente: ambiente, token: token },
+          // CHECK 7 (v0.0.934): frase de referência idempotente na descrição final.
+          // numeroOriginalSubst é a mesma fonte da frase montada na seção 2e
+          // (numero_nfse com fallback numero_nfe_oficial); descricaoFinalSubst é o
+          // texto EXATO que vai ao campo descricao_servico do payload (xDescServ).
+          checkReferenciaSubstitutiva: {
+            descricao: descricaoFinalSubst,
+            numeroOriginal: numeroOriginalSubst,
+          },
         })
         if (!pfResSubst.ok) {
           var msgPfSubst = pfResSubst.problemas.join('\n• ')
