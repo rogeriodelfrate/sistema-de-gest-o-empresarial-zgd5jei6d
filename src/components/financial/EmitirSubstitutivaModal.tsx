@@ -28,6 +28,7 @@ import pb from '@/lib/pocketbase/client'
 import { resolveBackendBaseUrl } from '@/lib/backendUrlRuntime'
 import type { InvoiceModel } from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
+import { PreviaConferenciaNotaModal } from '@/components/financial/PreviaConferenciaNotaModal'
 
 const SUBSTITUTIVA_ENDPOINT = '/backend/v1/fiscal/nfse/substitutiva'
 
@@ -236,6 +237,13 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
   const pendenciaProcessando = Boolean(
     resultado && String(resultado.status || '') === 'processando_autorizacao',
   )
+
+  // Prévia de conferência (v0.0.930): "Confirmar substitutiva" abre a prévia;
+  // só o "Confirmar e Emitir" da prévia chama handleConfirmar (transmissão).
+  const [previaAberta, setPreviasAberta] = useState(false)
+  useEffect(() => {
+    if (!open) setPreviasAberta(false)
+  }, [open])
   const sucesso = Boolean(
     resultado &&
     resultado.ok !== false &&
@@ -245,162 +253,186 @@ export function EmitirSubstitutivaModal({ open, onOpenChange, invoice, onSucesso
   )
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !enviando && onOpenChange(o)}>
-      <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-slate-900 text-base">
-            <FileEdit className="h-4 w-4 text-cyan-700" />
-            Emitir NFS-e Substitutiva — REC {original.numero}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
-            Substituição formal (Padrão Nacional NFS-e, tpAtoDPS=4) da nota{' '}
-            <strong>{original.refFiscal || original.numero}</strong>. A nota original é marcada como
-            substituída no histórico. Confira o ambiente antes de confirmar.
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={(o) => !enviando && onOpenChange(o)}>
+        <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900 text-base">
+              <FileEdit className="h-4 w-4 text-cyan-700" />
+              Emitir NFS-e Substitutiva — REC {original.numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Substituição formal (Padrão Nacional NFS-e, tpAtoDPS=4) da nota{' '}
+              <strong>{original.refFiscal || original.numero}</strong>. A nota original é marcada
+              como substituída no histórico. Confira o ambiente antes de confirmar.
+            </DialogDescription>
+          </DialogHeader>
 
-        {/* Dados da original (somente leitura) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-          <div className="p-2 rounded border border-slate-200 bg-slate-50">
-            <p className="text-[10px] uppercase text-slate-400 font-semibold">Cliente</p>
-            <p className="font-semibold text-slate-800 leading-tight">{original.cliente || '—'}</p>
-          </div>
-          <div className="p-2 rounded border border-slate-200 bg-slate-50">
-            <p className="text-[10px] uppercase text-slate-400 font-semibold">Código do serviço</p>
-            <p className="font-mono font-semibold text-slate-800">{original.codigo || '—'}</p>
-          </div>
-          <div className="p-2 rounded border border-slate-200 bg-slate-50">
-            <p className="text-[10px] uppercase text-slate-400 font-semibold">Valor total</p>
-            <p className="font-bold text-slate-900 font-mono">{formatCurrency(original.valor)}</p>
-          </div>
-          <div className="p-2 rounded border border-slate-200 bg-slate-50">
-            <p className="text-[10px] uppercase text-slate-400 font-semibold">Emissão</p>
-            <p className="font-semibold text-slate-800">{original.data || '—'}</p>
-          </div>
-        </div>
-
-        {/* Formulário */}
-        <div className="space-y-3 py-1">
-          <div className="space-y-1.5">
-            <Label htmlFor="substitutiva-discriminacao" className="text-xs font-semibold">
-              Discriminação / descrição do serviço (editável)
-            </Label>
-            <Textarea
-              id="substitutiva-discriminacao"
-              value={discriminacao}
-              onChange={(e) => setDiscriminacao(e.target.value)}
-              rows={5}
-              className="text-xs min-h-[100px] leading-relaxed resize-y"
-              placeholder="Texto que irá na discriminação da nota substitutiva..."
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="substitutiva-justificativa" className="text-xs font-semibold">
-              Justificativa da substituição <span className="text-rose-600">*</span>
-            </Label>
-            <Input
-              id="substitutiva-justificativa"
-              value={justificativa}
-              onChange={(e) => setJustificativa(e.target.value)}
-              maxLength={300}
-              placeholder="Ex.: Correção do texto da discriminação da nota original"
-            />
-            <p className="text-[11px] text-slate-400">
-              Obrigatória — fica registrada no histórico da nota e nas observações da substitutiva.
-            </p>
-          </div>
-        </div>
-
-        {/* Retorno — sucesso ou erro exibidos no próprio modal */}
-        {sucesso && resultado && (
-          <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              {resultado.dry_run
-                ? 'Dry-run validado: payload aceito, NADA foi emitido'
-                : 'Substitutiva emitida com sucesso'}
-            </p>
-            {resultado.mensagem && <p className="leading-relaxed">{resultado.mensagem}</p>}
-            <p className="text-[11px]">
-              Caminho: {resultado.caminho || resultado.forma_substituicao || 'tpAtoDPS=4'} ·
-              Ambiente: {resultado.ambiente || '—'}
-              {resultado.numero_substituta ? ` · NFS-e nº ${resultado.numero_substituta}` : ''}
-            </p>
-            {resultado.url_pdf && (
-              <a
-                href={resultado.url_pdf}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline"
-              >
-                <ExternalLink className="h-3 w-3" />
-                Ver PDF da nota
-              </a>
-            )}
-          </div>
-        )}
-        {pendenciaProcessando && resultado && (
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
-              Substitutiva EM PROCESSAMENTO na prefeitura
-            </p>
-            <p className="leading-relaxed">
-              O Focus NFe recebeu a nota e está processando a autorização. A fatura substitutiva
-              <strong> já está gravada no sistema</strong> (status Rascunho — situação fiscal
-              Pendente) e o sistema consulta o provedor automaticamente: quando a autorização sair,
-              a nota é atualizada sozinha. Não emita novamente para esta nota original.
-            </p>
-            <p className="text-[11px] break-words opacity-80">
-              status: processando_autorizacao
-              {resultado?.ref_focus ? ` · ref: ${resultado.ref_focus}` : ''}
-              {resultado?.ambiente ? ` · ambiente: ${resultado.ambiente}` : ''}
-            </p>
-          </div>
-        )}
-        {!sucesso && !pendenciaProcessando && (erroRede || resultado) && (
-          <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
-              Falha ao emitir a substitutiva
-            </p>
-            <p className="leading-relaxed break-words">
-              {erroRede || extrairMensagemErro(null, resultado) || 'Erro desconhecido'}
-            </p>
-            {(resultado?.status || resultado?.ref_focus) && (
-              <p className="text-[11px] break-words opacity-80">
-                {resultado?.status ? `status: ${resultado.status}` : ''}
-                {resultado?.ref_focus
-                  ? `${resultado?.status ? ' · ' : ''}ref: ${resultado.ref_focus}`
-                  : ''}
+          {/* Dados da original (somente leitura) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div className="p-2 rounded border border-slate-200 bg-slate-50">
+              <p className="text-[10px] uppercase text-slate-400 font-semibold">Cliente</p>
+              <p className="font-semibold text-slate-800 leading-tight">
+                {original.cliente || '—'}
               </p>
-            )}
-            {resultado?.detalhe && (
-              <p className="text-[11px] break-words opacity-80">{resultado.detalhe}</p>
-            )}
+            </div>
+            <div className="p-2 rounded border border-slate-200 bg-slate-50">
+              <p className="text-[10px] uppercase text-slate-400 font-semibold">
+                Código do serviço
+              </p>
+              <p className="font-mono font-semibold text-slate-800">{original.codigo || '—'}</p>
+            </div>
+            <div className="p-2 rounded border border-slate-200 bg-slate-50">
+              <p className="text-[10px] uppercase text-slate-400 font-semibold">Valor total</p>
+              <p className="font-bold text-slate-900 font-mono">{formatCurrency(original.valor)}</p>
+            </div>
+            <div className="p-2 rounded border border-slate-200 bg-slate-50">
+              <p className="text-[10px] uppercase text-slate-400 font-semibold">Emissão</p>
+              <p className="font-semibold text-slate-800">{original.data || '—'}</p>
+            </div>
           </div>
-        )}
 
-        <DialogFooter className="gap-2">
-          <Button variant="outline" disabled={enviando} onClick={() => onOpenChange(false)}>
-            {sucesso || pendenciaProcessando ? 'Fechar' : 'Cancelar'}
-          </Button>
-          {!sucesso && !pendenciaProcessando && (
-            <Button
-              className="bg-cyan-700 hover:bg-cyan-800 text-white font-semibold"
-              disabled={!podeEnviar}
-              onClick={handleConfirmar}
-            >
-              {enviando ? (
-                <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
-              ) : (
-                <FileEdit className="h-4 w-4 mr-1.5" />
+          {/* Formulário */}
+          <div className="space-y-3 py-1">
+            <div className="space-y-1.5">
+              <Label htmlFor="substitutiva-discriminacao" className="text-xs font-semibold">
+                Discriminação / descrição do serviço (editável)
+              </Label>
+              <Textarea
+                id="substitutiva-discriminacao"
+                value={discriminacao}
+                onChange={(e) => setDiscriminacao(e.target.value)}
+                rows={5}
+                className="text-xs min-h-[100px] leading-relaxed resize-y"
+                placeholder="Texto que irá na discriminação da nota substitutiva..."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="substitutiva-justificativa" className="text-xs font-semibold">
+                Justificativa da substituição <span className="text-rose-600">*</span>
+              </Label>
+              <Input
+                id="substitutiva-justificativa"
+                value={justificativa}
+                onChange={(e) => setJustificativa(e.target.value)}
+                maxLength={300}
+                placeholder="Ex.: Correção do texto da discriminação da nota original"
+              />
+              <p className="text-[11px] text-slate-400">
+                Obrigatória — fica registrada no histórico da nota e nas observações da
+                substitutiva.
+              </p>
+            </div>
+          </div>
+
+          {/* Retorno — sucesso ou erro exibidos no próprio modal */}
+          {sucesso && resultado && (
+            <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                {resultado.dry_run
+                  ? 'Dry-run validado: payload aceito, NADA foi emitido'
+                  : 'Substitutiva emitida com sucesso'}
+              </p>
+              {resultado.mensagem && <p className="leading-relaxed">{resultado.mensagem}</p>}
+              <p className="text-[11px]">
+                Caminho: {resultado.caminho || resultado.forma_substituicao || 'tpAtoDPS=4'} ·
+                Ambiente: {resultado.ambiente || '—'}
+                {resultado.numero_substituta ? ` · NFS-e nº ${resultado.numero_substituta}` : ''}
+              </p>
+              {resultado.url_pdf && (
+                <a
+                  href={resultado.url_pdf}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Ver PDF da nota
+                </a>
               )}
-              Confirmar substitutiva
-            </Button>
+            </div>
           )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          {pendenciaProcessando && resultado && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
+                Substitutiva EM PROCESSAMENTO na prefeitura
+              </p>
+              <p className="leading-relaxed">
+                O Focus NFe recebeu a nota e está processando a autorização. A fatura substitutiva
+                <strong> já está gravada no sistema</strong> (status Rascunho — situação fiscal
+                Pendente) e o sistema consulta o provedor automaticamente: quando a autorização
+                sair, a nota é atualizada sozinha. Não emita novamente para esta nota original.
+              </p>
+              <p className="text-[11px] break-words opacity-80">
+                status: processando_autorizacao
+                {resultado?.ref_focus ? ` · ref: ${resultado.ref_focus}` : ''}
+                {resultado?.ambiente ? ` · ambiente: ${resultado.ambiente}` : ''}
+              </p>
+            </div>
+          )}
+          {!sucesso && !pendenciaProcessando && (erroRede || resultado) && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                Falha ao emitir a substitutiva
+              </p>
+              <p className="leading-relaxed break-words">
+                {erroRede || extrairMensagemErro(null, resultado) || 'Erro desconhecido'}
+              </p>
+              {(resultado?.status || resultado?.ref_focus) && (
+                <p className="text-[11px] break-words opacity-80">
+                  {resultado?.status ? `status: ${resultado.status}` : ''}
+                  {resultado?.ref_focus
+                    ? `${resultado?.status ? ' · ' : ''}ref: ${resultado.ref_focus}`
+                    : ''}
+                </p>
+              )}
+              {resultado?.detalhe && (
+                <p className="text-[11px] break-words opacity-80">{resultado.detalhe}</p>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" disabled={enviando} onClick={() => onOpenChange(false)}>
+              {sucesso || pendenciaProcessando ? 'Fechar' : 'Cancelar'}
+            </Button>
+            {!sucesso && !pendenciaProcessando && (
+              <Button
+                className="bg-cyan-700 hover:bg-cyan-800 text-white font-semibold"
+                disabled={!podeEnviar}
+                onClick={() => setPreviasAberta(true)}
+              >
+                {enviando ? (
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                ) : (
+                  <FileEdit className="h-4 w-4 mr-1.5" />
+                )}
+                Confirmar substitutiva
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Prévia de conferência (v0.0.930): aparece ANTES da transmissão ao Focus,
+          mostrando a referência da nota que está sendo substituída. */}
+      <PreviaConferenciaNotaModal
+        open={previaAberta}
+        onOpenChange={(o) => {
+          if (!o) setPreviasAberta(false)
+        }}
+        invoice={invoice}
+        targetTipo="substitutiva"
+        referenciaSubstituida={original.refFiscal || original.numero}
+        discriminacaoSubstitutiva={discriminacao}
+        onConfirmarEmitir={async () => {
+          setPreviasAberta(false)
+          await handleConfirmar()
+        }}
+      />
+    </>
   )
 }

@@ -65,6 +65,10 @@ import { LinkVerNotaNoFiscal } from '@/components/financial/LinkVerNotaNoFiscal'
 import { EnviarNotaDialog, EnviarNotaDialogInvoice } from '@/components/fiscal/EnviarNotaDialog'
 import { EmitirSubstitutivaModal } from '@/components/financial/EmitirSubstitutivaModal'
 import { EmitirDevolucaoModal } from '@/components/financial/EmitirDevolucaoModal'
+import {
+  PreviaConferenciaNotaModal,
+  type PreviaTargetTipo,
+} from '@/components/financial/PreviaConferenciaNotaModal'
 
 export type InvoicesListModo = 'fiscal' | 'financeiro'
 
@@ -427,7 +431,22 @@ export default function InvoicesList({
     loadData()
   }, [])
 
-  const handleEmitInvoice = async (
+  // Prévia de conferência (v0.0.930): TODO botão de emitir passa primeiro pela
+  // prévia; handleEmitirConfirmado é o fluxo original de transmissão, inalterado.
+  const [previaConferencia, setPreviaConferencia] = useState<{
+    invoice: InvoiceModel
+    targetTipo: PreviaTargetTipo
+  } | null>(null)
+
+  const handleEmitInvoice = (inv: InvoiceModel, targetTipo?: 'produto' | 'servico' | 'ambos') => {
+    // 'auto' (sem tipo explícito) mostra na prévia produto + serviço ('ambos')
+    setPreviaConferencia({
+      invoice: inv,
+      targetTipo: (targetTipo || 'ambos') as PreviaTargetTipo,
+    })
+  }
+
+  const handleEmitirConfirmado = async (
     inv: InvoiceModel,
     targetTipo?: 'produto' | 'servico' | 'ambos',
   ) => {
@@ -4813,6 +4832,28 @@ export default function InvoicesList({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Prévia de conferência da nota (v0.0.930): abre antes de QUALQUER transmissão.
+          'Voltar para corrigir' fecha sem emitir; 'Confirmar e Emitir' dispara o
+          fluxo original (handleEmitirConfirmado) exatamente como antes. */}
+      <PreviaConferenciaNotaModal
+        open={Boolean(previaConferencia)}
+        onOpenChange={(o) => {
+          if (!o) setPreviaConferencia(null)
+        }}
+        invoice={previaConferencia?.invoice ?? null}
+        targetTipo={previaConferencia?.targetTipo ?? 'ambos'}
+        onConfirmarEmitir={async () => {
+          const alvo = previaConferencia
+          setPreviaConferencia(null)
+          if (alvo) {
+            await handleEmitirConfirmado(
+              alvo.invoice,
+              alvo.targetTipo === 'substitutiva' ? undefined : alvo.targetTipo,
+            )
+          }
+        }}
+      />
     </div>
   )
 }

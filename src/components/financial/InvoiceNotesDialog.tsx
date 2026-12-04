@@ -41,6 +41,10 @@ import {
   Hash,
   Download,
 } from 'lucide-react'
+import {
+  PreviaConferenciaNotaModal,
+  type PreviaTargetTipo,
+} from '@/components/financial/PreviaConferenciaNotaModal'
 
 export interface InvoiceNotesDialogProps {
   open: boolean
@@ -475,7 +479,20 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   }, [attempts])
 
   // Ação de Emissão da Metade Pendente do Par Bipartido
-  const handleEmitPendingHalf = async (tipo: 'produto' | 'servico') => {
+  // Prévia de conferência (v0.0.930): o handler real de transmissão virou
+  // handleEmitirMetadeConfirmado; toda chamada de botão passa primeiro pela prévia,
+  // com o tipo alvo do passo (NF-e de produtos no 1º passo, NFS-e no 2º).
+  const [previaMetade, setPreviaMetade] = useState<{
+    invoice: InvoiceModel
+    tipo: 'produto' | 'servico'
+  } | null>(null)
+
+  const handleEmitPendingHalf = (tipo: 'produto' | 'servico') => {
+    if (!invoice) return
+    setPreviaMetade({ invoice, tipo })
+  }
+
+  const handleEmitirMetadeConfirmado = async (tipo: 'produto' | 'servico') => {
     if (!invoice) return
 
     // GUARDA FISCAL PRÉ-TRANSMISSÃO: Se for emissão de produto (NF-e), validar IE x Contribuinte ICMS
@@ -1734,6 +1751,24 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Prévia de conferência da metade pendente (v0.0.930): abre ANTES da
+          transmissão; 'Voltar para corrigir' fecha sem emitir. */}
+      <PreviaConferenciaNotaModal
+        open={Boolean(previaMetade)}
+        onOpenChange={(o) => {
+          if (!o) setPreviaMetade(null)
+        }}
+        invoice={previaMetade?.invoice ?? null}
+        targetTipo={previaMetade?.tipo ?? 'servico'}
+        onConfirmarEmitir={async () => {
+          const alvo = previaMetade
+          setPreviaMetade(null)
+          if (alvo) {
+            await handleEmitirMetadeConfirmado(alvo.tipo)
+          }
+        }}
+      />
     </>
   )
 }
