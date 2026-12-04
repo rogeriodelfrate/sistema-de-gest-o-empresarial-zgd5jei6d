@@ -2132,6 +2132,33 @@ routerAdd(
             '. Configure em Configurações > Fiscal antes de emitir a substitutiva.',
         )
       }
+      // CERBERA — ROTINA DE VERIFICAÇÃO PRÉ-EMISSÃO (v0.0.931): gate único
+      // (lib_pre_flight_check.js) comum às 4 rotas, com os dados EXATOS do payload.
+      // Problemas ⇒ HTTP 400 em português e NADA transmitido ao Focus.
+      if (typeof globalThis.__preFlightEmissao === 'function') {
+        var pfResSubst = globalThis.__preFlightEmissao({
+          tipoNota: 'nfse',
+          rota: 'route_nfse_substitutiva/transmissao',
+          faturaNumero: invoice.getString('numero'),
+          itens: itensSubst,
+          totalNota: valorTotal,
+          tomador: {
+            nome: tomador.razao_social || '',
+            documento: tomador.documento || '',
+          },
+          emitente: { cnpj: cnpjEmitente, ambiente: ambiente, token: token },
+        })
+        if (!pfResSubst.ok) {
+          var msgPfSubst = pfResSubst.problemas.join('\n• ')
+          return negar(400, 'Verificação pré-emissão encontrou pendências:\n• ' + msgPfSubst, {
+            problemas_pre_flight: pfResSubst.problemas,
+          })
+        }
+      } else {
+        console.warn(
+          '[PRE_FLIGHT] lib não carregada nesta VM — pre-flight da substitutiva ignorado',
+        )
+      }
       const baseUrl = isProducao
         ? 'https://api.focusnfe.com.br'
         : 'https://homologacao.focusnfe.com.br'

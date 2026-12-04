@@ -1022,6 +1022,56 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
 
     // =========================================================================
+    // CERBERA — ROTINA DE VERIFICAÇÃO PRÉ-EMISSÃO (v0.0.931): gate único
+    // (lib_pre_flight_check.js, globalThis.__preFlightEmissao) comum às 4 rotas de
+    // emissão. Aqui roda 2×: (1) no INÍCIO, os checks de tomador/emitente/retenção
+    // (checks 2/5/6) com os dados do cadastro; (2) NO PONTO DE CADA TRANSMISSÃO,
+    // os checks de valores/itens (checks 1/3/4) com os dados EXATOS da nota pronta.
+    // Se problemas não vazios ⇒ HTTP 400 com a lista em português e NADA transmitido.
+    // =========================================================================
+    var __pfResultEntrada = null
+    if (typeof globalThis.__preFlightEmissao === 'function') {
+      var __pfEmitenteCtx = {
+        cnpj: fs.getString('empresa_cnpj') || (cs ? cs.getString('cnpj') : ''),
+        ambiente: ambiente,
+        token: token,
+      }
+      var __pfRetCtx = __inlineDeterminarRetencaoIss([], cliente)
+      var __pfProbsEntrada = globalThis.__preFlightEmissao({
+        tipoNota: 'nfse',
+        rota: 'route_provider_emit/entrada',
+        faturaNumero: invoice.getString('numero'),
+        tomador: cliente
+          ? {
+              nome: cliente.getString('nome_razao'),
+              documento: docCliente,
+              inscricao_estadual: cliente.getString('inscricao_estadual'),
+            }
+          : null,
+        exigeIe: isCnpjTomador && tipoContribuinteIcmsPre === 'contribuinte',
+        emitente: __pfEmitenteCtx,
+        retencao: __pfRetCtx,
+      })
+      __pfResultEntrada = __pfProbsEntrada
+      if (!__pfProbsEntrada.ok) {
+        const msgPfEntrada = __pfProbsEntrada.problemas.join('\n• ')
+        registrarFalhaFatura(
+          invoice,
+          'Pré-verificação de Emissão (entrada)',
+          'Emissão bloqueada pela rotina de verificação:\n• ' + msgPfEntrada,
+          true,
+        )
+        return e.json(400, {
+          ok: false,
+          error: 'Verificação pré-emissão encontrou pendências:\n• ' + msgPfEntrada,
+          problemas_pre_flight: __pfProbsEntrada.problemas,
+        })
+      }
+    } else {
+      console.warn('[PRE_FLIGHT] lib não carregada nesta VM — pre-flight de entrada ignorado')
+    }
+
+    // =========================================================================
     // "OBSERVAÇÕES DA NOTA" (v0.0.673) — texto que acompanha TODAS as notas:
     // observação digitada no item 7 da proposta vinculada (link_proposta) ou na
     // OS (link_os, fallback) + dados bancários resumidos (formato verbatim do
@@ -1783,6 +1833,74 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             `Operação interna (${ufEmitenteGeral}) exige CFOP 5xxx (Item "${itNome}" com CFOP ${cfopCalculado}).`,
           )
         }
+      }
+    }
+
+    // CERBERA — checks 1/3/4 por NOTA (dados exatos do fluxo): NF-e de produtos
+    if (vaiEmitirProdutos && typeof globalThis.__preFlightEmissao === 'function') {
+      var __pfResNfe = globalThis.__preFlightEmissao({
+        tipoNota: 'nfe',
+        rota: 'route_provider_emit/transmissao-nfe',
+        faturaNumero: invoice.getString('numero'),
+        itens: itensProdutos,
+        freteNota: globalThis.__freteNfeValorEmit || 0,
+        totalNota: totalNfeComFrete,
+        tomador: cliente
+          ? {
+              nome: cliente.getString('nome_razao'),
+              documento: docCliente,
+              logradouro: cliente.getString('logradouro'),
+              numero: cliente.getString('numero'),
+              bairro: cliente.getString('bairro'),
+              municipio: cliente.getString('municipio') || cliente.getString('cidade'),
+              uf: cliente.getString('uf'),
+              cep: cliente.getString('cep'),
+              codigo_ibge: cliente.getString('codigo_municipio_ibge'),
+            }
+          : null,
+        exigeEnderecoCompleto: true,
+      })
+      if (!__pfResNfe.ok) {
+        const msgPfNfe = __pfResNfe.problemas.join('\n• ')
+        registrarFalhaFatura(
+          invoice,
+          'Pré-verificação de Emissão (NF-e)',
+          'Emissão bloqueada pela rotina de verificação:\n• ' + msgPfNfe,
+          true,
+        )
+        return e.json(400, {
+          ok: false,
+          error: 'Verificação pré-emissão encontrou pendências:\n• ' + msgPfNfe,
+          problemas_pre_flight: __pfResNfe.problemas,
+        })
+      }
+    }
+    // CERBERA — checks 1/3/4 por NOTA: NFS-e de serviços (grupos do rateio LC 116)
+    if (vaiEmitirServicos && typeof globalThis.__preFlightEmissao === 'function') {
+      var __pfResNfse = globalThis.__preFlightEmissao({
+        tipoNota: 'nfse',
+        rota: 'route_provider_emit/transmissao-nfse',
+        faturaNumero: invoice.getString('numero'),
+        itens: itensServicos,
+        totalNota: totalServicos,
+        faturaInteira: !hasAmbos && !(Number(invoice.getFloat('valor_frete')) > 0),
+        valorFatura: Number(invoice.getFloat('valor')) || 0,
+        gruposServico: gruposSrv,
+        itensServicoFatura: itensServicos.length,
+      })
+      if (!__pfResNfse.ok) {
+        const msgPfNfse = __pfResNfse.problemas.join('\n• ')
+        registrarFalhaFatura(
+          invoice,
+          'Pré-verificação de Emissão (NFS-e)',
+          'Emissão bloqueada pela rotina de verificação:\n• ' + msgPfNfse,
+          true,
+        )
+        return e.json(400, {
+          ok: false,
+          error: 'Verificação pré-emissão encontrou pendências:\n• ' + msgPfNfse,
+          problemas_pre_flight: __pfResNfse.problemas,
+        })
       }
     }
 
