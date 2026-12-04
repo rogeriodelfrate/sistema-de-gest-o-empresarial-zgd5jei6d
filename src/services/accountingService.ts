@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { isLancamentoNotaFiscal } from '@/services/contabCanceladasService'
 import type {
   AccountingInvoiceModel,
   AccountingInvoiceInput,
@@ -120,8 +121,10 @@ export const accountingService = {
 
   /**
    * Consulta notas fiscais e lançamentos de um determinado mês de competência (YYYY-MM).
-   * Junta TANTO as notas processadas/emitidas pelo sistema (coleção 'invoices', status != 'Rascunho'
-   * e tipo_documento_financeiro != 'recebivel') QUANTO os lançamentos manuais daquele mês (coleção 'accounting_invoices').
+   * Junta TANTO as notas fiscais emitidas pelo sistema (coleção 'invoices', status != 'Rascunho',
+   * com transmissão real ao provedor — numero_provedor preenchido, o mesmo critério do hook
+   * lib_accounting_rule para lançamento automático) QUANTO os lançamentos manuais daquele mês
+   * (coleção 'accounting_invoices'). Faturas comerciais REC (sem emissão fiscal) NÃO entram.
    * Ordena por data_emissao desc e marca a origem: 'sistema' ou 'manual'.
    * Apenas leitura. Não altera nenhuma fatura nem lançamento.
    */
@@ -139,8 +142,13 @@ export const accountingService = {
     const dataFimIso = `${competencia}-${String(ultimoDia).padStart(2, '0')} 23:59:59.999Z`
 
     try {
-      // 1. Busca notas do sistema na coleção 'invoices'
-      const invoiceFilter = `data_emissao >= "${dataInicioIso}" && data_emissao <= "${dataFimIso}" && status != "Rascunho" && tipo_documento_financeiro != "recebivel"`
+      // 1. Busca notas FISCAIS do sistema na coleção 'invoices'.
+      //    numero_provedor preenchido = documento transmitido ao provedor (NF-e/NFS-e real).
+      //    Faturas comerciais REC sem emissão fiscal ficam de fora (mesma guarda do hook
+      //    lib_accounting_rule.js, que só lança na Contabilidade com numero_provedor).
+      const invoiceFilter =
+        `data_emissao >= "${dataInicioIso}" && data_emissao <= "${dataFimIso}" && ` +
+        `status != "Rascunho" && numero_provedor != "" && tipo_documento_financeiro != "recebivel"`
 
       const [systemRecords, manualRecords] = await Promise.all([
         pb
@@ -180,7 +188,9 @@ export const accountingService = {
         return {
           id: rec.id,
           origem: 'sistema',
-          numero: rec.numero || 'REC-S/N',
+          // Número da NOTA FISCAL (oficial/RPS/provedor) em vez do número comercial
+          // da fatura (REC-xxxx) — esta lista é de notas, não de faturas.
+          numero: numOficial || numRps || numProv || rec.numero || 'S/N',
           numeroOficial: numOficial,
           numeroProvedor: numProv,
           numeroRps: numRps,
@@ -329,9 +339,13 @@ export const accountingService = {
     invoices: AccountingInvoiceModel[],
   ): MonthSummary[] {
     return months.map((m) => {
-      // Lançamentos cancelados (nota cancelada) NÃO somam ao faturamento
+      // Lançamentos cancelados (nota cancelada) NÃO somam ao faturamento;
+      // lançamentos-sistema com numero_nota de fatura (REC-xxxx) também não —
+      // são faturas comerciais, não notas fiscais.
       const ativos = invoices.filter(
-        (inv) => (inv as { status_lancamento?: string }).status_lancamento !== 'cancelado',
+        (inv) =>
+          (inv as { status_lancamento?: string }).status_lancamento !== 'cancelado' &&
+          isLancamentoNotaFiscal(inv),
       )
       const inMonth = ativos.filter((inv) => inv.competencia === m.competencia)
       const totalProdutos = inMonth

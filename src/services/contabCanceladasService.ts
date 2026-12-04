@@ -13,15 +13,35 @@ import type { ContabCsvLinha } from '@/services/contabCanceladasCsv'
  * Regra permanente respeitada: NADA aqui altera o hook, a emissão fiscal
  * nem o filtro de canceladas — é só leitura + mapeamento para a tela/CSV.
  */
+/**
+ * Lançamentos que representam NOTA FISCAL de verdade (não fatura comercial).
+ * Lançamentos automáticos usavam o número da fatura (REC-xxxx) como fallback
+ * quando a nota saía sem numero_nfe_oficial/numero_rps — esses casos mostravam
+ * "REC-xxx" na Contabilidade, misturando fatura com nota fiscal. A regra é:
+ * origem manual é sempre nota (o usuário digita o número da nota);
+ * origem sistema só quando o numero_nota NÃO é um número de fatura (REC-…).
+ */
+export const isLancamentoNotaFiscal = (l: {
+  origem_lancamento?: string
+  numero_nota?: string
+}): boolean => {
+  if ((l.origem_lancamento || 'manual') !== 'sistema') return true
+  const numeroNota = (l.numero_nota || '').trim()
+  return numeroNota === '' || !/^REC/i.test(numeroNota)
+}
+
 export const contabCanceladasService = {
-  /** Todos os lançamentos marcados como cancelados pelo hook. */
+  /**
+   * Todos os lançamentos marcados como cancelados pelo hook, que representam
+   * nota fiscal (lançamentos-sistema com numero_nota de fatura REC ficam fora).
+   */
   async listCancelados(): Promise<AccountingInvoiceModel[]> {
     try {
       const records = await defaultPb.collection('accounting_invoices').getFullList({
         filter: `status_lancamento = 'cancelado'`,
         sort: '-data_emissao',
       })
-      return records as unknown as AccountingInvoiceModel[]
+      return (records as unknown as AccountingInvoiceModel[]).filter(isLancamentoNotaFiscal)
     } catch {
       return []
     }
@@ -60,7 +80,10 @@ export const buildContabBlocos = (
   lancamentos: AccountingInvoiceModel[],
   cancelados: Array<AccountingInvoiceModel & { motivo?: string }>,
 ): ContabBlocos => {
-  const doMes = lancamentos.filter((l) => (l.competencia || '') === competencia)
+  // Só notas fiscais: lançamentos-sistema com numero_nota de fatura (REC-xxxx)
+  // são faturas comerciais, não notas — ficam fora do Excel também.
+  const notas = lancamentos.filter(isLancamentoNotaFiscal)
+  const doMes = notas.filter((l) => (l.competencia || '') === competencia)
 
   const autorizadas = doMes.filter(
     (l) => (l as { status_lancamento?: string }).status_lancamento !== 'cancelado',

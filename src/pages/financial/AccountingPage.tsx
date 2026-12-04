@@ -353,12 +353,17 @@ export default function AccountingPage() {
     return cancelados.filter((l) => (l.competencia || '') === competenciaSelecionada)
   }, [cancelados, competenciaSelecionada])
 
-  // Autorizados do mês (somam ao faturamento; exclui os marcados como cancelados)
+  // Autorizados do mês (somam ao faturamento; exclui os marcados como cancelados
+  // e os lançamentos-sistema com número de fatura REC-xxxx — só notas fiscais)
   const autorizadosDoMes = useMemo(() => {
     return invoices.filter(
       (l) =>
         (l.competencia || '') === competenciaSelecionada &&
-        (l as { status_lancamento?: string }).status_lancamento !== 'cancelado',
+        (l as { status_lancamento?: string }).status_lancamento !== 'cancelado' &&
+        !(
+          (l.origem_lancamento || 'manual') === 'sistema' &&
+          /^REC/i.test((l.numero_nota || '').trim())
+        ),
     )
   }, [invoices, competenciaSelecionada])
 
@@ -520,9 +525,18 @@ export default function AccountingPage() {
     return Array.from(set).sort().reverse()
   }, [invoices])
 
-  // Lançamentos filtrados para a tabela/listagem
+  // Lançamentos filtrados para a tabela/listagem — apenas NOTAS FISCAIS.
+  // Lançamentos-sistema cujo numero_nota é número de fatura (REC-xxxx, fallback
+  // antigo da regra automática) são faturas, não notas: ficam fora da listagem,
+  // do resumo e do Excel — o mesmo critério do contabCanceladasService.
   const filteredInvoices = useMemo(() => {
     return invoices.filter((inv) => {
+      if (
+        (inv.origem_lancamento || 'manual') === 'sistema' &&
+        /^REC/i.test((inv.numero_nota || '').trim())
+      ) {
+        return false
+      }
       if (filterTipo !== 'todos' && inv.tipo !== filterTipo) return false
       if (filterCompetencia !== 'todas' && inv.competencia !== filterCompetencia) return false
       if (searchQuery.trim()) {
