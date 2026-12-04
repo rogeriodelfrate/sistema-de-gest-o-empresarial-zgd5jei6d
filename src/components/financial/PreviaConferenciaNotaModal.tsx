@@ -26,7 +26,7 @@ import { Badge } from '@/components/ui/badge'
 import { Loader2, Eye, AlertTriangle, Building2, User, Package, Wrench } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import type { InvoiceModel } from '@/types/erp'
-import { formatCurrency, formatDate } from '@/lib/formatters'
+import { formatCurrency, formatCPFCNPJ } from '@/lib/formatters'
 
 export type PreviaTargetTipo = 'produto' | 'servico' | 'ambos' | 'substitutiva'
 
@@ -76,10 +76,8 @@ function carregarEmitente(inv: InvoiceModel | null): EmitenteInfo {
 }
 
 function maskCnpjCpf(doc: string): string {
-  const d = String(doc || '').replace(/\D/g, '')
-  if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
-  if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4')
-  return doc || '—'
+  if (!doc || doc === '—') return '—'
+  return formatCPFCNPJ(doc) || doc || '—'
 }
 
 export function PreviaConferenciaNotaModal({
@@ -138,7 +136,7 @@ export function PreviaConferenciaNotaModal({
       documento: maskCnpjCpf(
         campo(c?.cnpj_cpf ?? c?.documento ?? (invoice as any)?.cliente_documento),
       ),
-      endereco: campo(c?.endereco),
+      endereco: campo(c?.logradouro),
       cidade: campo(c?.cidade),
       uf: campo(c?.uf ?? c?.estado),
       cep: campo(c?.cep),
@@ -151,15 +149,10 @@ export function PreviaConferenciaNotaModal({
   const itensDaNota = useMemo<PreviaItem[]>(() => {
     const mapear = (rows: any[]) =>
       rows.map((it: any) => ({
-        descricao: String(it.descricao || it.item_descricao || it.item_nome || '—'),
+        descricao: String(it.nome_item || '—'),
         quantidade: Number(it.quantidade ?? 1) || 0,
-        valorUnitario: Number(it.valor_unitario ?? it.valor ?? 0) || 0,
-        total:
-          Number(
-            it.valor_total ??
-              it.total ??
-              (Number(it.valor_unitario ?? it.valor ?? 0) * Number(it.quantidade ?? 1) || 0),
-          ) || 0,
+        valorUnitario: Number(it.preco_unitario ?? 0) || 0,
+        total: Number(it.subtotal ?? it.preco_unitario ?? 0) || 0,
         ncm: it.ncm ? String(it.ncm) : undefined,
         cfop: it.cfop ? String(it.cfop) : undefined,
         csosn: it.csosn ? String(it.csosn) : it.cst ? String(it.cst) : undefined,
@@ -462,6 +455,3 @@ export function PreviaConferenciaNotaModal({
     </Dialog>
   )
 }
-
-// Reexport para o chamador formatar datas da prévia quando necessário
-export { formatDate as _previaFormatDate }
