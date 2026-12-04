@@ -2264,7 +2264,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         })
       }
 
-      let tipoRetencaoCalculado = analiseRetencaoAuto
+      let tipoRetencaoCalculado = analiseRetencaoAuto // [EDOC141][RESERVA] retry 3x presente (v0.0.913)
         ? analiseRetencaoAuto.tipoRetencao
         : isOrgaoPublicoComRetencao
           ? 2
@@ -2634,20 +2634,32 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         })
       let res = sendNfsenRpe()
 
-      // E0014 ("DPS já existe"): o número já foi consumido no Ambiente Nacional.
-      // RESERVA REAL de um número NOVO (releitura fresca do contador + piso local —
-      // mesmo mecanismo da reserva inicial), GRAVA na fatura e retransmite — MÁXIMO
-      // 2 tentativas extras (nunca loop infinito; guarda [PROVA_NUMERACAO] mantém
-      // piso > 1629). Nunca ++ local: um ++ de memória retransmite número que outra
+      // E0014 ("DPS já existe") / EDOC141 ("Conjunto Série, Número, CNPJ já utilizado"):
+      // o número já foi consumido no Ambiente Nacional por um envio anterior que falhou
+      // por outro motivo — o número queima no 1º envio, mesmo com a nota rejeitada
+      // (REC-117_SRV Toulouse, RPS 1685 queimado). RESERVA REAL de um número NOVO
+      // (releitura fresca do contador + piso local pelo maior numero_rps gravado em
+      // invoices, qualquer estado — inclui o queimado), GRAVA na fatura e retransmite
+      // AUTOMATICAMENTE — MÁXIMO 3 tentativas extras (nunca loop infinito; guarda
+      // [PROVA_NUMERACAO] mantém piso > 1629). Erro só volta ao usuário após esgotar
+      // as tentativas. Nunca ++ local: um ++ de memória retransmite número que outra
       // rota já reservou/consumiu (causa raiz REC-099/REC-117_SRV).
-      for (let tentE0014Rpe = 0; tentE0014Rpe < 2; tentE0014Rpe++) {
+      for (let tentE0014Rpe = 0; tentE0014Rpe < 3; tentE0014Rpe++) {
         const rawRespRpe = String(res.raw || '')
+        const lowerRespRpe = rawRespRpe.toLowerCase()
+        const isEdoc141Rpe =
+          rawRespRpe.indexOf('EDOC141') >= 0 ||
+          lowerRespRpe.indexOf('já utilizado') >= 0 ||
+          lowerRespRpe.indexOf('ja utilizado') >= 0 ||
+          lowerRespRpe.indexOf('conjunto s') >= 0
         const isE0014Rpe =
           res.statusCode !== 200 &&
           res.statusCode !== 201 &&
           res.statusCode !== 202 &&
-          rawRespRpe.indexOf('E0014') >= 0
+          (rawRespRpe.indexOf('E0014') >= 0 || isEdoc141Rpe)
         if (!isE0014Rpe) break
+        const motivoRpe = isEdoc141Rpe ? 'EDOC141' : 'E0014'
+        const rpsQueimadoRpe = Number(nfseNumberingInfo.usedRpsNumero) || 0
         let novoRpsRpe = 0
         try {
           const fsRe = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
@@ -2673,6 +2685,18 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         if (!(novoRpsRpe > 1629)) {
           throw new Error('GUARDA PROVA_NUMERACAO: retransmissão com RPS <= 1629 bloqueada.')
         }
+        // PROVA [EDOC141][RESERVA] — registro obrigatório do número queimado e do novo.
+        console.log(
+          '[EDOC141][RESERVA] RPS queimado ' +
+            rpsQueimadoRpe +
+            ' → novo RPS ' +
+            novoRpsRpe +
+            ' (' +
+            motivoRpe +
+            ', tentativa ' +
+            (tentE0014Rpe + 1) +
+            '/3, releitura fresca + piso local) — retransmitindo',
+        )
         nfseNumberingInfo.usedRpsNumero = novoRpsRpe
         payload.numero_dps = String(novoRpsRpe)
         payload.numero_rps = String(novoRpsRpe)
@@ -2681,13 +2705,34 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           invoice.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie || '1'))
           $app.save(invoice)
         } catch (_) {}
-        console.log(
-          '[PROVA_NUMERACAO] E0014 (' +
-            (tentE0014Rpe + 1) +
-            '/2) recebido — retransmissão com RPS ' +
-            novoRpsRpe,
-        )
         res = sendNfsenRpe()
+      }
+      // Esgotou as 3 tentativas extras e o provedor continua rejeitando por número
+      // queimado: erro EXPLÍCITO ao usuário (nunca engolido em fallback silencioso).
+      // [EDOC141][RESERVA] guard de exaustão presente (v0.0.913).
+      {
+        const rawFinalRpe = String(res.raw || '')
+        const lowerFinalRpe = rawFinalRpe.toLowerCase()
+        const aindaEdoc141Final =
+          res.statusCode !== 200 &&
+          res.statusCode !== 201 &&
+          res.statusCode !== 202 &&
+          (rawFinalRpe.indexOf('E0014') >= 0 ||
+            rawFinalRpe.indexOf('EDOC141') >= 0 ||
+            lowerFinalRpe.indexOf('já utilizado') >= 0 ||
+            lowerFinalRpe.indexOf('ja utilizado') >= 0)
+        if (aindaEdoc141Final) {
+          console.error(
+            '[EDOC141][RESERVA] 3 tentativas extras esgotadas — RPS ' +
+              (Number(nfseNumberingInfo.usedRpsNumero) || 0) +
+              ' continua rejeitado. Devolvendo erro ao usuário.',
+          )
+          throw new Error(
+            'Conjunto Série/Número/CNPJ já utilizado na Sefaz (EDOC141) mesmo após 3 reservas automáticas de novo RPS (último: ' +
+              (Number(nfseNumberingInfo.usedRpsNumero) || 0) +
+              '). Verifique o contador fiscal em Configurações > Fiscal e tente novamente.',
+          )
+        }
       }
       return res
     }

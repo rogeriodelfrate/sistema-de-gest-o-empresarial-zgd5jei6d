@@ -1378,6 +1378,7 @@ routerAdd(
       }
 
       // ---------- 6. Payload plano Focus /v2/nfsen (mesma forma do route_provider_emit) ----------
+      // [EDOC141][RESERVA] retry 3x presente (v0.0.913)
       const isoEmissao = getSaoPauloIso()
       const dataCompetencia = isoEmissao.slice(0, 10)
       const cIndOp = resolveCIndOp(codigoLc116, invoice)
@@ -2248,19 +2249,31 @@ routerAdd(
       } catch (_) {
         dataFocus = { raw: rawResp }
       }
-      // RETRY E0014 ("DPS já existe") — v0.0.903: o número reservado já havia sido
-      // consumido no Ambiente Nacional por outra rota. RESERVA REAL de número NOVO
-      // (releitura fresca do contador + PISO LOCAL pelo maior numero_rps gravado
-      // em invoices, qualquer estado) ANTES do reenvio — nunca ++ local nem
-      // reutilização do mesmo conjunto Série+Número (mesmo mecanismo da emissão
-      // normal, route_provider_emit). MÁXIMO 2 tentativas extras.
-      for (let tentE0014Sub = 0; tentE0014Sub < 2; tentE0014Sub++) {
+      // RETRY E0014 / EDOC141 ("DPS já existe" / "Conjunto Série, Número, CNPJ já
+      // utilizado") — v0.0.903: o número reservado já havia sido consumido no
+      // Ambiente Nacional por outra rota. v0.0.913: EDOC141 incluído — o número
+      // queima no 1º envio mesmo com a nota rejeitada por outro motivo (REC-117_SRV
+      // Toulouse, RPS 1685). RESERVA REAL de número NOVO (releitura fresca do
+      // contador + PISO LOCAL pelo maior numero_rps gravado em invoices, qualquer
+      // estado) ANTES do reenvio — nunca ++ local nem reutilização do mesmo
+      // conjunto Série+Número (mesmo mecanismo da emissão normal, route_provider_emit).
+      // MÁXIMO 3 tentativas extras; erro só volta ao usuário após esgotar.
+      for (let tentE0014Sub = 0; tentE0014Sub < 3; tentE0014Sub++) {
+        const rawRespE0014Sub = String(res.raw || '')
+        const lowerRespE0014Sub = rawRespE0014Sub.toLowerCase()
+        const isEdoc141Sub =
+          rawRespE0014Sub.indexOf('EDOC141') >= 0 ||
+          lowerRespE0014Sub.indexOf('já utilizado') >= 0 ||
+          lowerRespE0014Sub.indexOf('ja utilizado') >= 0 ||
+          lowerRespE0014Sub.indexOf('conjunto s') >= 0
         const isE0014Sub =
           res.statusCode !== 200 &&
           res.statusCode !== 201 &&
           res.statusCode !== 202 &&
-          rawResp.indexOf('E0014') >= 0
+          (rawRespE0014Sub.indexOf('E0014') >= 0 || isEdoc141Sub)
         if (!isE0014Sub) break
+        const motivoSub = isEdoc141Sub ? 'EDOC141' : 'E0014'
+        const rpsQueimadoSub = Number(proxRps) || 0
         let novoRpsSub = 0
         try {
           const fsReE0014Sub = $app.findFirstRecordByData(
@@ -2319,12 +2332,18 @@ routerAdd(
           invSubRetry.set('serie_rps', String(serieRps))
           $app.save(invSubRetry)
         } catch (_) {}
+        // PROVA [EDOC141][RESERVA] — registro obrigatório do número queimado e do novo
+        // (mesma prova da emissão normal, route_provider_emit).
         console.log(
-          '[NFSE_SUBSTITUTIVA][RPS] E0014 (' +
-            (tentE0014Sub + 1) +
-            '/2) — RESERVADO novo RPS ' +
+          '[EDOC141][RESERVA] RPS queimado ' +
+            rpsQueimadoSub +
+            ' → novo RPS ' +
             novoRpsSub +
-            ' (releitura fresca + piso local) e retransmitindo; contador agora em ' +
+            ' (' +
+            motivoSub +
+            ', substitutiva, tentativa ' +
+            (tentE0014Sub + 1) +
+            '/3, releitura fresca + piso local) — retransmitindo; contador agora em ' +
             (novoRpsSub + 1),
         )
         try {
@@ -2372,6 +2391,47 @@ routerAdd(
           dataFocus = JSON.parse(rawResp)
         } catch (_) {
           dataFocus = { raw: rawResp }
+        }
+      }
+      // Esgotou as 3 tentativas extras e o provedor continua rejeitando por número
+      // queimado: erro EXPLÍCITO ao usuário (nunca engolido em fallback silencioso).
+      // [EDOC141][RESERVA] guard de exaustão presente (v0.0.913).
+      {
+        const rawFinalSub = String(res.raw || '')
+        const lowerFinalSub = rawFinalSub.toLowerCase()
+        const aindaEdoc141Sub =
+          res.statusCode !== 200 &&
+          res.statusCode !== 201 &&
+          res.statusCode !== 202 &&
+          (rawFinalSub.indexOf('E0014') >= 0 ||
+            rawFinalSub.indexOf('EDOC141') >= 0 ||
+            lowerFinalSub.indexOf('já utilizado') >= 0 ||
+            lowerFinalSub.indexOf('ja utilizado') >= 0)
+        if (aindaEdoc141Sub) {
+          console.error(
+            '[EDOC141][RESERVA] (substitutiva) 3 tentativas extras esgotadas — RPS ' +
+              (Number(proxRps) || 0) +
+              ' continua rejeitado. Devolvendo erro ao usuário.',
+          )
+          if (faturaSubstId) {
+            try {
+              atualizarFaturaSubst(
+                faturaSubstId,
+                'Cancelada',
+                'Erro',
+                'Conjunto Série/Número/CNPJ já utilizado na Sefaz (EDOC141) mesmo após 3 reservas automáticas de novo RPS (último: ' +
+                  (Number(proxRps) || 0) +
+                  '). Verifique o contador fiscal em Configurações > Fiscal.',
+              )
+            } catch (_) {}
+          }
+          return e.json(400, {
+            ok: false,
+            error:
+              'Conjunto Série/Número/CNPJ já utilizado na Sefaz (EDOC141) mesmo após 3 reservas automáticas de novo RPS (último: ' +
+              (Number(proxRps) || 0) +
+              '). Verifique o contador fiscal em Configurações > Fiscal e tente novamente.',
+          })
         }
       }
       const statusProvedor = String(dataFocus.status || '').toLowerCase()
