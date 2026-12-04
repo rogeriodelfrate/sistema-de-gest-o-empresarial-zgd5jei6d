@@ -5,8 +5,8 @@
 // (sem prefixo), e o middleware $apis.requireAuth do PocketBase exige o formato
 // "Bearer <token>" — rotas com esse gate rejeitam a chamada com 401
 // "requires valid record authorization token". O padrão correto (comprovado em produção
-// pela rota /backend/v1/despesas/comprovante/ler, ComprovanteBaixaSection.tsx e
-// despesasCampoService.ts) é fetch manual com `Authorization: Bearer ${pb.authStore.token}`.
+// por ComprovanteBaixaSection.tsx e demais serviços deste projeto) é fetch manual
+// com `Authorization: Bearer ${pb.authStore.token}`.
 //
 // USO:
 //   const res = await authedSend<TipoResposta>('/backend/v1/fiscal/nfse/substitutiva', {

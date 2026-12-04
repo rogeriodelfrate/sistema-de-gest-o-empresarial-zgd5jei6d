@@ -5,8 +5,8 @@ import { resolveBackendBaseUrl } from '@/lib/backendUrlRuntime'
 // ————————————————————————————————————————————————————————————————
 // DTOs rígidos — Lançamento de Despesas em campo (módulo Operacional).
 // Sem any. Fonte de verdade: coleção expense_entries (migration
-// 1786695800001) e rota /backend/v1/despesas/campos/ler (hook
-// route_comprovante_ler_despesa.js, agente nativo Leitor de Comprovantes).
+// 1786695800001). A leitura do cupom é 100% local no navegador
+// (src/lib/qrcode.ts — QR da NFC-e, zero IA).
 // ————————————————————————————————————————————————————————————————
 
 export const DESPESA_CATEGORIAS = [
@@ -85,23 +85,12 @@ export interface ExpenseEntry {
   vinculo_proposta: string | null
   vinculo_outro_texto: string
   comprovante_foto: string
-  comprovante_leitura_json: string | null
   status: DespesaStatus
   created: string
   /** Aprovação pelo gestor (peça 2) — gravados server-side pelo hook. */
   aprovada_por: string | null
   aprovada_em: string | null
   reembolso: boolean | null
-}
-
-export interface LeituraComprovante {
-  valor: number | null
-  data_despesa: string | null
-  estabelecimento: string | null
-  forma_pagamento: string | null
-  confianca: string | null
-  observacoes: string | null
-  campos_nao_lidos: string[] | null
 }
 
 /** Payload de gravação — exatamente os campos da coleção. Fluxo com foto:
@@ -119,42 +108,8 @@ export interface DespesaCreatePayload {
   vinculo_outro_texto: string
 }
 
-interface ComprovanteLerResponse {
-  valor: number | null
-  data_despesa: string | null
-  estabelecimento: string | null
-  forma_pagamento: string | null
-  confianca: string | null
-  observacoes: string | null
-  campos_nao_lidos: string[] | null
-}
-
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
-}
-
-/** Parse defensivo do cache de leitura gravado na coleção. */
-export function parseLeituraJson(raw: string | null | undefined): LeituraComprovante | null {
-  if (!raw) return null
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed)) return null
-    const num = (v: unknown): number | null => (typeof v === 'number' && isFinite(v) ? v : null)
-    const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
-    const arr = (v: unknown): string[] | null =>
-      Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null
-    return {
-      valor: num(parsed['valor']),
-      data_despesa: str(parsed['data_despesa']),
-      estabelecimento: str(parsed['estabelecimento']),
-      forma_pagamento: str(parsed['forma_pagamento']),
-      confianca: str(parsed['confianca']),
-      observacoes: str(parsed['observacoes']),
-      campos_nao_lidos: arr(parsed['campos_nao_lidos']),
-    }
-  } catch {
-    return null
-  }
 }
 
 function isCategoria(v: unknown): v is DespesaCategoria {
@@ -194,7 +149,6 @@ export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | nul
     vinculo_proposta: optStr(raw['vinculo_proposta']),
     vinculo_outro_texto: str(raw['vinculo_outro_texto']),
     comprovante_foto: str(raw['comprovante_foto']),
-    comprovante_leitura_json: optStr(raw['comprovante_leitura_json']),
     status: isStatus(status) ? status : 'lancada',
     created: str(raw['created']),
     aprovada_por: optStr(raw['aprovada_por']),
@@ -212,68 +166,7 @@ export function comprovanteFotoUrl(entry: ExpenseEntry, opts?: { thumb?: string 
   })
 }
 
-/** Lê um comprovante por foto usando o agente nativo Leitor de Comprovantes.
- * A foto DEVE estar anexada ao registro (expense comprovante_foto) — a rota
- * lê pela URL pública do arquivo. */
-export async function lerComprovanteDespesa(entryId: string): Promise<LeituraComprovante> {
-  const dados = await comprovanteLerRequest({ despesa_id: entryId, force: true })
-  return normalizarLeitura(dados)
-}
-
-/** Lê o comprovante DIRETO pela foto (data URL da captura), sem precisar de
- * registro salvo antes — mesmo padrão da rota irmã /frota/km/ler-painel.
- * Assim a leitura automática acontece na hora da foto, antes de o usuário
- * preencher qualquer campo. */
-export async function lerComprovantePorFoto(dataUrl: string): Promise<LeituraComprovante> {
-  if (!dataUrl) throw new Error('Foto do comprovante não informada para a leitura')
-  const dados = await comprovanteLerRequest({ image_url: dataUrl, force: true })
-  return normalizarLeitura(dados)
-}
-
-function normalizarLeitura(dados: ComprovanteLerResponse): LeituraComprovante {
-  return {
-    valor: typeof dados.valor === 'number' && isFinite(dados.valor) ? dados.valor : null,
-    data_despesa: typeof dados.data_despesa === 'string' ? dados.data_despesa : null,
-    estabelecimento: typeof dados.estabelecimento === 'string' ? dados.estabelecimento : null,
-    forma_pagamento: typeof dados.forma_pagamento === 'string' ? dados.forma_pagamento : null,
-    confianca: typeof dados.confianca === 'string' ? dados.confianca : null,
-    observacoes: typeof dados.observacoes === 'string' ? dados.observacoes : null,
-    campos_nao_lidos: Array.isArray(dados.campos_nao_lidos)
-      ? dados.campos_nao_lidos.filter((x): x is string => typeof x === 'string')
-      : null,
-  }
-}
-
-interface ComprovanteLerBody {
-  despesa_id?: string
-  image_url?: string
-  force?: boolean
-}
-
-async function comprovanteLerRequest(body: ComprovanteLerBody): Promise<ComprovanteLerResponse> {
-  const baseUrl = await resolveBackendBaseUrl()
-  const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
-  let res: Response
-  try {
-    res = await fetch(`${baseUrl}/backend/v1/despesas/comprovante/ler`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: token,
-      },
-      body: JSON.stringify(body),
-    })
-  } catch {
-    throw new Error('Falha de conexão ao ler o comprovante — preencha os dados manualmente')
-  }
-  if (!res.ok) {
-    const txt = await res.text().catch(() => '')
-    throw new Error(`Falha na leitura (${res.status}): ${txt.slice(0, 140)}`)
-  }
-  return (await res.json()) as ComprovanteLerResponse
-}
-
-/** Cria a despesa (sem foto). Foto e leitura são anexados depois,
+/** Cria a despesa (sem foto). Foto é anexada depois,
  * porque o arquivo precisa do id do registro.
  * createRule exige @request.body.usuario = auth.id; status é obrigatório
  * no schema (inicia 'lancada'). */

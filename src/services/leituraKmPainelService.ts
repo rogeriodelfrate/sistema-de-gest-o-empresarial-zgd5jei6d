@@ -1,9 +1,8 @@
 // ————————————————————————————————————————————————————————————————
 // Frota — leitura do km do painel do veículo por foto.
-// Mesmo motor de leitura por foto do sistema (agente nativo
-// 'leitor-comprovantes', rota irmã /backend/v1/despesas/comprovante/ler).
-// Extensão por nova rota (route_km_painel_ler.js) — motor não é duplicado,
-// hooks validados não são alterados. DTOs rígidos, sem any.
+// Rota dedicada /backend/v1/frota/km/ler-painel (route_km_painel_ler.js) —
+// motor de leitura por foto próprio, não compartilhado.
+// DTOs rígidos, sem any.
 // ————————————————————————————————————————————————————————————————
 
 import pb from '@/lib/pocketbase/client'
