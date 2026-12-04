@@ -3,11 +3,34 @@ import path from 'node:path'
 
 /**
  * Pré-build:
+ * 0. Executa scripts/repair-conflicts.mjs --apply (reparo determinístico de
+ *    conflitos de merge em pocketbase/hooks — fail-fast: se a sintaxe do
+ *    resultado for inválida, nada é gravado e o build aborta).
  * 1. Sincroniza src/lib/appVersion.ts (módulo GERADO — fonte única de versão) com package.json
  * 2. Gera public/version.json (consumido pelo pwa-register p/ detectar versão remota)
  * 3. Gera public/backend-config.json (consumido por backendUrlRuntime.ts em runtime)
  * 4. Injeta a versão em public/sw.js e public/index.html (sem hardcode manual)
  */
+
+async function repairConflicts() {
+  const { execFileSync } = await import('node:child_process')
+  console.log('[prebuild-sync] Executando reparo de conflitos (repair-conflicts.mjs)…')
+  try {
+    const out = execFileSync(process.execPath, ['scripts/repair-conflicts.mjs', '--apply'], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    process.stdout.write(out)
+    console.log('[prebuild-sync] Reparo de conflitos: OK.')
+  } catch (err) {
+    // Fail-fast: o repair-conflicts sai com código 1 se o resultado ficar com
+    // sintaxe inválida (nada quebrado é gravado nem buildado).
+    process.stdout.write(err.stdout || '')
+    process.stderr.write(err.stderr || String(err))
+    console.error('[prebuild-sync] Reparo de conflitos FALHOU — build abortado.')
+    process.exit(1)
+  }
+}
 
 async function prebuildSync() {
   // Cobertura 3 layouts: o dump dos 3 modelos já foi gravado em
@@ -62,4 +85,5 @@ export const APP_VERSION = '${version}'
   console.log(`[prebuild-sync] Versão sincronizada: ${version}`)
 }
 
+repairConflicts()
 prebuildSync()

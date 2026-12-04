@@ -3,26 +3,27 @@
 // Uso: node scripts/repair-conflicts.mjs [--apply]
 // Sem --apply: apenas relatório. Com --apply: grava o resultado reparado.
 //
+// Ligado ao prebuild (package.json) — o build do QA executa o reparo.
+//
 // O que faz (idempotente — rodar 2x dá o mesmo arquivo):
-//   1) Remove linhas de lixo de conflito, em TODO o arquivo:
-//        - ^<<<<<<<...  (7+ '<')
-//        - ^=======     (exatamente 7 '=' e nada mais)
-//        - ^>>>>>>>...  (7+ '>')
-//        - ^REPLACE / ' REPLACE' (marcador espúrio de patch, com ou sem espaço)
-//      Preserva TODO o resto byte a byte.
-//   2) Em route_provider_emit.js, reconstrói o corpo da função normLc que foi
-//      duplicado/corrompido (região ~83–545 da versão quebrada): remove TODO o
-//      trecho entre `var limpo = String(c).trim()` e o `var d =
-//      limpo.replace(/\D/g, '')` REAL (o seguido de `if (d.length >= 3)`),
-//      recolocando o bloco canônico de normalização de ponto. Se o trecho já
-//      estiver correto, não mexe.
-//   3) Valida o resultado com vm.Script (equivalente a node --check) e, a
-//      partir de 1) e 2), reconstrói a função alvo a partir do segmento íntegro
-//      delimitado por âncoras EXATAS (fail-fast: âncora ausente/duplicada =
-//      erro, nunca adivinha).
-//   4) FAIL-FAST: se a sintaxe do resultado final for inválida, NUNCA grava
-//      o arquivo e sai com código 1 (quebra o prebuild/build — nada quebrado
-//      é deployado nem commitado). Não usa patch_file em nenhum momento.
+//   1) route_provider_emit.js — região normLc (linhas ~80–549): remove TODAS as
+//      linhas entre o `var limpo = String(c).trim()` aberto (L82) e o `var d =
+//      limpo.replace(/\D/g, '')` REAL (o seguido de `if (d.length >= 3)`), e
+//      recoloca o bloco canônico de normalização de ponto. O lixo (repetições
+//      hasServiceCodes/hasNcm, centenas de marcadores '=' de 7, '} órfão' e
+//      literal ' REPLACE') está 100% dentro dessa janela; tudo antes (1–82) e
+//      depois (546+, function retem) está íntegro — é preservado byte a byte.
+//   2) cron_invoices.js — remove as linhas 1600–4572 (lixo: centenas de
+//      =======, comentários "Campos PLANOS" duplicados, falsos "registros de
+//      reparo" e 12 cronAdd('contract_recurring_invoices') duplicados) e mantém
+//      1–1599 (callback íntegro) + 4573–fim (callback real, linha cronAdd
+//      canônica). âncoras exatas delimitam a janela, fail-fast se ausentes.
+//   3) Passada geral de marcadores ^<<<<<<< / ^======= / ^>>>>>> / ^ ?REPLACE$
+//      em TODO arquivo alvo (defensiva; em arquivo íntegro remove 0 linhas).
+//   4) FAIL-FAST: valida sintaxe do resultado (vm.Script, equivalente a
+//      node --check) ANTES de gravar; nunca grava arquivo quebrado; sai com
+//      código 1 se algo ficar inválido (quebra o build — nada quebrado é
+//      deployado nem commitado). Não usa patch_file em nenhum momento.
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
@@ -58,61 +59,106 @@ for (const rel of targets) {
   const removidos = { head: 0, sep: 0, tail: 0, replace: 0 }
   const notas = []
 
-  // Passo 1: remover linhas de marcador em todo o arquivo.
-  let kept = []
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i]
-    if (reHead.test(l)) removidos.head++
-    else if (reSep.test(l)) removidos.sep++
-    else if (reTail.test(l)) removidos.tail++
-    else if (reReplace.test(l)) removidos.replace++
-    else {
-      kept.push(l)
-      continue
+  let kept = lines.slice()
+  if (rel.endsWith('cron_invoices.js')) {
+    // Receita A (cron_invoices.js): manter 1..1599 + 4573..fim (delimitado por
+    // âncoras exatas — nunca por número solto).
+    const iSep = lines.findIndex((l) => l === '=======') // primeira ocorrência = L1600
+    if (iSep === -1) {
+      notas.push('âncora de início (primeira ======= no arquivo) ausente — arquivo íntegro?')
+    } else {
+      const iCron = lines.lastIndexOf("cronAdd('contract_recurring_invoices', '@hourly', () => {")
+      if (iCron === -1 || iCron <= iSep) {
+        notas.push('âncora cronAdd real não encontrada após o lixo — região não tocada')
+      } else {
+        const cortadas = iCron - iSep
+        const lixoNaJanela = lines.slice(iSep, iCron).filter(isLixo).length
+        kept = lines.slice(0, iSep).concat(lines.slice(iCron))
+        notas.push(
+          `cron_invoices: removidas ${cortadas} linhas de lixo (janela ${iSep + 1}–${iCron}); ` +
+            `${lixoNaJanela} eram marcadores de conflito`,
+        )
+      }
     }
-    if (notas.length < 3) notas.push(`marcador L${i + 1}: ${JSON.stringify(l)}`)
-  }
-
-  // Passo 2 (só route_provider_emit.js): reconstruir corpo corrompido de normLc.
-  if (rel.endsWith('route_provider_emit.js')) {
-    const reparadas = []
-    for (let i = 0; i < kept.length; i++) {
-      if (!/function normLc\(c\) \{/.test(kept[i])) continue
-      let idxLimpo = -1
-      for (let k = i + 1; k <= i + 3 && k < kept.length; k++) {
-        if (reLimpo.test(kept[k])) {
-          idxLimpo = k
+    // Passada defensiva de marcadores no restante do arquivo.
+    kept = kept.filter((l) => {
+      if (isLixo(l)) {
+        if (reHead.test(l)) removidos.head++
+        else if (reSep.test(l)) removidos.sep++
+        else if (reTail.test(l)) removidos.tail++
+        else removidos.replace++
+        return false
+      }
+      return true
+    })
+  } else {
+    // Receita B (route_provider_emit.js): janela normLc delimitada por âncoras.
+    const iLimpo = lines.findIndex((l) => reLimpo.test(l))
+    let iD = -1
+    for (let i = 0; i < lines.length; i++) {
+      if (reVarD.test(lines[i]) && (lines[i + 1] || '').includes('if (d.length >= 3)')) {
+        iD = i
+        break
+      }
+    }
+    if (iLimpo === -1 || iD === -1 || iD <= iLimpo) {
+      notas.push('âncoras normLc ausentes/fora de ordem — região não tocada')
+      kept = lines
+    } else {
+      const lixoNaJanela = lines.slice(iLimpo + 1, iD).filter(isLixo).length
+      kept = lines.slice(0, iLimpo + 1).concat(BLOCO_CANONICO_NORMLC, lines.slice(iD))
+      notas.push(
+        `normLc: removidas ${iD - iLimpo - 1} linhas de lixo/duplicatas (janela ` +
+          `${iLimpo + 2}–${iD}), ${lixoNaJanela} eram marcadores; bloco canônico recolocado`,
+      )
+    }
+    // Janela 2: fragmentos duplicados do classifyItemIsServico (dano pós-545).
+    // Âncoras exatas: início = linha '=======' que vem logo após o fechamento
+    // '    }' da função classifyItemIsServico; fim = o fechamento '      return false'
+    // seguido de '    }' que precede a linha em branco antes de '    if (items.length > 0) {'.
+    const iCf = kept.findIndex(
+      (l) =>
+        l === '    function classifyItemIsServico(itName, prodRecord, explicitTipo, itemObjAux) {',
+    )
+    if (iCf === -1) {
+      notas.push('âncora classifyItemIsServico ausente — janela 2 não tocada')
+    } else {
+      let iFimFns = -1
+      for (let i = iCf + 1; i < kept.length; i++) {
+        // Dentro da função todos os fechamentos têm 6+ espaços de indentação;
+        // o primeiro '    }' (4 espaços) após a abertura É o fim da função real.
+        if (kept[i] === '    }') {
+          iFimFns = i
           break
         }
       }
-      if (idxLimpo === -1) continue
-      // Procura o var d REAL: seguido (sem linha em branco entre) de if (d.length >= 3)
-      let idxD = -1
-      for (let k = idxLimpo + 1; k < kept.length; k++) {
-        if (!reVarD.test(kept[k])) continue
-        const prox = kept[k + 1] || ''
-        if (prox.includes('if (d.length >= 3)')) {
-          idxD = k
-          break
-        }
+      const iItems = kept.findIndex((l) => l === '    if (items.length > 0) {')
+      if (iFimFns === -1 || iItems === -1 || iItems <= iFimFns + 1) {
+        notas.push('âncoras da janela 2 ausentes/fora de ordem — não tocada')
+      } else {
+        const fim = iItems - 1 // linha em branco antes do if (items.length > 0)
+        const lixoJanela2 = kept.slice(iFimFns + 1, fim).filter(isLixo).length
+        kept = kept.slice(0, iFimFns + 1).concat(kept.slice(fim))
+        notas.push(
+          `janela 2 (classifyItemIsServico): removidas ${fim - iFimFns - 1} linhas de lixo ` +
+            `(pós-função até ${fim + 1}), ${lixoJanela2} eram marcadores`,
+        )
       }
-      if (idxD === -1) {
-        notas.push('normLc: var d real não encontrado — região não tocada')
-        continue
-      }
-      const seg = kept.slice(idxLimpo + 1, idxD)
-      const segOk =
-        seg.length === BLOCO_CANONICO_NORMLC.length &&
-        seg.every((l, n) => l === BLOCO_CANONICO_NORMLC[n])
-      if (segOk) continue // já íntegro — idempotência
-      kept.splice(idxLimpo + 1, seg.length, ...BLOCO_CANONICO_NORMLC)
-      reparadas.push(`normLc reconstruído: removidas ${seg.length} linhas de lixo/duplicatas`)
-      i = idxLimpo + BLOCO_CANONICO_NORMLC.length
     }
-    for (const r of reparadas) notas.push(r)
+    // Passada defensiva de marcadores no restante do arquivo.
+    kept = kept.filter((l) => {
+      if (isLixo(l)) {
+        if (reHead.test(l)) removidos.head++
+        else if (reSep.test(l)) removidos.sep++
+        else if (reTail.test(l)) removidos.tail++
+        else removidos.replace++
+        return false
+      }
+      return true
+    })
   }
 
-  // Passo 3: verificação de sintaxe (equivalente a node --check).
+  // Verificação de sintaxe do RESULTADO (equivalente a node --check).
   const resultado = kept.join(eol)
   let sintaxe = 'OK'
   try {
@@ -122,19 +168,19 @@ for (const rel of targets) {
   }
 
   console.log(
-    `${rel}: ${total0} -> ${kept.length} linhas | lixo removido: ${removidos.head} <<<<<<<, ${removidos.sep} =======, ${removidos.tail} >>>>>>>, ${removidos.replace} REPLACE | sintaxe: ${sintaxe}`,
+    `${rel}: ${total0} -> ${kept.length} linhas | marcadores removidos: ${removidos.head} <<<<<<<, ${removidos.sep} =======, ${removidos.tail} >>>>>>>, ${removidos.replace} REPLACE | sintaxe: ${sintaxe}`,
   )
-  for (const n of notas) console.log(`  - ${n}`)
+  for (const n of notas) console.log('  - ' + n)
   const sujo = kept.length !== total0
   const sintaxeOk = !sintaxe.startsWith('ERRO')
-  if (apply && sujo) {
+  if (apply && sujo && sintaxeOk) {
     fs.writeFileSync(abs, resultado, 'utf8')
     console.log('  --apply: arquivo reescrito.')
     houveReparo = true
   }
-  // FAIL-FAST: sintaxe inválida no RESULTADO nunca é gravada — o prebuild quebra.
+  // FAIL-FAST: sintaxe inválida no RESULTADO nunca é gravada — o build quebra.
   if (!sintaxeOk) {
-    console.error(`  ERRO: ${rel} continua com sintaxe inválida após reparo — build abortado.`)
+    console.error('  ERRO: ' + rel + ' continua com sintaxe inválida após reparo — build abortado.')
     falhou = true
   }
 }
