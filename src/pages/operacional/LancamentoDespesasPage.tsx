@@ -5,8 +5,8 @@ import {
   Camera,
   CheckCircle2,
   Loader2,
+  QrCode,
   Receipt,
-  RefreshCw,
   X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -26,7 +26,13 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { formatCurrency } from '@/lib/formatters'
-import { comprimirImagemParaArquivo, comprimirImagemParaDataUrl } from '@/lib/imagem'
+import { comprimirImagemParaArquivo } from '@/lib/imagem'
+import {
+  lerDadosNfceDeImagem,
+  formatarCnpj,
+  type DadosNotaQr,
+  type LeituraQrResultado,
+} from '@/lib/qrcode'
 import {
   Dialog,
   DialogContent,
@@ -45,7 +51,6 @@ import {
   anexarFotoDespesa,
   comprovanteFotoUrl,
   criarDespesaViaGuard,
-  lerComprovantePorFoto,
   listarMinhasDespesas,
   useDespesaOsOptions,
   useDespesaPropostaOptions,
@@ -55,7 +60,6 @@ import {
   type DespesaPropostaOption,
   type DespesaVinculo,
   type ExpenseEntry,
-  type LeituraComprovante,
 } from '@/services/despesasCampoService'
 import {
   AlertDialog,
@@ -69,10 +73,12 @@ import {
 
 // ————————————————————————————————————————————————————————————————
 // Lançamento de Despesas — módulo Operacional (uso mobile em campo).
-// Fluxo: foto opcional do cupom → leitura pelo agente nativo
-// "Leitor de Comprovantes" pré-preenche valor/data/estabelecimento →
-// usuário confere/corrige → "Confirmar leitura" grava a despesa.
-// Sem foto, o lançamento é manual. A gravação NUNCA é automática.
+// Fluxo (v0.0.920): foto opcional do cupom → o QR Code da NFC-e é lido
+// LOCALMENTE no navegador (src/lib/qrcode.ts — sem IA, sem custo) e
+// pré-preenche valor/data/CNPJ/chave → usuário confere/corrige →
+// "Confirmar leitura" grava a despesa. A foto fica SOMENTE como anexo
+// informativo (nada é lido do conteúdo impresso). Sem QR NFC-e ou sem
+// foto, o lançamento é manual. A gravação NUNCA é automática.
 // ————————————————————————————————————————————————————————————————
 
 const VINCULO_LABELS: Record<DespesaVinculo, string> = {
@@ -126,27 +132,18 @@ const DespesaForm: React.FC<{
 
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [photoUrl, setPhotoUrl] = useState<string>('')
-  const [reading, setReading] = useState(false)
-  const [lendoAuto, setLendoAuto] = useState(false)
+  const [lendoQr, setLendoQr] = useState(false)
+  const [leitura, setLeitura] = useState<LeituraQrResultado | null>(null)
   const [saving, setSaving] = useState(false)
-  const [leitura, setLeitura] = useState<LeituraComprovante | null>(null)
   const [lancamentoAberto, setLancamentoAberto] = useState<ExpenseEntry | null>(null)
-  // Erro da leitura exibido DENTRO do formulário (regra do projeto:
-  // erros de endpoint aparecem no contexto, não só em toast).
+  // Atenção exibida DENTRO do formulário (regra do projeto: erros aparecem
+  // no contexto, não só em toast). Uso atual: foto não anexada ao gravar.
   const [erroLeitura, setErroLeitura] = useState<string>('')
   // Comprovante ampliado (preview na hora da captura)
   const [comprovanteAberto, setComprovanteAberto] = useState<{
     url: string
     titulo: string
   } | null>(null)
-
-  const leituraVazia = Boolean(
-    leitura &&
-    leitura.valor === null &&
-    !leitura.data_despesa &&
-    !leitura.estabelecimento &&
-    !leitura.forma_pagamento,
-  )
 
   const podeConfirmar = Boolean(categoria && valor && data && vinculo)
   const podeConfirmarVinculo =
@@ -158,30 +155,30 @@ const DespesaForm: React.FC<{
           ? Boolean(outroTexto.trim())
           : true
 
-  // Captura/seleção da foto: preview imediato + leitura automática pelo
-  // agente nativo (mesma rota irmã do km do painel — data URL direto, sem
-  // criar registro antes). Falha de leitura NUNCA bloqueia o lançamento:
-  // o usuário segue manualmente com a foto anexada no salvamento.
-  const lerFotoAutomatico = async (file: File) => {
-    setLendoAuto(true)
-    setErroLeitura('')
+  // Aplica os dados lidos do QR ao formulário. Campos ausentes ficam como
+  // estão/para digitação — nunca inventa valor.
+  const aplicarDadosQr = (d: DadosNotaQr) => {
+    if (d.valorTotal !== null) setValor(String(d.valorTotal).replace('.', ','))
+    if (d.dataEmissao) setData(d.dataEmissao)
+    if (d.cnpj && !descricao) setDescricao(formatarCnpj(d.cnpj))
+  }
+
+  // Captura/seleção da foto: preview imediato + leitura do QR Code da NFC-e
+  // 100% local (sem IA, sem custo). Falha de leitura NUNCA bloqueia o
+  // lançamento: o usuário segue manualmente com a foto anexada no salvamento.
+  const lerQrDaFoto = async (file: File) => {
+    setLendoQr(true)
     try {
-      // Compressão ANTES do envio (correção do 413 "Request body is too
-      // large"): a foto em resolução cheia do celular estourava o limite
-      // da API de IA. Canvas: maior borda ≤1600px, JPEG ~0.75.
-      const dataUrl = await comprimirImagemParaDataUrl(file)
-      const dados = await lerComprovantePorFoto(dataUrl)
-      setLeitura(dados)
-      if (dados.valor !== null) setValor(String(dados.valor).replace('.', ','))
-      if (dados.data_despesa) setData(dados.data_despesa)
-      if (dados.estabelecimento && !descricao) setDescricao(dados.estabelecimento)
-      toast({ title: 'Comprovante lido — confira os dados antes de confirmar' })
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setErroLeitura(msg)
-      // Sem toast aqui: o quadro vermelho dentro do form já mostra o detalhe
+      // Mesma compressão de sempre (1600px JPEG) — o QR sobrevive a ela.
+      const resultado = await lerDadosNfceDeImagem(file)
+      setLeitura(resultado)
+      if (resultado.tipo === 'nfce') {
+        aplicarDadosQr(resultado.dados)
+        toast({ title: 'QR Code da NFC-e lido — confira os dados antes de confirmar' })
+      }
+      // 'outro'/'nenhum': aviso em quadro dentro do form (abaixo), segue manual.
     } finally {
-      setLendoAuto(false)
+      setLendoQr(false)
     }
   }
 
@@ -191,32 +188,8 @@ const DespesaForm: React.FC<{
     setPhotoFile(file)
     setPhotoUrl(URL.createObjectURL(file))
     setLeitura(null)
-    setErroLeitura('')
-    void lerFotoAutomatico(file)
+    void lerQrDaFoto(file)
     e.target.value = ''
-  }
-
-  const lerFoto = async () => {
-    if (!photoFile) return
-    setReading(true)
-    setErroLeitura('')
-    try {
-      // Leitura direta pela foto (data URL comprimido), sem exigir campos
-      // preenchidos nem criar registro antes — mesmo padrão da rota irmã do km.
-      const dataUrl = await comprimirImagemParaDataUrl(photoFile)
-      const dados = await lerComprovantePorFoto(dataUrl)
-      setLeitura(dados)
-      if (dados.valor !== null) setValor(String(dados.valor).replace('.', ','))
-      if (dados.data_despesa) setData(dados.data_despesa)
-      if (dados.estabelecimento && !descricao) setDescricao(dados.estabelecimento)
-      toast({ title: 'Comprovante lido — confira os dados antes de confirmar' })
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setErroLeitura(msg)
-      // Sem toast duplicado: o quadro vermelho dentro do form já detalha
-    } finally {
-      setReading(false)
-    }
   }
 
   const montarPayload = (): DespesaCreatePayload | null => {
@@ -255,14 +228,11 @@ const DespesaForm: React.FC<{
       const resultado = await criarDespesaViaGuard(
         lancamentoAberto ? { ...payload, despesa_id: lancamentoAberto.id } : payload,
       )
-      // A foto do comprovante grava SEMPRE que existe — manual ou leitura,
-      // com ou sem despesa provisória (correção estrutural: lançamento
-      // manual antes perdia a foto; registro sem comprovante não é
-      // conferível pelo gestor).
+      // A foto do comprovante grava SEMPRE que existe — anexo informativo
+      // (nunca é lida: leitura de conteúdo é só pelo QR Code, local).
       if (photoFile) {
         try {
-          // Anexo TAMBÉM comprimido: a releitura futura pela URL do arquivo
-          // (rota lê o anexo da despesa) volta a caber no limite da IA.
+          // Anexo comprimido (padrão do projeto: 1600px, JPEG 0.75).
           await anexarFotoDespesa(resultado.id, await comprimirImagemParaArquivo(photoFile))
         } catch (fotoErr) {
           // Foto falhou: a despesa fica gravada (dados não se perdem) e o
@@ -297,7 +267,6 @@ const DespesaForm: React.FC<{
     setPhotoFile(null)
     setPhotoUrl('')
     setLeitura(null)
-    setErroLeitura('')
   }
 
   const limpar = () => {
@@ -335,12 +304,12 @@ const DespesaForm: React.FC<{
           className="w-full min-h-[44px] text-sm font-semibold border-dashed"
           onClick={() => document.getElementById('despesa-foto-input')?.click()}
         >
-          {lendoAuto ? (
+          {lendoQr ? (
             <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
           ) : (
             <Camera className="h-4 w-4 mr-1.5 text-teal-700" />
           )}
-          {lendoAuto ? 'Lendo comprovante…' : 'Anexar foto do cupom/nota (opcional)'}
+          {lendoQr ? 'Procurando QR Code…' : 'Anexar foto do cupom/nota (opcional)'}
         </Button>
       ) : (
         <div className="flex items-center gap-2">
@@ -363,9 +332,7 @@ const DespesaForm: React.FC<{
           <div className="flex-1 text-[11px] text-slate-500">
             {photoFile?.name || 'Cupom anexado'}
             <div className="text-[10px] text-slate-400">
-              {lendoAuto
-                ? 'Lendo os dados do cupom…'
-                : 'Toque na imagem para ampliar · botão abaixo para reler'}
+              {lendoQr ? 'Procurando o QR Code da NFC-e…' : 'Toque na imagem para ampliar'}
             </div>
           </div>
           <Button
@@ -373,15 +340,15 @@ const DespesaForm: React.FC<{
             size="sm"
             variant="outline"
             className="min-h-[44px] text-[11px] font-semibold"
-            disabled={reading || lendoAuto}
-            onClick={lerFoto}
+            disabled={lendoQr}
+            onClick={() => photoFile && void lerQrDaFoto(photoFile)}
           >
-            {reading || lendoAuto ? (
+            {lendoQr ? (
               <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
             ) : (
-              <RefreshCw className="h-3.5 w-3.5 mr-1 text-teal-700" />
+              <QrCode className="h-3.5 w-3.5 mr-1 text-teal-700" />
             )}
-            {reading || lendoAuto ? 'Lendo…' : leitura ? 'Reler' : 'Ler cupom'}
+            {leitura ? 'Reler QR' : 'Ler QR'}
           </Button>
           <Button
             type="button"
@@ -396,47 +363,52 @@ const DespesaForm: React.FC<{
         </div>
       )}
 
-      {/* LEITURA AUTOMÁTICA EM ANDAMENTO */}
-      {lendoAuto && (
+      {/* LEITURA DO QR EM ANDAMENTO */}
+      {lendoQr && (
         <div className="flex items-center gap-2 rounded-lg border border-teal-300 bg-teal-50 px-3 py-2.5 text-[11px] font-semibold text-teal-900">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Lendo os dados do cupom pela foto…
+          Procurando o QR Code da NFC-e na foto…
         </div>
       )}
 
-      {/* RESULTADO DA LEITURA */}
-      {leitura && (
+      {/* RESULTADO DA LEITURA DO QR */}
+      {leitura && !lendoQr && (
         <div className="space-y-2">
-          {leituraVazia ? (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 space-y-1">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800">
-                <AlertTriangle className="h-3.5 w-3.5" />
-                Não foi possível ler os dados desta foto
-              </div>
-              <p className="text-[10.5px] text-amber-900">
-                Tente refazer a foto com melhor iluminação/enquadramento ou toque em "Reler". Você
-                também pode concluir o lançamento manualmente — o cupom fica anexado de qualquer
-                forma.
-              </p>
-            </div>
-          ) : (
+          {leitura.tipo === 'nfce' ? (
             <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 space-y-1 text-[11px] text-emerald-900">
               <div className="flex items-center gap-1.5 font-bold">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                Dados lidos do cupom — confira e corrija abaixo
+                Dados lidos do QR Code da NFC-e — confira e corrija abaixo
               </div>
               <p>
                 Valor lido:{' '}
-                <strong>{leitura.valor !== null ? formatCurrency(leitura.valor) : '—'}</strong>
-                {leitura.data_despesa ? (
+                <strong>
+                  {leitura.dados.valorTotal !== null
+                    ? formatCurrency(leitura.dados.valorTotal)
+                    : '—'}
+                </strong>
+                {leitura.dados.dataEmissao ? (
                   <>
                     {' '}
-                    · Data lida: <strong>{formatarDataBr(leitura.data_despesa)}</strong>
+                    · Data lida: <strong>{formatarDataBr(leitura.dados.dataEmissao)}</strong>
                   </>
                 ) : null}
-                {leitura.estabelecimento ? <> · Local: {leitura.estabelecimento}</> : null}
+                {leitura.dados.cnpj ? <> · CNPJ: {formatarCnpj(leitura.dados.cnpj)}</> : null}
               </p>
-              {leitura.observacoes && <p className="text-[10.5px]">Obs.: {leitura.observacoes}</p>}
+              <p className="text-[10.5px] break-all">Chave: {leitura.dados.chave}</p>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {leitura.tipo === 'outro'
+                  ? 'O QR Code lido não é de NFC-e'
+                  : 'QR Code de NFC-e não encontrado — preencha manualmente'}
+              </div>
+              <p className="text-[10.5px] text-amber-900">
+                A leitura automática é só para cupons NFC-e com QR Code visível. Preencha valor,
+                data e vínculo manualmente — a foto continua anexada como comprovante.
+              </p>
             </div>
           )}
         </div>
@@ -449,13 +421,9 @@ const DespesaForm: React.FC<{
         >
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-red-800">
             <AlertTriangle className="h-3.5 w-3.5" />
-            Falha ao ler o comprovante
+            Atenção
           </div>
           <p className="text-[10.5px] text-red-900 break-words">{erroLeitura}</p>
-          <p className="text-[10.5px] text-red-800">
-            Você ainda pode concluir o lançamento manualmente — preencha os campos e toque em
-            "Confirmar leitura".
-          </p>
         </div>
       )}
 
