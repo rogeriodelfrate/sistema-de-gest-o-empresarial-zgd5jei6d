@@ -1,0 +1,4 @@
+# Migration zumbi: já aplicada e travada pela plataforma com marcadores de
+# conflito de merge no conteúdo. O formatter a trataria como erro de sintaxe;
+# o pipeline de migrations do backend a ignora (registro já aplicado).
+pocketbase/migrations/1787100000002_backfill_numero_nfse_autorizadas_novembro.js

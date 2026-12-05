@@ -1,11 +1,14 @@
-// 1787100000003: Backfill CORRETIVO do número oficial de NFS-e autorizadas de novembro (2ª rodada).
+// 1787100000003: Backfill COMPLETO do número oficial de NFS-e autorizadas de novembro (rodada de fechamento).
 //
-// Rodada anterior: 1787100000002 aplicou a 1ª passada (faturas de referência única
-// corrigidas — NFS-044→32, REC-0056→30, REC-0057→29) mas ficou parcial:
-//  - faturas-mãe BIPARTIDAS têm numero_provedor = "RECxxx_PRD_...;RECxxx_SRV_..."
-//    e a consulta usava a string inteira com ponto-e-vírgula, que não existe no Focus;
-//  - o arquivo da 1787100000002 ficou corrompido (marcadores de merge) e não pode
-//    ser editado por ser migration aplicada — por isso ESTA migration corretiva.
+// Estado provado (list_migrations + db_query):
+//  - 1787100000002 foi APLICADA (1ª passada corrigiu as referências únicas:
+//    NFS-044→32, REC-0056→30, REC-0057→29) mas o arquivo ficou corrompido com
+//    marcadores de merge e bloqueou o deploy. A plataforma recusa editar/excluir
+//    migração aplicada — o reparo do arquivo acontece por fora (fora do escopo
+//    desta tarefa); a lógica integral foi reconstituída AQUI, nesta migration.
+//  - Esta migration cobre TODAS as faturas autorizadas de novembro com
+//    numero_nfse vazio — inclusive as faturas-mãe BIPARTIDAS cujo
+//    numero_provedor = "RECxxx_PRD_...;RECxxx_SRV_..." fez a 1ª passada falhar.
 //
 // Escopo (restrição do usuário): SOMENTE esta migration — nenhum hook, rota ou tela.
 // A consulta ao Focus é APENAS GET (nunca transmite/emite). Credenciais vindas de
@@ -38,7 +41,7 @@ migrate(
     const token = isProducao
       ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
       : (fs.getString('token_homologacao_focus') || '').trim()
-    if (!token) {
+    if (token === '') {
       console.warn('[NUM_OFICIAL] Backfill abortado: token Focus vazio para o ambiente corrente.')
       return
     }
@@ -155,7 +158,7 @@ migrate(
         offset,
       )
 
-      for (let i = 0; i < lote.length; i++) {
+      for (let i = 0; lote && i < lote.length; i++) {
         const inv = lote[i]
         examinadas++
         // CORREÇÃO (a): numero_provedor pode ter VÁRIAS refs separadas por ';'
@@ -167,15 +170,15 @@ migrate(
           const s = refsBruto[r].trim()
           if (s) refs.push(s)
         }
-        if (!refs.length) continue
+        if (refs.length === 0) continue
         const refsSrv = []
         for (let r = 0; r < refs.length; r++) {
           if (refs[r].indexOf('_SRV') >= 0) refsSrv.push(refs[r])
         }
-        const refsOrdem = refsSrv.length ? refsSrv : refs
+        const refsOrdem = refsSrv.length > 0 ? refsSrv : refs
 
         const numeroOficial = consultarNumeroOficial(refsOrdem)
-        if (!numeroOficial) {
+        if (numeroOficial === '') {
           semNumeroNoProvedor++
           console.warn(
             '[NUM_OFICIAL] Fatura ' +
@@ -190,7 +193,7 @@ migrate(
         // guarda idempotente: grava SÓ quando vazio (a seleção já garante, mas
         // re-checa antes de gravar); divergência loga e NUNCA sobrescreve.
         const atual = (inv.getString('numero_nfse') || '').trim()
-        if (atual && atual !== numeroOficial) {
+        if (atual !== '' && atual !== numeroOficial) {
           console.warn(
             '[NUM_OFICIAL] Divergência na fatura ' +
               (inv.getString('numero') || inv.id) +
@@ -202,7 +205,7 @@ migrate(
           )
           continue
         }
-        if (!atual) {
+        if (atual === '') {
           inv.set('numero_nfse', numeroOficial)
           app.save(inv)
           corrigidas++
@@ -218,7 +221,9 @@ migrate(
         }
 
         // ---- reprocessa o lançamento contábil correspondente ----
-        // CORREÇÃO (b): filtro tipo = "servico" — o backfill só toca em nota de serviço.
+        // CORREÇÃO (b): filtro tipo = "servico" — o backfill só toca em nota de
+        // serviço (padrão contabCanceladasService: o lançamento-sistema com
+        // numero_nota REC-xxxx da fatura-mãe não é o lançamento da nota).
         let lancs = []
         try {
           lancs = app.findRecordsByFilter(
@@ -250,7 +255,7 @@ migrate(
         }
       }
 
-      offset += lote.length
+      offset += lote ? lote.length : 0
     } while (lote && lote.length === pagina)
 
     console.log(
