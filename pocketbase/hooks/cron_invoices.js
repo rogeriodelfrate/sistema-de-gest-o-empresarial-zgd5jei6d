@@ -5079,6 +5079,48 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           $app.save(freshFs)
         } catch (_) {}
 
+        // v0.0.949 NUM_OFICIAL: capturar o número oficial da NFS-e Nacional do respData
+        // (mesma guarda idempotente de route_nfe_consultar.js) — antes o cron gravava
+        // só status + numero_rps e a fatura ficava Emitida SEM número oficial.
+        // (aqui dentro: sem require/gets global — JSVM não cruza arquivos)
+        try {
+          const numNfseOficialCron = String(
+            (respData && (respData.numero_nfse || respData.numero)) || '',
+          ).trim()
+          if (numNfseOficialCron) {
+            const atualOficialCron = String(invoice.getString('numero_nfse') || '').trim()
+            if (!atualOficialCron) {
+              invoice.set('numero_nfse', numNfseOficialCron)
+              console.log(
+                '[NUM_OFICIAL] (rotina NFS-e) fatura ' +
+                  invoice.getString('numero') +
+                  ' recebeu numero oficial NFS-e ' +
+                  numNfseOficialCron +
+                  ' gravado no sucesso da transmissao.',
+              )
+            } else if (atualOficialCron !== numNfseOficialCron) {
+              console.warn(
+                '[NUM_OFICIAL] (rotina NFS-e) fatura ' +
+                  invoice.getString('numero') +
+                  ' ja tinha numero oficial gravado (' +
+                  atualOficialCron +
+                  '); provedor devolveu ' +
+                  numNfseOficialCron +
+                  ' — mantido o gravado (conferir manualmente).',
+              )
+            }
+          }
+        } catch (errNumOficialCron) {
+          console.warn(
+            '[NUM_OFICIAL] (rotina NFS-e) falha nao-bloqueante ao capturar numero oficial: ' +
+              String(
+                errNumOficialCron && errNumOficialCron.message
+                  ? errNumOficialCron.message
+                  : errNumOficialCron,
+              ),
+          )
+        }
+
         invoice.set('status', 'Emitida')
         invoice.set('provedor', 'focus_nfe')
         invoice.set('numero_provedor', refNota)

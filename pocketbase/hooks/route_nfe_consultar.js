@@ -87,10 +87,12 @@ function __guardaConciliacaoNfseReferenciaInerte(invoice, focusData) {
       .filter(function (n) {
         return !!n
       })
-    // Números esperados pela fatura (RPS alocado na emissão e/ou nº oficial já conciliado)
+    // Números esperados pela fatura (RPS alocado na emissão e/ou nº oficial já conciliado).
+    // v0.0.949: numero_nfse (campo REAL em invoices) substitui numero_nfse_oficial,
+    // que não existe na coleção — a leitura devolvia '' e enfraquecia a guarda.
     const esperados = [
       invoice.getString('numero_rps'),
-      invoice.getString('numero_nfse_oficial'),
+      invoice.getString('numero_nfse'),
       invoice.getString('numero_nfe_oficial'),
     ]
       .map(function (n) {
@@ -1862,8 +1864,8 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
         invoice.getString('status_produto') +
         ' numero_rps=' +
         (invoice.getString('numero_rps') || '') +
-        ' numero_nfse_oficial=' +
-        (invoice.getString('numero_nfse_oficial') || ''),
+        ' numero_nfse=' +
+        (invoice.getString('numero_nfse') || ''),
     )
 
     // Aplicar a MESMA lógica de conciliação da rota de consulta padrão.
@@ -1932,9 +1934,11 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
           .filter(function (n) {
             return !!n
           })
+        // v0.0.949: campo REAL numero_nfse (numero_nfse_oficial não existe em invoices —
+        // leitura devolvia '' e a guarda não via o número oficial já conciliado).
         const esperados = [
           invoice.getString('numero_rps'),
-          invoice.getString('numero_nfse_oficial'),
+          invoice.getString('numero_nfse'),
           invoice.getString('numero_nfe_oficial'),
         ]
           .map(function (n) {
