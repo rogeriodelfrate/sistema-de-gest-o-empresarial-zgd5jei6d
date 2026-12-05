@@ -4218,6 +4218,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set('nota_divisao', 'mae')
       invoice.set('valor_produtos', totalNfeComFrete)
       invoice.set('valor_servicos', totalServicos)
+      // AUDITORIA ESTRUTURAL (v0.0.952): a mãe bipartida NUNCA gravava status_servico/
+      // status_produto — ficava vazio/'Pendente' com as notas já autorizadas no provedor
+      // (causa raiz de NFS-045/REC-0078/REC-066/REC-0058). Grava a situação de CADA bloco.
+      const situacaoSrvMisto = isNfseAutorizadaDirect
+        ? 'Autorizada'
+        : stNfseDirect === 'erro_autorizacao' || stNfseDirect === 'rejeitado'
+          ? 'Rejeitada'
+          : 'Pendente'
+      const situacaoPrdMisto = isNfeAutorizadaDirect
+        ? 'Autorizada'
+        : stNfeDirect === 'erro_autorizacao' || stNfeDirect === 'rejeitado'
+          ? 'Rejeitada'
+          : 'Pendente'
+      const numNfseOficialM = isNfseAutorizadaDirect
+        ? respNfseData?.numero || respNfseData?.numero_nfse || respNfseData?.numero_dps || ''
+        : ''
+      if (isNfseAutorizadaDirect && !numNfseOficialM) {
+        console.error(
+          '[NUM_OFICIAL] NFS-e mista autorizada sem número na resposta — numero_nfse NÃO gravado na mãe. ref=' +
+            refNfseSrv,
+        )
+      }
+      invoice.set('status_servico', situacaoSrvMisto)
+      invoice.set('status_produto', situacaoPrdMisto)
+      if (numNfseOficialM) {
+        invoice.set('numero_nfse', String(numNfseOficialM))
+      }
       // Lançamento financeiro automático para a parte de serviço
       invoice.set('lancamento_financeiro_auto', true)
       invoice.set(
@@ -4286,6 +4313,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfeProd)}/danfe`,
         )
         childPrd.set('status', 'Emitida')
+        childPrd.set('status_produto', situacaoPrdMisto)
         childPrd.set('numero_nfe_oficial', String(nfeNumberingInfo.usedNfeNumero))
         childPrd.set('serie_nfe_oficial', String(nfeNumberingInfo.usedNfeSerie))
         $app.save(childPrd)
@@ -4356,8 +4384,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           `/backend/v1/fiscal/nfe/${encodeURIComponent(refSrvFilhaM)}/danfe`,
         )
         childSrv.set('status', 'Emitida')
+        childSrv.set('status_servico', situacaoSrvMisto)
         childSrv.set('numero_rps', String(nfseNumberingInfo.usedRpsNumero))
         childSrv.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie))
+        if (numNfseOficialM) {
+          childSrv.set('numero_nfse', String(numNfseOficialM))
+        }
         childSrv.set('lancamento_financeiro_auto', true)
         childSrv.set(
           'financeiro_status_detalhe',
@@ -4510,6 +4542,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     ) {
       const refsGrupos = []
       const notasGruposInfo = []
+      // AUDITORIA ESTRUTURAL (v0.0.952): carrega o número oficial da 1ª NFS-e autorizada
+      // do agrupamento para gravar na mãe (antes NUNCA era gravado).
+      let numNfseOficialGrupo = ''
       for (let gi2 = 0; gi2 < gruposSrv.length; gi2++) {
         const gSrv2 = gruposSrv[gi2]
         if (!gSrv2.itens || gSrv2.itens.length === 0) continue
@@ -4601,6 +4636,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         if (gStatus2 === 'autorizado' || gStatus2 === 'emitido' || gStatus2 === 'aprovado') {
           const numNfseOficialG =
             (gData2 && (gData2.numero || gData2.numero_nfse || gData2.numero_dps)) || ''
+          if (!numNfseOficialGrupo) numNfseOficialGrupo = numNfseOficialG
           updateFiscalSettingsAfterSuccess(
             'servico',
             nfseNumberingInfo.usedRpsNumero,
@@ -4656,8 +4692,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             `/backend/v1/fiscal/nfe/${encodeURIComponent(refGrupo2)}/danfe`,
           )
           filhaG.set('status', 'Emitida')
-          if (gStatus2 === 'autorizado' || gStatus2 === 'emitido' || gStatus2 === 'aprovado') {
-            filhaG.set('status_servico', 'Autorizada')
+          const gAutorizada2 =
+            gStatus2 === 'autorizado' || gStatus2 === 'emitido' || gStatus2 === 'aprovado'
+          // AUDITORIA ESTRUTURAL (v0.0.952): filha nova ficava com status_servico VAZIO
+          // quando o grupo ainda processava — grava 'Pendente' explícito e o número oficial.
+          filhaG.set('status_servico', gAutorizada2 ? 'Autorizada' : 'Pendente')
+          const numNfseOficialG =
+            (gData2 && (gData2.numero || gData2.numero_nfse || gData2.numero_dps)) || ''
+          if (numNfseOficialG) {
+            filhaG.set('numero_nfse', String(numNfseOficialG))
+          } else if (gAutorizada2) {
+            console.error(
+              '[NUM_OFICIAL] NFS-e de grupo LC autorizada sem número na resposta — numero_nfse não gravado na filha. ref=' +
+                refGrupo2,
+            )
           }
           filhaG.set('numero_rps', String(nfseNumberingInfo.usedRpsNumero))
           filhaG.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie))
@@ -4746,6 +4794,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set('nota_divisao', 'mae')
       invoice.set('numero_provedor', refsMaeG.join(';'))
       invoice.set('status_servico', autorizadaPrimeiroG ? 'Autorizada' : 'Pendente')
+      // AUDITORIA ESTRUTURAL (v0.0.952): mãe do agrupamento LC 116 grava o número oficial
+      // da 1ª NFS-e autorizada (antes só numero_rps local — numero_nfse ficava vazio).
+      if (numNfseOficialGrupo) {
+        invoice.set('numero_nfse', String(numNfseOficialGrupo))
+      } else if (autorizadaPrimeiroG) {
+        console.error(
+          '[NUM_OFICIAL] NFS-e agrupada LC autorizada sem número na resposta — numero_nfse não gravado na mãe. refs=' +
+            refsGrupos.join(','),
+        )
+      }
       invoice.set(
         'valor_servicos',
         Math.round(
@@ -4966,6 +5024,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       if (gruposEmitSrv && gruposEmitSrv.length > 1) {
         const refsGruposUnico = []
         const notasGruposUnico = []
+        // AUDITORIA ESTRUTURAL (v0.0.952): número oficial da 1ª NFS-e autorizada do bloco.
+        let numNfseOficialBlocoU = ''
         for (let giU = 0; giU < gruposEmitSrv.length; giU++) {
           const gSrvU = gruposEmitSrv[giU]
           if (!gSrvU.itens || gSrvU.itens.length === 0) continue
@@ -5054,6 +5114,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           if (gStatusU === 'autorizado' || gStatusU === 'emitido' || gStatusU === 'aprovado') {
             const numNfseOficialU =
               (gDataU && (gDataU.numero || gDataU.numero_nfse || gDataU.numero_dps)) || ''
+            if (!numNfseOficialBlocoU) numNfseOficialBlocoU = numNfseOficialU
             updateFiscalSettingsAfterSuccess(
               'servico',
               nfseNumberingInfo.usedRpsNumero,
@@ -5112,6 +5173,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         invoice.set('nota_divisao', eraBipartidaU ? 'mae' : 'unica')
         invoice.set('numero_provedor', refsMaeU.join(';'))
         invoice.set('status_servico', autorizadaUltimoU ? 'Autorizada' : 'Pendente')
+        // AUDITORIA ESTRUTURAL (v0.0.952): grava o número oficial autorizado na mãe.
+        if (numNfseOficialBlocoU) {
+          invoice.set('numero_nfse', String(numNfseOficialBlocoU))
+        } else if (autorizadaUltimoU) {
+          console.error(
+            '[NUM_OFICIAL] NFS-e agrupada LC (bloco só de serviços) autorizada sem número na resposta — numero_nfse não gravado. refs=' +
+              refsGruposUnico.join(','),
+          )
+        }
         invoice.set('valor_servicos', valorNotaFinal)
         invoice.set('lancamento_financeiro_auto', true)
         invoice.set(
@@ -5340,6 +5410,18 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       statusProvedor === 'autorizado' ||
       statusProvedor === 'emitido' ||
       statusProvedor === 'aprovado'
+    // AUDITORIA ESTRUTURAL (v0.0.952): número OFICIAL da NFS-e vindo da resposta do
+    // provedor (antes só o numero_rps LOCAL era gravado — numero_nfse ficava vazio).
+    const numNfseOficialResp =
+      isServico && isNotaAutorizadaDirect
+        ? respData?.numero || respData?.numero_nfse || respData?.numero_dps || ''
+        : ''
+    if (isServico && isNotaAutorizadaDirect && !numNfseOficialResp) {
+      console.error(
+        '[NUM_OFICIAL] NFS-e autorizada sem número na resposta (bloco único) — numero_nfse não gravado. ref=' +
+          refFocus,
+      )
+    }
 
     if (isNotaAutorizadaDirect) {
       const numNfseOficial = respData?.numero || respData?.numero_nfse || respData?.numero_dps || ''
@@ -5382,6 +5464,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set('status_servico', situacaoInicial)
       if (activeNumUsado) invoice.set('numero_rps', String(activeNumUsado))
       if (activeSerieUsada) invoice.set('serie_rps', String(activeSerieUsada))
+      if (numNfseOficialResp) {
+        invoice.set('numero_nfse', String(numNfseOficialResp))
+      }
     } else {
       invoice.set('status_produto', situacaoInicial)
       if (activeNumUsado) invoice.set('numero_nfe_oficial', String(activeNumUsado))
@@ -5488,6 +5573,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           targetChildInvoice.set('status_servico', situacaoInicial)
           targetChildInvoice.set('numero_rps', String(activeNumUsado))
           targetChildInvoice.set('serie_rps', String(activeSerieUsada))
+          if (numNfseOficialResp) {
+            targetChildInvoice.set('numero_nfse', String(numNfseOficialResp))
+          }
           targetChildInvoice.set('lancamento_financeiro_auto', true)
           targetChildInvoice.set(
             'financeiro_status_detalhe',
