@@ -6130,6 +6130,144 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         }
       }
 
+      // RODADA v0.0.934 (caso misto CON-006, ESTRUTURAL — espelha o bloco RODADA 4
+      // do cron agendado, que segue PAUSADO): contrato com
+      // incluir_servicos_locacao === true e valor_locacao_mensal > 0 gera DOIS
+      // documentos na mesma competência — NFS-e de serviços (LC 116, ISS só na
+      // base de serviço) + NF-e de locação SEPARADA (-PRD, CFOP 5949/6949 na
+      // origem, item is_locacao — locação NUNCA vira item na NFS-e; regra
+      // Combinados ordem 18 + SV 31/STF). Regra de valores (decisão definitiva
+      // do usuário): o valor_mensal informado no contrato JÁ INCLUI a locação —
+      // NFS-e = valor_mensal - valor_locacao_mensal; NF-e = valor_locacao_mensal.
+      let incluirLocExtraRR = false
+      try {
+        incluirLocExtraRR = contract.getBool('incluir_servicos_locacao') === true
+      } catch (_) {
+        incluirLocExtraRR = false
+      }
+      const vLocExtraRR = incluirLocExtraRR ? valorLocacaoDoContrato(contract) : 0
+      if (incluirLocExtraRR && vLocExtraRR > 0) {
+        const vMensalRR = Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        // 1) Reescala os grupos de serviço (NFS-e) para valor_mensal - locação,
+        //    rateando proporcionalmente entre os itens (o último fecha o centavo).
+        let somaServRR = 0
+        const idxServRR = []
+        for (let gsRR = 0; gsRR < groupsToCreate.length; gsRR++) {
+          if (groupsToCreate[gsRR].tipo === 'servico') {
+            idxServRR.push(gsRR)
+            somaServRR = Math.round((somaServRR + (groupsToCreate[gsRR].valor || 0)) * 100) / 100
+          }
+        }
+        const vServAlvoRR = Math.round(Math.max(vMensalRR - vLocExtraRR, 0) * 100) / 100
+        if (idxServRR.length > 0 && somaServRR > 0 && somaServRR !== vServAlvoRR) {
+          let acumServRR = 0
+          for (let giRR = 0; giRR < idxServRR.length; giRR++) {
+            const grpSRR = groupsToCreate[idxServRR[giRR]]
+            let novoVRR = Math.round((grpSRR.valor / somaServRR) * vServAlvoRR * 100) / 100
+            if (giRR === idxServRR.length - 1) {
+              novoVRR = Math.round((vServAlvoRR - acumServRR) * 100) / 100
+            }
+            acumServRR = Math.round((acumServRR + novoVRR) * 100) / 100
+            const itensSRR = grpSRR.items || []
+            let somaItensSRR = 0
+            for (let iiRR = 0; iiRR < itensSRR.length; iiRR++) {
+              const itRR = itensSRR[iiRR] || {}
+              somaItensSRR +=
+                Number(itRR.subtotal) || (Number(itRR.quantidade) || 1) * (Number(itRR.preco) || 0)
+            }
+            let acumItensRR = 0
+            for (let ijRR = 0; ijRR < itensSRR.length; ijRR++) {
+              const itRR2 = itensSRR[ijRR] || {}
+              const baseRR =
+                Number(itRR2.subtotal) ||
+                (Number(itRR2.quantidade) || 1) * (Number(itRR2.preco) || 0)
+              let vIrr =
+                somaItensSRR > 0 ? Math.round((baseRR / somaItensSRR) * novoVRR * 100) / 100 : 0
+              if (ijRR === itensSRR.length - 1 || somaItensSRR <= 0) {
+                vIrr = Math.round((novoVRR - acumItensRR) * 100) / 100
+              }
+              acumItensRR = Math.round((acumItensRR + vIrr) * 100) / 100
+              itRR2.subtotal = vIrr
+              itRR2.preco = Math.round((vIrr / (Number(itRR2.quantidade) || 1)) * 100) / 100
+            }
+            grpSRR.valor = novoVRR
+          }
+        }
+        // 2) NF-e de locação separada (-PRD) — mesmo formato do bloco do cron.
+        const compAnoMesLocRR = currentMonth.slice(5, 7) + '/' + currentMonth.slice(0, 4)
+        groupsToCreate.push({
+          tipo: 'produto',
+          tipoDoc: 'NF-e',
+          sufixo: '-PRD',
+          items: [
+            {
+              nome: `Locação de equipamentos - Ref. ${compAnoMesLocRR}`,
+              quantidade: 1,
+              preco: vLocExtraRR,
+              subtotal: vLocExtraRR,
+              cfop: (function () {
+                // RODADA v0.0.934 (escopo): run-routine não tem cfopLocacaoRR
+                // (aquele pertence à cópia do cronAdd pausado) — resolve INLINE
+                // (JSVM: helper top-level é invisível no callback), espelhando
+                // cronResolverCfopLocacao: 5949 intra-SP / 6949 interestadual.
+                let ufCliLocRR = ''
+                try {
+                  const cliLocRR = validation.cliente
+                  ufCliLocRR = String(
+                    (cliLocRR && cliLocRR.getString ? cliLocRR.getString('uf') : '') || '',
+                  )
+                    .trim()
+                    .substring(0, 2)
+                    .toUpperCase()
+                } catch (_) {}
+                return ufCliLocRR && ufCliLocRR !== 'SP' ? '6949' : '5949'
+              })(),
+              is_locacao: true,
+            },
+          ],
+          valor: vLocExtraRR,
+          isLocacaoPura: true,
+        })
+        // 3) TRAVA DE SOMA fail-fast (obrigatória): NFS-e + NF-e de locação devem
+        //    somar EXATAMENTE o valor_mensal do contrato. Divergência trava o
+        //    contrato INTEIRO antes de criar qualquer fatura ou chamar o Focus.
+        let somaNotasRR = 0
+        for (let gsomaRR = 0; gsomaRR < groupsToCreate.length; gsomaRR++) {
+          somaNotasRR = Math.round((somaNotasRR + (groupsToCreate[gsomaRR].valor || 0)) * 100) / 100
+        }
+        if (somaNotasRR !== vMensalRR) {
+          const motivoSomaRR =
+            'Contrato ' +
+            cNum +
+            ': soma das notas (R$ ' +
+            somaNotasRR.toFixed(2) +
+            ') difere do valor_mensal do contrato (R$ ' +
+            vMensalRR.toFixed(2) +
+            '). Esperado: serviços R$ ' +
+            vServAlvoRR.toFixed(2) +
+            ' + locação R$ ' +
+            vLocExtraRR.toFixed(2) +
+            '. Emissão travada antes de qualquer transmissão ao Focus — corrija valor_mensal/valor_locacao_mensal ou os itens do contrato e reexecute a rotina.'
+          console.warn('[run-routine][SOMA] ' + motivoSomaRR)
+          notifyRoutineError('Soma divergente travada — Contrato ' + cNum, motivoSomaRR, {
+            contrato_id: contract.id,
+            contrato_numero: cNum,
+            soma_notas: somaNotasRR,
+            valor_mensal: vMensalRR,
+            valor_servicos_esperado: vServAlvoRR,
+            valor_locacao: vLocExtraRR,
+          })
+          results.push({
+            contrato_id: contract.id,
+            numero: cNum,
+            nome: contract.getString('nome'),
+            status: 'BLOQUEADO_SOMA_DIVERGENTE',
+            motivo: motivoSomaRR,
+          })
+          continue
+        }
+      }
+
       // RODADA v0.0.768 — TRAVA DE SEGURANÇA (regra Combinados Fiscal): fatura de
       // PRODUTO (NF-e) não pode nascer com item SEM NCM/CFOP — ela nunca transmite
       // e o usuário acha que saiu (caso REC-0075/CON-023: item de serviço nasceu
