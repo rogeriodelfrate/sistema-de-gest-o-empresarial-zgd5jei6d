@@ -4,9 +4,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import InvoicesList from '@/pages/financial/InvoicesList'
 import { ReceivedInvoicesPage } from '@/pages/fiscal/ReceivedInvoicesPage'
 import { FiscalRastreioSection } from '@/pages/fiscal/FiscalRastreioSection'
+import { EmissaoTravadasSection } from '@/pages/fiscal/EmissaoTravadasSection'
 import FiscalModule from '@/pages/fiscal/FiscalModule'
 
-const SECOES = ['emitidas', 'recebidas', 'rastreio', 'configuracao'] as const
+const SECOES = ['emitidas', 'recebidas', 'rastreio', 'travadas', 'configuracao'] as const
 type SecaoFiscal = (typeof SECOES)[number]
 
 // Fase 3 (atalhos cruzados): deep-link opcional ?fatura=<id> para destacar/localizar
@@ -34,7 +35,8 @@ export default function FiscalHubPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Fiscal</h1>
         <p className="text-sm text-muted-foreground">
-          Notas emitidas, notas recebidas (DF-e), rastreio de situação e configuração do provedor.
+          Notas emitidas, notas recebidas (DF-e), rastreio de situação, emissões travadas e
+          configuração do provedor.
         </p>
       </div>
 
@@ -43,6 +45,7 @@ export default function FiscalHubPage() {
           <TabsTrigger value="emitidas">Notas Emitidas</TabsTrigger>
           <TabsTrigger value="recebidas">Notas Recebidas (DF-e)</TabsTrigger>
           <TabsTrigger value="rastreio">Rastreio de Notas</TabsTrigger>
+          <TabsTrigger value="travadas">Emissões travadas</TabsTrigger>
           <TabsTrigger value="configuracao">Configuração</TabsTrigger>
         </TabsList>
 
@@ -56,6 +59,11 @@ export default function FiscalHubPage() {
         </TabsContent>
         <TabsContent value="rastreio">
           <FiscalRastreioSection />
+        </TabsContent>
+        <TabsContent value="travadas">
+          {/* Peça 3: visibilidade das emissões bloqueadas (trava de soma / pré-voo).
+              Leitura apenas — sem ação de desbloqueio, sem tocar em rotas fiscais. */}
+          <EmissaoTravadasSection />
         </TabsContent>
         <TabsContent value="configuracao">
           <FiscalModule />
