@@ -60,8 +60,19 @@ routerAdd('GET', '/backend/v1/fiscal/simulacao-emissao', (e) => {
 // depender de token do painel. Registrado APÓS o routerAdd e blindado:
 // se o runtime recusar o schedule, a rota acima já está registrada e
 // nada além deste log de erro acontece.
+//
+// IMPORTANTE (v0.0.941): o parser de cron do PocketBase (tools/cron)
+// aceita SOMENTE macros fixas (@yearly/@monthly/@weekly/@daily/@hourly)
+// e expressões de 5 campos. "@every 15m" NÃO é válido — NewSchedule
+// retorna erro (segmentos != 5), o cronAdd lançava e o try/catch
+// engolia o erro, e o job nunca era registrado. Correção na raiz:
+// expressão padrão "*/15 * * * *" (mesmo padrão do vigilia_emissoes).
+//
+// PROVISÓRIO (prova em runtime nesta rodada): "*/5 * * * *" para o
+// primeiro disparo acontecer rápido; estado final volta a "*/15 * * * *"
+// assim que a prova for capturada nos logs.
 try {
-  cronAdd('sim_emissao_prova', '@every 15m', () => {
+  cronAdd('sim_emissao_prova', '*/5 * * * *', () => {
     function rodarProva() {
       const libSim = (typeof globalThis !== 'undefined' && globalThis.__libSimulacaoEmissao) || null
       if (!libSim || typeof libSim.executarBateria !== 'function') {
