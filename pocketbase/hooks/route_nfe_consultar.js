@@ -1459,6 +1459,42 @@ routerAdd(
                   errParcCons,
                 )
               }
+
+              // v0.0.953 SAVE DEDICADO: até aqui os sets de status_servico/status_produto,
+              // numero_rps/numero_nfe_oficial e numero_nfse (guarda idempotente) existiam
+              // apenas no record em memória — a única persistência era o save de
+              // historico_status lá na frente (try/catch não-bloqueante). Se aquele save
+              // falhasse, a autorização NUNCA chegava à fatura e não sobrava rastro além
+              // de um warn genérico. Gravar aqui, no fim do ramo autorizado; se falhar,
+              // logar [STATUS]/[NUM_OFICIAL] em console.error (nunca silêncio).
+              try {
+                $app.save(invoice)
+                console.log(
+                  '[STATUS] fatura ' +
+                    invoice.getString('numero') +
+                    ' persistida na consulta autorizada (status_servico/status_produto + numero oficial).',
+                )
+              } catch (saveAutorizadaErr) {
+                console.error(
+                  '[STATUS] FALHA CRITICA ao persistir fatura ' +
+                    invoice.getString('numero') +
+                    ' apos autorizacao confirmada pelo provedor — status_servico/status_produto e/ou numero oficial NAO gravados: ' +
+                    String(
+                      saveAutorizadaErr && saveAutorizadaErr.message
+                        ? saveAutorizadaErr.message
+                        : saveAutorizadaErr,
+                    ),
+                )
+                console.error(
+                  '[NUM_OFICIAL] FALHA CRITICA ao persistir numero oficial da fatura ' +
+                    invoice.getString('numero') +
+                    ' (provisionado: ' +
+                    String(
+                      focusData.numero_nfse || focusData.numero || invoiceNumProvedor || '',
+                    ).trim() +
+                    ') — reexecutar a consulta para reconciliar com guarda idempotente.',
+                )
+              }
             } else if (focusData.status === 'cancelado') {
               consultaMensagem = 'Nota cancelada na SEFAZ/Prefeitura via Focus NFe.'
             } else if (focusData.status === 'processando_autorizacao') {

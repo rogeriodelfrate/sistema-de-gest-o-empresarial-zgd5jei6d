@@ -5129,6 +5129,54 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refNota)}/danfe`)
         invoice.set('lancamento_financeiro_auto', true)
 
+        // v0.0.953 STATUS_SERVICO: antes este sucesso gravava status='Emitida' mas
+        // NUNCA status_servico — faturas saíam com o campo vazio (padrão REC-0125).
+        // Grava no MESMO save, com o valor aceito pelo select de invoices.
+        // Atenção: invoices.status NÃO aceita 'Pendente', mas status_servico sim.
+        try {
+          const stServicoCron = String((respData && respData.status) || '')
+            .trim()
+            .toLowerCase()
+          const prevServicoCron = String(invoice.getString('status_servico') || '').trim()
+          let novoServicoCron = ''
+          if (
+            stServicoCron === 'autorizado' ||
+            stServicoCron === 'autorizada' ||
+            stServicoCron === 'emitido' ||
+            stServicoCron === 'aprovado' ||
+            stServicoCron === 'ap'
+          ) {
+            novoServicoCron = 'Autorizada'
+          } else if (stServicoCron === 'processando_autorizacao') {
+            novoServicoCron = 'Pendente'
+          }
+          if (novoServicoCron) {
+            console.log(
+              '[STATUS] (rotina NFS-e) fatura ' +
+                invoice.getString('numero') +
+                ' status_servico: "' +
+                prevServicoCron +
+                '" -> "' +
+                novoServicoCron +
+                '" (provedor status "' +
+                stServicoCron +
+                '").',
+            )
+            invoice.set('status_servico', novoServicoCron)
+          }
+        } catch (errStServicoCron) {
+          console.error(
+            '[STATUS] (rotina NFS-e) FALHA ao definir status_servico da fatura ' +
+              invoice.getString('numero') +
+              ' (fatura segue Emitida SEM status_servico — auditável): ' +
+              String(
+                errStServicoCron && errStServicoCron.message
+                  ? errStServicoCron.message
+                  : errStServicoCron,
+              ),
+          )
+        }
+
         let hist = []
         try {
           hist = JSON.parse(invoice.getString('historico_status'))
@@ -5768,6 +5816,53 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         invoice.set('numero_nfe_oficial', String(usedNfeNum))
         invoice.set('serie_nfe_oficial', String(usedNfeSerie))
         invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refNota)}/danfe`)
+
+        // v0.0.953 STATUS_PRODUTO: mesmo defeito do branch NFS-e acima — o sucesso
+        // gravava status='Emitida' mas NUNCA status_produto. Mesmo tratamento,
+        // mesmos valores aceitos pelo select de invoices.
+        try {
+          const stProdutoCron = String((respData && respData.status) || '')
+            .trim()
+            .toLowerCase()
+          const prevProdutoCron = String(invoice.getString('status_produto') || '').trim()
+          let novoProdutoCron = ''
+          if (
+            stProdutoCron === 'autorizado' ||
+            stProdutoCron === 'autorizada' ||
+            stProdutoCron === 'emitido' ||
+            stProdutoCron === 'aprovado' ||
+            stProdutoCron === 'ap'
+          ) {
+            novoProdutoCron = 'Autorizada'
+          } else if (stProdutoCron === 'processando_autorizacao') {
+            novoProdutoCron = 'Pendente'
+          }
+          if (novoProdutoCron) {
+            console.log(
+              '[STATUS] (rotina NF-e) fatura ' +
+                invoice.getString('numero') +
+                ' status_produto: "' +
+                prevProdutoCron +
+                '" -> "' +
+                novoProdutoCron +
+                '" (provedor status "' +
+                stProdutoCron +
+                '").',
+            )
+            invoice.set('status_produto', novoProdutoCron)
+          }
+        } catch (errStProdutoCron) {
+          console.error(
+            '[STATUS] (rotina NF-e) FALHA ao definir status_produto da fatura ' +
+              invoice.getString('numero') +
+              ' (fatura segue Emitida SEM status_produto — auditável): ' +
+              String(
+                errStProdutoCron && errStProdutoCron.message
+                  ? errStProdutoCron.message
+                  : errStProdutoCron,
+              ),
+          )
+        }
 
         let hist = []
         try {

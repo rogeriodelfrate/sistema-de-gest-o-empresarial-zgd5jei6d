@@ -8,8 +8,10 @@
 // GET /backend/v1/fiscal/nfse-status-provedor?key=<FISCAL_STATUS_KEY>
 //        &numeros=246701,24699,24696,24694&refs=REC020_PRD_mw83jeq5
 //
-// GARANTIA DE LEITURA: este arquivo NÃO contém nenhuma chamada a $app.save(),
-// $app.delete() nem POST no provedor — apenas GET /v2/nfsen|nfse|nfe.
+// GARANTIA DE LEITURA: este arquivo NÃO faz POST no provedor — apenas
+// GET /v2/nfsen|nfse|nfe. ÚNICA escrita local permitida (v0.0.953): reconciliação
+// IDEMPOTENTE do numero_nfse na fatura (grava SÓ quando vazio; nunca sobrescreve;
+// divergência loga [NUM_OFICIAL] e mantém o gravado).
 // Padrão JSVM do projeto: TODA a lógica dentro do callback do routerAdd
 // (helpers top-level/globalThis não são visíveis dentro de callbacks — REC-0057).
 // ============================================================================
@@ -76,7 +78,7 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-status-provedor', (e) => {
       refsPorNumero[num] = []
       const filtros = [
         // invoices: número oficial / RPS / texto livre
-        "numero_nfse_oficial = '" +
+        "numero_nfse = '" +
           num +
           "' || numero_nfe_oficial = '" +
           num +
@@ -212,6 +214,74 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-status-provedor', (e) => {
           ' resultado=' +
           JSON.stringify(consultas),
       )
+
+      // v0.0.953 — reconciliação IDEMPOTENTE na fatura local (guarda padronizada):
+      // grava numero_nfse SÓ quando vazio; divergência loga [NUM_OFICIAL] e mantém
+      // o gravado. Nunca toca em status da fatura nesta rota.
+      for (let rc = 0; rc < consultas.length; rc++) {
+        const cSt = consultas[rc]
+        const numOficialProv = String(cSt.numero_nfse || cSt.numero_retornado || '').trim()
+        const stAutorizado =
+          String(cSt.status_provedor || '').toLowerCase() === 'autorizado' ||
+          String(cSt.status_provedor || '').toLowerCase() === 'autorizada' ||
+          String(cSt.status_provedor || '').toLowerCase() === 'emitido' ||
+          String(cSt.status_provedor || '').toLowerCase() === 'aprovado'
+        if (!cSt.ref || !numOficialProv || !stAutorizado) continue
+        let invAlvo = null
+        try {
+          invAlvo = $app.findFirstRecordByFilter(
+            'invoices',
+            "numero_provedor = '" + cSt.ref.replace(/'/g, "''") + "'",
+            '',
+          )
+        } catch (_) {}
+        if (!invAlvo) {
+          try {
+            invAlvo = $app.findFirstRecordByFilter(
+              'invoices',
+              "numero_rps = '" + String(cSt.numero_retornado || num).replace(/'/g, "''") + "'",
+              '',
+            )
+          } catch (_) {}
+        }
+        if (!invAlvo) continue
+        try {
+          const atualOficialRota = String(invAlvo.getString('numero_nfse') || '').trim()
+          if (!atualOficialRota) {
+            invAlvo.set('numero_nfse', numOficialProv)
+            $app.save(invAlvo)
+            console.log(
+              '[NUM_OFICIAL] (nfse-status-provedor) fatura ' +
+                invAlvo.getString('numero') +
+                ' recebeu numero oficial NFS-e ' +
+                numOficialProv +
+                ' reconciliado da consulta de status.',
+            )
+          } else if (atualOficialRota !== numOficialProv) {
+            console.warn(
+              '[NUM_OFICIAL] (nfse-status-provedor) fatura ' +
+                invAlvo.getString('numero') +
+                ' ja tinha numero oficial gravado (' +
+                atualOficialRota +
+                '); provedor devolveu ' +
+                numOficialProv +
+                ' — mantido o gravado (conferir manualmente).',
+            )
+          }
+        } catch (errReconcRota) {
+          console.error(
+            '[NUM_OFICIAL] (nfse-status-provedor) FALHA ao reconciliar numero oficial da fatura ' +
+              invAlvo.getString('numero') +
+              ' (provisionado ' +
+              numOficialProv +
+              '): ' +
+              String(
+                errReconcRota && errReconcRota.message ? errReconcRota.message : errReconcRota,
+              ),
+          )
+        }
+      }
+
       resultados.push({ numero: num, refs_locais: refs, consultas: consultas })
     }
     for (let r = 0; r < refsParam.length; r++) {
