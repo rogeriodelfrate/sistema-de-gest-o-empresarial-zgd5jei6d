@@ -188,9 +188,12 @@ export const accountingService = {
         return {
           id: rec.id,
           origem: 'sistema',
-          // Número da NOTA FISCAL (oficial/RPS/provedor) em vez do número comercial
-          // da fatura (REC-xxxx) — esta lista é de notas, não de faturas.
-          numero: numOficial || numRps || numProv || rec.numero || 'S/N',
+          // Número da NOTA FISCAL (pedido do usuário: TUDO classificado pelo
+          // número da nota, sem mistura com DPS): oficial da NF-e/NFS-e
+          // Nacional; senão o nº da fatura da proposta (REC-xxxx) — que para
+          // desdobramentos agrupados É o nº da nota. numero_rps (DPS) NUNCA
+          // vira o número principal: segue disponível só como numeroRps.
+          numero: numOficial || numProv || rec.numero || 'S/N',
           numeroOficial: numOficial,
           numeroProvedor: numProv,
           numeroRps: numRps,

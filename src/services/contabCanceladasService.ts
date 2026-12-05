@@ -30,6 +30,30 @@ export const isLancamentoNotaFiscal = (l: {
   return numeroNota === '' || !/^REC/i.test(numeroNota)
 }
 
+/**
+ * Ordenação ÚNICA da Contabilidade por NÚMERO DA NOTA (pedido do usuário:
+ * nada de mistura com DPS/outra chave). Comparação numérica natural —
+ * "1085" vem depois de "999" — com fallback alfabético pt-BR para números
+ * não puramente numéricos. Notas sem número vão por último.
+ */
+const extrairSequencia = (numero: string): number => {
+  const match = (numero || '').trim().match(/(\d+)\s*$/)
+  return match ? parseInt(match[1], 10) : NaN
+}
+
+export const compararPorNumeroNota = (
+  a: { numero_nota?: string },
+  b: { numero_nota?: string },
+): number => {
+  const na = extrairSequencia(a.numero_nota || '')
+  const nb = extrairSequencia(b.numero_nota || '')
+  const fa = Number.isFinite(na)
+  const fb = Number.isFinite(nb)
+  if (fa && fb && na !== nb) return nb - na // nº maior (mais recente) primeiro
+  if (fa !== fb) return fa ? -1 : 1 // numeradas antes de "(sem número)"
+  return (a.numero_nota || '').localeCompare(b.numero_nota || '', 'pt-BR')
+}
+
 export const contabCanceladasService = {
   /**
    * Todos os lançamentos marcados como cancelados pelo hook, que representam
@@ -74,6 +98,9 @@ export const contabCanceladasService = {
  *
  * Campo "tipo": vem do lançamento (produto/servico). Fatura bipartida
  * (nota_divisao != 'unica') vira "Serviço + Produto" no CSV por extenso.
+ *
+ * AMBOS os blocos saem ordenados pelo NÚMERO DA NOTA (compararPorNumeroNota)
+ * — a exportação .xlsx herda exatamente esta sequência.
  */
 export const buildContabBlocos = (
   competencia: string,
@@ -117,6 +144,10 @@ export const buildContabBlocos = (
     situacao: 'Cancelada',
     motivo: mapMotivo.get(l.id) || '',
   }))
+
+  // Ordenação única por NÚMERO DA NOTA (nada de DPS/outra chave na sequência)
+  linhasAutorizadas.sort(compararPorNumeroNota)
+  linhasCanceladas.sort(compararPorNumeroNota)
 
   return { autorizadas: linhasAutorizadas, canceladas: linhasCanceladas }
 }

@@ -45,7 +45,11 @@ import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { SearchCheck } from 'lucide-react'
 import { accountingService, type MonthSummary } from '@/services/accountingService'
-import { contabCanceladasService, buildContabBlocos } from '@/services/contabCanceladasService'
+import {
+  contabCanceladasService,
+  buildContabBlocos,
+  compararPorNumeroNota,
+} from '@/services/contabCanceladasService'
 import { downloadContabXlsx } from '@/services/contabCanceladasXlsx'
 // CSV textual mantido como referência do formato validado (v0.0.668); a tela agora exporta .xlsx
 import { FileDown, Ban as BanIcon, CheckCircle2 as CheckCircleIcon } from 'lucide-react'
@@ -350,21 +354,25 @@ export default function AccountingPage() {
 
   // Cancelados da competência selecionada (seção separada, sem somar)
   const canceladosDoMes = useMemo(() => {
-    return cancelados.filter((l) => (l.competencia || '') === competenciaSelecionada)
+    return cancelados
+      .filter((l) => (l.competencia || '') === competenciaSelecionada)
+      .sort(compararPorNumeroNota)
   }, [cancelados, competenciaSelecionada])
 
   // Autorizados do mês (somam ao faturamento; exclui os marcados como cancelados
   // e os lançamentos-sistema com número de fatura REC-xxxx — só notas fiscais)
   const autorizadosDoMes = useMemo(() => {
-    return invoices.filter(
-      (l) =>
-        (l.competencia || '') === competenciaSelecionada &&
-        (l as { status_lancamento?: string }).status_lancamento !== 'cancelado' &&
-        !(
-          (l.origem_lancamento || 'manual') === 'sistema' &&
-          /^REC/i.test((l.numero_nota || '').trim())
-        ),
-    )
+    return invoices
+      .filter(
+        (l) =>
+          (l.competencia || '') === competenciaSelecionada &&
+          (l as { status_lancamento?: string }).status_lancamento !== 'cancelado' &&
+          !(
+            (l.origem_lancamento || 'manual') === 'sistema' &&
+            /^REC/i.test((l.numero_nota || '').trim())
+          ),
+      )
+      .sort(compararPorNumeroNota)
   }, [invoices, competenciaSelecionada])
 
   // Gera e baixa o .xlsx (Excel de verdade, células reais) do mês selecionado
@@ -530,7 +538,7 @@ export default function AccountingPage() {
   // antigo da regra automática) são faturas, não notas: ficam fora da listagem,
   // do resumo e do Excel — o mesmo critério do contabCanceladasService.
   const filteredInvoices = useMemo(() => {
-    return invoices.filter((inv) => {
+    const lista = invoices.filter((inv) => {
       if (
         (inv.origem_lancamento || 'manual') === 'sistema' &&
         /^REC/i.test((inv.numero_nota || '').trim())
@@ -548,6 +556,9 @@ export default function AccountingPage() {
       }
       return true
     })
+    // Classificação ÚNICA pelo NÚMERO DA NOTA (pedido do usuário: nada de
+    // mistura com DPS/outra chave na sequência da listagem)
+    return lista.sort(compararPorNumeroNota)
   }, [invoices, filterTipo, filterCompetencia, searchQuery])
 
   // Formatar competência para exibição amigável

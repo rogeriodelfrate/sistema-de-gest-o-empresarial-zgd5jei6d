@@ -98,19 +98,25 @@ onRecordAfterUpdateSuccess(function (e) {
       return
     }
 
-    // Número da nota: preferir o oficial/RPS; senão o número interno da fatura
+    // Número da nota (ordenação única da Contabilidade por NÚMERO):
+    // 1) numero_nfe_oficial — o nº oficial da NF-e/NFS-e Nacional (246.715…);
+    // 2) numero — o nº da fatura comercial da proposta (REC-xxxx), que para
+    //    desdobramentos agrupados É o nº da nota no painel fiscal;
+    // 3) numero_rps — por ÚLTIMO: no NFS-e Nacional é o nº do DPS, e usar
+    //    DPS como número da nota misturava a sequência na Contabilidade
+    //    (pedido do usuário: classificar TUDO pelo número da nota).
     var numeroNota = ''
     try {
       numeroNota = String(rec.getString('numero_nfe_oficial') || '').trim()
     } catch (_) {}
     if (!numeroNota) {
       try {
-        numeroNota = String(rec.getString('numero_rps') || '').trim()
+        numeroNota = String(rec.getString('numero') || '').trim()
       } catch (_) {}
     }
     if (!numeroNota) {
       try {
-        numeroNota = String(rec.getString('numero') || '').trim()
+        numeroNota = String(rec.getString('numero_rps') || '').trim()
       } catch (_) {}
     }
 
@@ -370,9 +376,11 @@ routerAdd('GET', '/backend/v1/contab/prova', function (e) {
       var competencia = String(dataEmissao).substring(0, 10).substring(0, 7)
       var valor = invoice.getFloat('valor')
       if (!valor || isNaN(valor) || valor <= 0) return null
+      // Mesma precedência do gatilho real: oficial → fatura (REC) → DPS/RPS
+      // (DPS/RPS por último — nunca vira o número da nota na Contabilidade)
       var numeroNota = String(invoice.getString('numero_nfe_oficial') || '').trim()
-      if (!numeroNota) numeroNota = String(invoice.getString('numero_rps') || '').trim()
       if (!numeroNota) numeroNota = String(invoice.getString('numero') || '').trim()
+      if (!numeroNota) numeroNota = String(invoice.getString('numero_rps') || '').trim()
       var clienteNome = ''
       try {
         var cli = $app.findRecordById('customers', invoice.getString('cliente'))
