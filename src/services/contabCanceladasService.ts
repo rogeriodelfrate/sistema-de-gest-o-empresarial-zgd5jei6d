@@ -41,17 +41,18 @@ const extrairSequencia = (numero: string): number => {
   return match ? parseInt(match[1], 10) : NaN
 }
 
-export const compararPorNumeroNota = (
-  a: { numero_nota?: string },
-  b: { numero_nota?: string },
-): number => {
-  const na = extrairSequencia(a.numero_nota || '')
-  const nb = extrairSequencia(b.numero_nota || '')
+type ComNumero = { numero_nota?: string; numero?: string }
+
+export const compararPorNumeroNota = <T extends ComNumero>(a: T, b: T): number => {
+  const numA = (a.numero_nota ?? a.numero ?? '').trim()
+  const numB = (b.numero_nota ?? b.numero ?? '').trim()
+  const na = extrairSequencia(numA)
+  const nb = extrairSequencia(numB)
   const fa = Number.isFinite(na)
   const fb = Number.isFinite(nb)
   if (fa && fb && na !== nb) return nb - na // nº maior (mais recente) primeiro
   if (fa !== fb) return fa ? -1 : 1 // numeradas antes de "(sem número)"
-  return (a.numero_nota || '').localeCompare(b.numero_nota || '', 'pt-BR')
+  return numA.localeCompare(numB, 'pt-BR')
 }
 
 export const contabCanceladasService = {
