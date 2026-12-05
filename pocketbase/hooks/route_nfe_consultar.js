@@ -957,7 +957,7 @@ routerAdd(
       // CONFERIDA pela guarda de conciliação, que prova que a nota é da própria fatura.
       const faturaLimpaSemRps =
         String(invoice.getString('numero_rps') || '').trim() === '' &&
-        String(invoice.getString('numero_nfse_oficial') || '').trim() === ''
+        String(invoice.getString('numero_nfse') || '').trim() === ''
       if (
         !faturaLimpaSemRps &&
         (!currentUrlProvedor ||
@@ -1147,7 +1147,7 @@ routerAdd(
                 })
               const esperados = [
                 invoice.getString('numero_rps'),
-                invoice.getString('numero_nfse_oficial'),
+                invoice.getString('numero_nfse'),
                 invoice.getString('numero_nfe_oficial'),
               ]
                 .map(function (n) {
@@ -1271,12 +1271,36 @@ routerAdd(
                 if (focusData.numero) {
                   invoice.set('numero_rps', String(focusData.numero))
                 }
-                // No Padrão Nacional, o número oficial da nota pode vir em numero_nfse ou numero
-                const numOficialNfse = focusData.numero_nfse || focusData.numero || ''
-                if (numOficialNfse && !invoice.getString('numero_nfse_oficial')) {
-                  try {
-                    invoice.set('numero_nfse_oficial', String(numOficialNfse))
-                  } catch (_) {}
+                // No Padrão Nacional, o número oficial da nota pode vir em numero_nfse ou numero.
+                // v0.0.948 — NUM_OFICIAL: grava no campo REAL da coleção (numero_nfse).
+                // Antes gravava numero_nfse_oficial, campo INEXISTENTE em invoices — o
+                // try/catch engolia o erro e a fatura ficava Autorizada SEM número
+                // oficial (raiz de NFS-044/REC-098/REC-099 com numero vazio).
+                const numOficialNfse = String(
+                  focusData.numero_nfse || focusData.numero || '',
+                ).trim()
+                if (numOficialNfse) {
+                  const atualOficial = String(invoice.getString('numero_nfse') || '').trim()
+                  if (!atualOficial) {
+                    invoice.set('numero_nfse', numOficialNfse)
+                    console.log(
+                      '[NUM_OFICIAL] fatura ' +
+                        invoice.getString('numero') +
+                        ' recebeu numero oficial NFS-e ' +
+                        numOficialNfse +
+                        ' gravado na consulta ao provedor.',
+                    )
+                  } else if (atualOficial !== numOficialNfse) {
+                    console.warn(
+                      '[NUM_OFICIAL] fatura ' +
+                        invoice.getString('numero') +
+                        ' ja tinha numero oficial gravado (' +
+                        atualOficial +
+                        '); provedor devolveu ' +
+                        numOficialNfse +
+                        ' — mantido o gravado (conferir manualmente).',
+                    )
+                  }
                 }
               } else {
                 invoice.set('status_produto', 'Autorizada')
@@ -1365,6 +1389,13 @@ routerAdd(
                       if (focusData.numero && !maeRec.getString('numero_rps')) {
                         maeRec.set('numero_rps', String(focusData.numero))
                       }
+                      // v0.0.948 NUM_OFICIAL: propagar numero oficial da NFS-e para a mae
+                      const numNfseMae = String(
+                        focusData.numero_nfse || focusData.numero || '',
+                      ).trim()
+                      if (numNfseMae && !String(maeRec.getString('numero_nfse') || '').trim()) {
+                        maeRec.set('numero_nfse', numNfseMae)
+                      }
                     } else {
                       maeRec.set('status_produto', 'Autorizada')
                       if (focusData.numero && !maeRec.getString('numero_nfe_oficial')) {
@@ -1388,6 +1419,13 @@ routerAdd(
                       ch.set('status_servico', 'Autorizada')
                       ch.set('status', 'Emitida')
                       if (focusData.numero) ch.set('numero_rps', String(focusData.numero))
+                      // v0.0.948 NUM_OFICIAL: propagar numero oficial da NFS-e para a filha
+                      const numNfseFilha = String(
+                        focusData.numero_nfse || focusData.numero || '',
+                      ).trim()
+                      if (numNfseFilha && !String(ch.getString('numero_nfse') || '').trim()) {
+                        ch.set('numero_nfse', numNfseFilha)
+                      }
                     } else {
                       ch.set('status_produto', 'Autorizada')
                       ch.set('status', 'Emitida')
@@ -2003,8 +2041,11 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
         if (isServico) {
           invoice.set('status_servico', 'Autorizada')
           if (focusData.numero) invoice.set('numero_rps', String(focusData.numero))
+          // v0.0.948 NUM_OFICIAL: gravar no campo REAL da coleção (numero_nfse).
+          // numero_nfse_oficial não existe em invoices (schema provado) — set em campo
+          // inexistente é descartado silenciosamente pelo JSVM.
           const numOf = focusData.numero_nfse || focusData.numero || ''
-          if (numOf) invoice.set('numero_nfse_oficial', String(numOf))
+          if (numOf) invoice.set('numero_nfse', String(numOf))
         }
         const urlD = focusData.url_danfse || focusData.url_danfe || focusData.url || ''
         if (urlD && String(urlD).indexOf('http') === 0) invoice.set('url_provedor', urlD)
@@ -2050,7 +2091,7 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
       fatura: invoice.getString('numero'),
       status_servico: invoice.getString('status_servico'),
       numero_rps: invoice.getString('numero_rps') || '',
-      numero_nfse_oficial: invoice.getString('numero_nfse_oficial') || '',
+      numero_nfse_oficial: invoice.getString('numero_nfse') || '',
       raw_focus: focusData || { http: lastCode },
     })
   } catch (errConc2) {
