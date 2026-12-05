@@ -98,17 +98,29 @@ onRecordAfterUpdateSuccess(function (e) {
       return
     }
 
-    // Número da nota (ordenação única da Contabilidade por NÚMERO):
-    // 1) numero_nfe_oficial — o nº oficial da NF-e/NFS-e Nacional (246.715…);
-    // 2) numero — o nº da fatura comercial da proposta (REC-xxxx), que para
+    // Número da nota (ordenação única da Contabilidade por NÚMERO) — TAREFA 3
+    // (precedência do NÚMERO OFICIAL, v0.0.955):
+    // 1) numero_nfse — o nº OFICIAL da NFS-e autorizada, gravado por TODOS os
+    //    caminhos de emissão/consulta (v0.0.948/952/953: route_provider_emit,
+    //    cron_invoices, route_nfe_consultar). Nunca vazio quando autorizada.
+    // 2) numero_nfe_oficial — o nº oficial da NF-e de produto (246.715…).
+    // 3) numero — o nº da fatura comercial da proposta (REC-xxxx), que para
     //    desdobramentos agrupados É o nº da nota no painel fiscal;
-    // 3) numero_rps — por ÚLTIMO: no NFS-e Nacional é o nº do DPS, e usar
+    // 4) numero_rps — por ÚLTIMO: no NFS-e Nacional é o nº do DPS, e usar
     //    DPS como número da nota misturava a sequência na Contabilidade
     //    (pedido do usuário: classificar TUDO pelo número da nota).
+    // Prova na base (2026-12-05): NFS-e de dezembro têm numero_nfe_oficial VAZIO
+    // e o oficial em numero_nfse (REC-0134..0139 → 81..85); com a ordem antiga o
+    // lançamento nasceria com REC-xxxx em vez do nº oficial.
     var numeroNota = ''
     try {
-      numeroNota = String(rec.getString('numero_nfe_oficial') || '').trim()
+      numeroNota = String(rec.getString('numero_nfse') || '').trim()
     } catch (_) {}
+    if (!numeroNota) {
+      try {
+        numeroNota = String(rec.getString('numero_nfe_oficial') || '').trim()
+      } catch (_) {}
+    }
     if (!numeroNota) {
       try {
         numeroNota = String(rec.getString('numero') || '').trim()
@@ -376,9 +388,10 @@ routerAdd('GET', '/backend/v1/contab/prova', function (e) {
       var competencia = String(dataEmissao).substring(0, 10).substring(0, 7)
       var valor = invoice.getFloat('valor')
       if (!valor || isNaN(valor) || valor <= 0) return null
-      // Mesma precedência do gatilho real: oficial → fatura (REC) → DPS/RPS
-      // (DPS/RPS por último — nunca vira o número da nota na Contabilidade)
-      var numeroNota = String(invoice.getString('numero_nfe_oficial') || '').trim()
+      // Mesma precedência do gatilho real (Tarefa 3, v0.0.955): oficial NFS-e →
+      // oficial NF-e → fatura (REC) → DPS/RPS por último
+      var numeroNota = String(invoice.getString('numero_nfse') || '').trim()
+      if (!numeroNota) numeroNota = String(invoice.getString('numero_nfe_oficial') || '').trim()
       if (!numeroNota) numeroNota = String(invoice.getString('numero') || '').trim()
       if (!numeroNota) numeroNota = String(invoice.getString('numero_rps') || '').trim()
       var clienteNome = ''
