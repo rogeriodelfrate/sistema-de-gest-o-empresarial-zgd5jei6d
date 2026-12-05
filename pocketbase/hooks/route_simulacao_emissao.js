@@ -14,6 +14,10 @@
 // (nenhuma declaração top-level dentro do callback; nenhum spread de
 // object literal — usar literal + condicionais).
 // =====================================================================
+// v0.0.942 — CARREGAMENTO DIRETO da lib pelo consumidor (mecanismo oficial
+// JSVM: require(`${__hooks}/...`) DENTRO do handler, inline — o handler é
+// serializado isolado e não enxerga nem globais de outros arquivos nem
+// funções top-level do próprio arquivo). Fallback globalThis.
 routerAdd('GET', '/backend/v1/fiscal/simulacao-emissao', (e) => {
   try {
     const auth = e.auth
@@ -21,13 +25,24 @@ routerAdd('GET', '/backend/v1/fiscal/simulacao-emissao', (e) => {
       return e.json(401, { ok: false, error: 'Não autenticado' })
     }
 
-    // Deref no momento da execução (padrão globalThis do projeto).
-    const libSim = (typeof globalThis !== 'undefined' && globalThis.__libSimulacaoEmissao) || null
+    // Deref no momento da execução — require inline + fallback globalThis.
+    let libSim = null
+    try {
+      if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+        const modSim = require(__hooks + '/lib_simulacao_emissao.js')
+        if (modSim) libSim = modSim
+      }
+    } catch (errReq) {
+      console.warn('[SIM_EMISSAO][ROTA] require indisponível: ' + String(errReq))
+    }
+    if (!libSim && typeof globalThis !== 'undefined' && globalThis.__libSimulacaoEmissao) {
+      libSim = globalThis.__libSimulacaoEmissao
+    }
     if (!libSim || typeof libSim.executarBateria !== 'function') {
       console.error('[SIM_EMISSAO][ROTA] lib_simulacao_emissao não carregada no runtime')
       return e.json(500, {
         ok: false,
-        error: 'Lib de simulação não carregada (globalThis.__libSimulacaoEmissao ausente).',
+        error: 'Lib de simulação não carregada (require ${__hooks} e globalThis falharam).',
       })
     }
 
@@ -68,13 +83,21 @@ routerAdd('GET', '/backend/v1/fiscal/simulacao-emissao', (e) => {
 // engolia o erro, e o job nunca era registrado. Correção na raiz:
 // expressão padrão "*/15 * * * *" (mesmo padrão do vigilia_emissoes).
 //
-// PROVISÓRIO (prova em runtime nesta rodada): "*/5 * * * *" para o
-// primeiro disparo acontecer rápido; estado final volta a "*/15 * * * *"
-// assim que a prova for capturada nos logs.
 try {
-  cronAdd('sim_emissao_prova', '*/5 * * * *', () => {
+  cronAdd('sim_emissao_prova', '*/15 * * * *', () => {
     function rodarProva() {
-      const libSim = (typeof globalThis !== 'undefined' && globalThis.__libSimulacaoEmissao) || null
+      let libSim = null
+      try {
+        if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+          const modSimP = require(__hooks + '/lib_simulacao_emissao.js')
+          if (modSimP) libSim = modSimP
+        }
+      } catch (errReqP) {
+        console.warn('[SIM_EMISSAO][PROVA] require indisponível: ' + String(errReqP))
+      }
+      if (!libSim && typeof globalThis !== 'undefined' && globalThis.__libSimulacaoEmissao) {
+        libSim = globalThis.__libSimulacaoEmissao
+      }
       if (!libSim || typeof libSim.executarBateria !== 'function') {
         console.error('[SIM_EMISSAO][PROVA] lib de simulação ausente no runtime do cron')
         return

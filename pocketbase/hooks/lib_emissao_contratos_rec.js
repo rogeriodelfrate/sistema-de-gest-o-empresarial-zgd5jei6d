@@ -9,15 +9,18 @@
 // Correções passadas (EDOC141, bloco da locação, trava de soma) já caíram
 // duas vezes por serem aplicadas em uma cópia e esquecidas na outra.
 //
-// MECANISMO JSVM PROVADO NESTE PROJETO (o mesmo de lib_rateio_frete.js, o
-// ÚNICO que funciona — load()/require() não existem e declaração top-level
-// do arquivo é INVISÍVEL dentro de cron/routerAdd na VM Goja):
-//   - esta lib publica globalThis.__libEmissaoContratosRec no TOP-LEVEL
-//     (o loader do Skip Cloud executa os top-levels das libs no mesmo
-//     escopo das VMs de execução — precedente lib_nfse_nacional);
-//   - cada callback consumidor faz DEREFF no momento da execução com
-//     fallback local idêntico (padrão libRateioCron L5146/L9497/L9671 do
-//     cron_invoices.js) — nunca um deref "naked" de globalThis.__x.
+// MECANISMO DE CARREGAMENTO (v0.0.942 — corrigido em cima de prova real):
+// O log [SIM_EMISSAO][PROVA] provou que o deref de globalThis NÃO resolve
+// dentro do callback do cron (handler JSVM é serializado/executado em
+// contexto isolado — docs PocketBase js-overview). Mecanismo em vigor:
+//   1) PRIMÁRIO: require(`${__hooks}/lib_emissao_contratos_rec.js`) INLINE
+//      dentro do handler consumidor (requireRegistry roda em TODAS as VMs,
+//      inclusive cron — plugins/jsvm/jsvm.go sharedBinds; módulos com
+//      module.exports no padrão CJS);
+//   2) FALLBACK: globalThis.__libEmissaoContratosRec (precedente
+//      lib_rateio_frete — cobre o pool de hooks onde globalThis funciona).
+// A lib publica AMBOS: globalThis + module.exports (abaixo). Cada
+// consumidor derefa no momento da execução — nunca um deref "naked".
 // =====================================================================
 
 function unificadaResolverCfopLocacao(cliente) {
@@ -195,4 +198,7 @@ if (typeof globalThis !== 'undefined') {
 }
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = __libEmissaoContratosRec
+} else if (typeof exports !== 'undefined') {
+  exports.default = __libEmissaoContratosRec
+  exports.__libEmissaoContratosRec = __libEmissaoContratosRec
 }

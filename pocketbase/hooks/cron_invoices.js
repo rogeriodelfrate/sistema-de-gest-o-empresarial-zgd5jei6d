@@ -1444,8 +1444,27 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         // e a rotina manual chamam a MESMA função (fim das duas implementações
         // divergentes; esta cópia hoje NÃO tinha trava de soma). Deref no
         // momento da execução com fallback local (padrão libRateioCron — JSVM).
-        const libEmissaoCron =
-          (typeof globalThis !== 'undefined' && globalThis.__libEmissaoContratosRec) || null
+        // v0.0.942 — CARREGAMENTO DIRETO da lib pelo consumidor (JSVM: handler
+        // isolado não enxerga globais top-level de outros arquivos). Require do
+        // arquivo local do pb_hooks, fallback globalThis, e nunca null-silencioso.
+        let libEmissaoCron = null
+        try {
+          if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+            const modLibCron = require(__hooks + '/lib_emissao_contratos_rec.js')
+            if (modLibCron) libEmissaoCron = modLibCron
+          }
+        } catch (errLibCron) {
+          console.warn('[CRON_LIB] require lib_emissao indisponível: ' + String(errLibCron))
+        }
+        if (!libEmissaoCron) {
+          libEmissaoCron =
+            (typeof globalThis !== 'undefined' && globalThis.__libEmissaoContratosRec) || null
+        }
+        if (!libEmissaoCron) {
+          console.error(
+            '[CRON_LIB] lib_emissao_contratos_rec NÃO carregada — rescale/trava de soma ficariam inertes. Emitiria SEM unificação.',
+          )
+        }
         const unificadaRescaleCron = libEmissaoCron
           ? libEmissaoCron.rescaleServicosParaLocacao
           : null
@@ -6200,8 +6219,26 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       // — o cron e esta rotina manual chamam a MESMA função (fim das duas
       // implementações divergentes). Deref no momento da execução com fallback
       // local ao padrão do projeto (padrão libRateioCron — JSVM, sem load/require).
-      const libEmissaoRR =
-        (typeof globalThis !== 'undefined' && globalThis.__libEmissaoContratosRec) || null
+      // v0.0.942 — mesmo mecanismo do cron: require direto + fallback globalThis
+      // (JSVM: handler isolado não enxerga globais top-level de outros arquivos).
+      let libEmissaoRR = null
+      try {
+        if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+          const modLibRR = require(__hooks + '/lib_emissao_contratos_rec.js')
+          if (modLibRR) libEmissaoRR = modLibRR
+        }
+      } catch (errLibRR) {
+        console.warn('[RUN_ROUTINE_LIB] require lib_emissao indisponível: ' + String(errLibRR))
+      }
+      if (!libEmissaoRR) {
+        libEmissaoRR =
+          (typeof globalThis !== 'undefined' && globalThis.__libEmissaoContratosRec) || null
+      }
+      if (!libEmissaoRR) {
+        console.error(
+          '[RUN_ROUTINE_LIB] lib_emissao_contratos_rec NÃO carregada — rescale/resolverCfop/trava de soma ficariam inertes. Emitiria SEM unificação.',
+        )
+      }
       const unificadaRescaleRR = libEmissaoRR ? libEmissaoRR.rescaleServicosParaLocacao : null
       const unificadaResolverCfopRR = libEmissaoRR ? libEmissaoRR.resolverCfopLocacao : null
       const unificadaTravarSomaRR = libEmissaoRR ? libEmissaoRR.travarSoma : null

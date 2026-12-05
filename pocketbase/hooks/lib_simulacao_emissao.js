@@ -11,9 +11,10 @@
 //      nada criado, nada transmitido.
 //
 // A simulação é PURA: recebe objetos contrato/item EM MEMÓRIA, chama as
-// funções da LIB UNIFICADA (lib_emissao_contratos_rec via globalThis
-// .__libEmissaoContratosRec — rescale, resolverCfop, travarSoma) e valida o
-// resultado. NÃO grava records, NÃO chama Focus, NÃO transmite.
+// funções da LIB UNIFICADA (lib_emissao_contratos_rec — rescale,
+// resolverCfop, travarSoma; deref por require `${__hooks}` inline com
+// fallback globalThis, v0.0.942) e valida o resultado. NÃO grava records,
+// NÃO chama Focus, NÃO transmite.
 //
 // A COMPOSIÇÃO aqui é espelho estrito (leitura, não cópia executável) da
 // rotina manual run-routine (caminho real — cron agendado segue PAUSADO):
@@ -215,9 +216,24 @@ function simComporGrupos(contrato, lib) {
 }
 
 // ---- SIMULAÇÃO DE UM CONTRATO (pura) ----
+// v0.0.942: deref da lib de emissão com require inline + fallback globalThis
+// (JSVM: handler isolado não enxerga globais top-level de outros arquivos —
+// dentro do cron, o fallback globalThis puro falhava aqui também).
 function simularEmissaoContrato(contrato, libEmissao) {
-  const lib =
-    libEmissao || (typeof globalThis !== 'undefined' ? globalThis.__libEmissaoContratosRec : null)
+  let lib = libEmissao || null
+  if (!lib) {
+    try {
+      if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+        const modSim = require(__hooks + '/lib_emissao_contratos_rec.js')
+        if (modSim) lib = modSim
+      }
+    } catch (errSimLib) {
+      console.warn('[SIM_EMISSAO][LIB] require lib_emissao indisponível: ' + String(errSimLib))
+    }
+  }
+  if (!lib && typeof globalThis !== 'undefined' && globalThis.__libEmissaoContratosRec) {
+    lib = globalThis.__libEmissaoContratosRec
+  }
   if (!lib) {
     return { erro: 'lib unificada __libEmissaoContratosRec não carregada' }
   }
@@ -608,8 +624,20 @@ function simCenarioSomaDivergente(lib) {
 
 // ---- BATERIA ----
 function simExecutarBateria(libEmissao) {
-  const lib =
-    libEmissao || (typeof globalThis !== 'undefined' ? globalThis.__libEmissaoContratosRec : null)
+  let lib = libEmissao || null
+  if (!lib) {
+    try {
+      if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+        const modBat = require(__hooks + '/lib_emissao_contratos_rec.js')
+        if (modBat) lib = modBat
+      }
+    } catch (errBatLib) {
+      console.warn('[SIM_EMISSAO][LIB] require lib_emissao indisponível: ' + String(errBatLib))
+    }
+  }
+  if (!lib && typeof globalThis !== 'undefined' && globalThis.__libEmissaoContratosRec) {
+    lib = globalThis.__libEmissaoContratosRec
+  }
   const cenarios = []
   if (!lib) {
     const msg =
@@ -689,4 +717,7 @@ try {
 }
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = __libSimulacaoEmissao
+} else if (typeof exports !== 'undefined') {
+  exports.default = __libSimulacaoEmissao
+  exports.__libSimulacaoEmissao = __libSimulacaoEmissao
 }
