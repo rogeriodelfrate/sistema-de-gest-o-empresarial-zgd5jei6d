@@ -1,13 +1,27 @@
-// Testes do parser do QR de NFC-e ( Rodada 1 de 3 )
+// Testes do parser do QR de NFC-e (despesas + abastecimento).
+// Correção v0.0.957: o parser antigo exigia chave começando com "65"
+// (REGEX /^65\d{42}$/) — mas o modelo 65 fica nas posições 21-22 da chave
+// (as duas primeiras são a UF, ex.: 35 = SP). Nenhuma chave real passava.
+// Chave do print anexado (bug real reportado): 35261242728534000189650010004179371493243633
 import { describe, it, expect } from 'vitest'
 import { parseQrNfce, extrairChave44 } from './qrcode'
 
-const CHAVE_NFCE = '65261200000000000000000000000000000000001234'
-const CHAVE_NFE = '55261200000000000000000000000000000000001234'
+// UF 35 (SP) + modelo 65 nas posições 21-22 — estrutura REAL de uma NFC-e.
+const CHAVE_NFCE = '35261242728534000189650010004179371493243633'
+const CHAVE_NFE = '55261242728534000189650010004179371493243633'
 
 describe('extrairChave44', () => {
-  it('aceita chave de NFC-e (modelo 65) com 44 dígitos', () => {
-    expect(extrairChave44(`https://x/NFCe/Consulta?p=${CHAVE_NFCE}`)).toBe(CHAVE_NFCE)
+  it('aceita chave REAL de NFC-e: UF+modelo 65 nas posições 21-22', () => {
+    expect(extrairChave44(`https://www.nfe.fazenda.sp.gov.br/consulta?p=${CHAVE_NFCE}`)).toBe(
+      CHAVE_NFCE,
+    )
+  })
+  it('lê a chave do print do bug (352612…43633)', () => {
+    expect(
+      extrairChave44(
+        'https://www.nfe.fazenda.sp.gov.br/consultaant NFCe?p=35261242728534000189650010004179371493243633|2|1|166.17|20261206113406|42728534000189|',
+      ),
+    ).toBe('35261242728534000189650010004179371493243633')
   })
   it('rejeita chave de NF-e (modelo 55) — fora do escopo', () => {
     expect(extrairChave44(CHAVE_NFE)).toBeNull()
@@ -15,18 +29,32 @@ describe('extrairChave44', () => {
   it('rejeita texto sem 44 dígitos', () => {
     expect(extrairChave44('https://exemplo.com')).toBeNull()
   })
+  it('rejeita 44 dígitos cujas posições 21-22 não são "65" (modelo errado)', () => {
+    const naoNfce = '35261242728534000189650010004179371493243634'.replace(/65/, '55')
+    expect(extrairChave44(naoNfce)).toBeNull()
+  })
 })
 
 describe('parseQrNfce', () => {
-  it('extrai chave, CNPJ, data e valor do QR completo', () => {
-    const payload = `https://dfe-portal.svrs.rs.gov.br/NFCe/Consulta?p=${CHAVE_NFCE}|2|1|12.50|cnpj=12345678000199|dEmi=2026-12-04`
+  it('leiaute v2/v3 posicional: chave|2|1|valor|dhEmi|cnpj — leitura do print', () => {
+    const payload =
+      'https://www.nfe.fazenda.sp.gov.br/NFCe/consulta?p=35261242728534000189650010004179371493243633|2|1|166.17|20261206113406|42728534000189|'
     const res = parseQrNfce(payload)
     expect(res.tipo).toBe('nfce')
     if (res.tipo === 'nfce') {
-      expect(res.dados.chave).toBe(CHAVE_NFCE)
-      expect(res.dados.cnpj).toBe('12345678000199')
-      expect(res.dados.dataEmissao).toBe('2026-12-04')
-      expect(res.dados.valorTotal).toBe(12.5)
+      expect(res.dados.chave).toBe('35261242728534000189650010004179371493243633')
+      expect(res.dados.valorTotal).toBe(166.17)
+      expect(res.dados.dataEmissao).toBe('2026-12-06')
+      expect(res.dados.cnpj).toBe('42728534000189')
+    }
+  })
+
+  it('leiaute v1/URL: ?p=chave&vTPag=…&dEmi=…', () => {
+    const res = parseQrNfce(`?p=${CHAVE_NFCE}&vTPag=100.00&dEmi=2026-12-06`)
+    expect(res.tipo).toBe('nfce')
+    if (res.tipo === 'nfce') {
+      expect(res.dados.valorTotal).toBe(100)
+      expect(res.dados.dataEmissao).toBe('2026-12-06')
     }
   })
 
@@ -36,10 +64,10 @@ describe('parseQrNfce', () => {
     if (res.tipo === 'nfce') expect(res.dados.valorTotal).toBe(100)
   })
 
-  it('CNPJ ausente no QR vem das posições 2..15 da chave', () => {
+  it('CNPJ ausente no QR vem das posições 7..20 da chave (após UF+AAMM)', () => {
     const res = parseQrNfce(`?p=${CHAVE_NFCE}`)
     expect(res.tipo).toBe('nfce')
-    if (res.tipo === 'nfce') expect(res.dados.cnpj).toBe(CHAVE_NFCE.slice(2, 16))
+    if (res.tipo === 'nfce') expect(res.dados.cnpj).toBe(CHAVE_NFCE.slice(6, 20))
   })
 
   it('campos ausentes ficam vazios/null — nunca inventa valor', () => {
@@ -48,8 +76,13 @@ describe('parseQrNfce', () => {
     if (res.tipo === 'nfce') {
       expect(res.dados.dataEmissao).toBe('')
       expect(res.dados.valorTotal).toBeNull()
-      expect(res.dados.cnpj).toBe(CHAVE_NFCE.slice(2, 16))
     }
+  })
+
+  it('nDen/nNF nunca é tratado como valor', () => {
+    const res = parseQrNfce(`?p=${CHAVE_NFCE}&nDen=417937&nNF=417937`)
+    expect(res.tipo).toBe('nfce')
+    if (res.tipo === 'nfce') expect(res.dados.valorTotal).toBeNull()
   })
 
   it('QR sem chave NFC-e vira tipo outro (não NFC-e)', () => {

@@ -109,6 +109,9 @@ export default function VehicleRefuelingDialog({
   // (src/lib/qrcode.ts, mesmo motor da Rodada 1 das despesas; zero IA).
   const [lendoQr, setLendoQr] = useState(false)
   const [leituraQr, setLeituraQr] = useState<LeituraQrResultado | null>(null)
+  // Motivo real da falha ('sem-qr' | 'erro' | 'outro' | '') para a mensagem:
+  // em 'outro' o próprio leituraQr.tipo já distingue — mantemos por clareza.
+  const [motivoFalhaQr, setMotivoFalhaQr] = useState<string>('')
   const [saving, setSaving] = useState(false)
 
   // v0.0.865 — Verificação de níveis (óleo / líquido do radiador)
@@ -216,6 +219,7 @@ export default function VehicleRefuelingDialog({
   const lerQrDoRecibo = async (dataUrl: string) => {
     setLendoQr(true)
     setLeituraQr(null)
+    setMotivoFalhaQr('')
     try {
       setFotoRecibo(dataUrl) // preview imediato; foto segue como anexo
       const res = await lerDadosNfceDeImagem(dataUrl)
@@ -240,12 +244,18 @@ export default function VehicleRefuelingDialog({
       } else {
         console.log('[QR] Abastecimento — nenhum QR de NFC-e encontrado na foto')
       }
+      // Aviso com o MOTIVO REAL (não genérico): sem QR legível x falha de
+      // processamento x QR que não é NFC-e — tudo renderizado no quadro amber.
+      setMotivoFalhaQr(
+        res.tipo === 'outro' ? 'outro' : res.tipo === 'nenhum' ? (res.motivo ?? 'sem-qr') : '',
+      )
       // 'outro'/'nenhum': aviso em quadro amber dentro do form (abaixo) —
       // campos permanecem para preenchimento manual, sem gravação automática.
     } catch {
       // Erro na decodificação local: nunca bloqueia o trabalho em campo —
       // foto permanece anexada e o usuário digita manualmente.
       setLeituraQr({ tipo: 'nenhum' })
+      setMotivoFalhaQr('erro')
     } finally {
       setLendoQr(false)
     }
@@ -807,11 +817,16 @@ export default function VehicleRefuelingDialog({
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                     {leituraQr.tipo === 'outro'
                       ? 'O QR Code lido não é de NFC-e'
-                      : 'QR Code de NFC-e não encontrado — preencha manualmente'}
+                      : motivoFalhaQr === 'erro'
+                        ? 'Falha ao processar a foto — preencha manualmente'
+                        : 'QR Code de NFC-e não encontrado na foto'}
                   </p>
                   <p className="text-[10.5px] text-amber-900">
-                    A leitura automática é só para cupons NFC-e com QR Code visível. Preencha valor,
-                    data e litros manualmente — a foto continua anexada como comprovante.
+                    {leituraQr.tipo === 'outro'
+                      ? 'Só cupons NFC-e (modelo 65) são lidos. Preencha valor, data e litros manualmente — a foto continua anexada como comprovante.'
+                      : motivoFalhaQr === 'erro'
+                        ? 'Não conseguimos processar a foto (memória/canvas do aparelho). A foto continua anexada — preencha valor, data e litros manualmente.'
+                        : 'Nenhum QR Code legível na foto: tire de perto, com o QR centralizado e sem sombra/brilho. Ou preencha valor, data e litros manualmente — a foto continua anexada como comprovante.'}
                   </p>
                 </div>
               ))}
