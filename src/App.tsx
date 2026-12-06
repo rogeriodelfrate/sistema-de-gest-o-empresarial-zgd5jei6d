@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { Toaster } from '@/components/ui/toaster'
 import { PublicLgpdChannelPage } from '@/pages/lgpd/PublicLgpdChannelPage'
 import { LgpdManagementPage } from '@/pages/lgpd/LgpdManagementPage'
+import LgpdPage from '@/pages/settings/LgpdPage'
 import PublicTermoResponsabilidadePage from '@/pages/lgpd/PublicTermoResponsabilidadePage'
 
 // Auth Pages
@@ -632,6 +633,15 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredModule="configuracoes" requiredAction="consultar">
                     <LgpdManagementPage />
+                  </ProtectedRoute>
+                }
+              />
+              {/* Configurações - LGPD (política de privacidade + aceites registrados) */}
+              <Route
+                path="/configuracoes/lgpd"
+                element={
+                  <ProtectedRoute requiredModule="configuracoes" requiredAction="consultar">
+                    <LgpdPage />
                   </ProtectedRoute>
                 }
               />

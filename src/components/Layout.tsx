@@ -29,6 +29,12 @@ import {
   Sparkles,
   Briefcase,
   Wallet,
+  Building,
+  Calculator,
+  Scale,
+  Mail,
+  Smartphone,
+  ChevronDown,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
@@ -53,6 +59,7 @@ interface NavItem {
   path: string
   icon: React.ElementType
   module: string
+  children?: NavItem[]
 }
 
 const navItems: NavItem[] = [
@@ -125,8 +132,71 @@ const navItems: NavItem[] = [
     icon: ShieldCheck,
     module: 'configuracoes',
   },
-  { label: 'Configurações', path: '/configuracoes', icon: Settings, module: 'configuracoes' },
+  {
+    label: 'Configurações',
+    path: '/configuracoes',
+    icon: Settings,
+    module: 'configuracoes',
+    // Sub-menu (mesmo padrão dos blocos Administrativo/Comercial do menu mobile):
+    // cada botão que ficava no topo da página Configurações vira um item clicável.
+    children: [
+      { label: 'Empresa', path: '/configuracoes', icon: Building, module: 'configuracoes' },
+      {
+        label: 'Precificação',
+        path: '/configuracoes?tab=precificacao',
+        icon: Calculator,
+        module: 'configuracoes',
+      },
+      {
+        label: 'Combinados & Regras',
+        path: '/configuracoes?tab=combinados',
+        icon: Scale,
+        module: 'configuracoes',
+      },
+      {
+        label: 'Usuários & Permissões',
+        path: '/configuracoes?tab=usuarios',
+        icon: Users,
+        module: 'configuracoes',
+      },
+      {
+        label: 'Parâmetros Fiscais',
+        path: '/configuracoes?tab=fiscal',
+        icon: Receipt,
+        module: 'configuracoes',
+      },
+      {
+        label: 'E-mail (SMTP)',
+        path: '/configuracoes?tab=smtp',
+        icon: Mail,
+        module: 'configuracoes',
+      },
+      {
+        label: 'App Celular & PWA',
+        path: '/configuracoes?tab=app-pwa',
+        icon: Smartphone,
+        module: 'configuracoes',
+      },
+      {
+        label: 'LGPD & Privacidade',
+        path: '/configuracoes/lgpd',
+        icon: ShieldCheck,
+        module: 'configuracoes',
+      },
+    ],
+  },
 ]
+
+// Ativação de item de sub-menu: compara pathname + parâmetro ?tab= (ex.: /configuracoes?tab=usuarios)
+const isNavItemActive = (path: string, location: { pathname: string; search: string }) => {
+  const [pathname, query] = path.split('?')
+  if (location.pathname !== pathname) return false
+  if (!query) return !location.search.includes('tab=')
+  if (query.startsWith('tab=')) {
+    return new URLSearchParams(location.search).get('tab') === query.slice(4)
+  }
+  return location.search.includes(query)
+}
 
 export default function Layout() {
   const {
@@ -166,6 +236,8 @@ export default function Layout() {
   const [showSearchDropdown, setShowSearchDropdown] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const searchRef = useRef<HTMLDivElement>(null)
+  // Sub-menus expansíveis da barra lateral (padrão Administrativo/Comercial)
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
 
   // Carregar dados de logo da empresa
   useEffect(() => {
@@ -338,6 +410,63 @@ export default function Layout() {
               location.pathname === item.path ||
               (item.path !== '/dashboard' && location.pathname.startsWith(item.path))
             const isHighlight = item.path === '/notas-recebidas'
+
+            // Item pai com sub-menu (mesmo padrão dos blocos Administrativo/Comercial do menu mobile):
+            // botão expansível + itens filhos clicáveis indentados.
+            if (item.children && item.children.length > 0) {
+              const groupActive = item.children.some((c) => isNavItemActive(c.path, location))
+              const isOpen = openGroups[item.path] ?? groupActive
+              return (
+                <div key={item.path}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    title={`Expandir ${item.label}`}
+                    onClick={() => setOpenGroups((prev) => ({ ...prev, [item.path]: !isOpen }))}
+                    className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
+                      groupActive
+                        ? 'bg-slate-800 text-amber-400 font-bold border-l-4 border-amber-500 pl-3 shadow-xs'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3 truncate">
+                      <Icon
+                        className={`h-4.5 w-4.5 shrink-0 ${groupActive ? 'text-amber-400' : 'text-slate-400'}`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="mt-1 mb-1.5 space-y-0.5">
+                      {item.children.map((child) => {
+                        const ChildIcon = child.icon
+                        const childActive = isNavItemActive(child.path, location)
+                        return (
+                          <Link
+                            key={child.path}
+                            to={child.path}
+                            onClick={() => setMobileOpen(false)}
+                            className={`flex items-center gap-3 pl-10 pr-4 py-2 rounded-lg text-xs font-medium transition-colors ${
+                              childActive
+                                ? 'bg-slate-800 text-amber-400 border-l-2 border-amber-500 pl-8'
+                                : 'text-slate-400 hover:bg-slate-800/70 hover:text-white'
+                            }`}
+                          >
+                            <ChildIcon
+                              className={`h-3.5 w-3.5 shrink-0 ${childActive ? 'text-amber-400' : 'text-slate-500'}`}
+                            />
+                            <span className="truncate">{child.label}</span>
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            }
 
             return (
               <Link
@@ -518,6 +647,62 @@ export default function Layout() {
                   location.pathname === item.path ||
                   (item.path !== '/dashboard' && location.pathname.startsWith(item.path))
                 const isHighlight = item.path === '/notas-recebidas'
+
+                // Item pai com sub-menu (mesmo padrão do desktop)
+                if (item.children && item.children.length > 0) {
+                  const groupActive = item.children.some((c) => isNavItemActive(c.path, location))
+                  const isOpen = openGroups[item.path] ?? groupActive
+                  return (
+                    <div key={item.path}>
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        title={`Expandir ${item.label}`}
+                        onClick={() => setOpenGroups((prev) => ({ ...prev, [item.path]: !isOpen }))}
+                        className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                          groupActive
+                            ? 'bg-slate-800 text-amber-400 border-l-4 border-amber-500 pl-2.5'
+                            : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 truncate">
+                          <Icon
+                            className={`h-4.5 w-4.5 shrink-0 ${groupActive ? 'text-amber-400' : 'text-slate-400'}`}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <ChevronDown
+                          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                      {isOpen && (
+                        <div className="mt-1 mb-1.5 space-y-0.5">
+                          {item.children.map((child) => {
+                            const ChildIcon = child.icon
+                            const childActive = isNavItemActive(child.path, location)
+                            return (
+                              <Link
+                                key={child.path}
+                                to={child.path}
+                                onClick={() => setMobileOpen(false)}
+                                className={`flex items-center gap-3 pl-9 pr-3.5 py-2 rounded-lg text-xs font-medium transition-colors ${
+                                  childActive
+                                    ? 'bg-slate-800 text-amber-400 border-l-2 border-amber-500 pl-7'
+                                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-white'
+                                }`}
+                              >
+                                <ChildIcon
+                                  className={`h-3.5 w-3.5 shrink-0 ${childActive ? 'text-amber-400' : 'text-slate-500'}`}
+                                />
+                                <span className="truncate">{child.label}</span>
+                              </Link>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                }
 
                 return (
                   <Link
