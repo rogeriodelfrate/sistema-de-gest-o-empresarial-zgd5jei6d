@@ -75,6 +75,19 @@ function valorDeCampoPosicional(seg: string): number | null {
   return isFinite(v) && v > 0 ? v : null
 }
 
+/** CNPJ do campo posicional — vem com OU sem máscara ("42.728.534/0001-89"
+ * ou "42728534000189"). Devolve 14 dígitos ou '' (nunca inventa). */
+function cnpjDeCampoPosicional(seg: string): string {
+  const d = seg.replace(/\D/g, '')
+  return d.length === 14 ? d : ''
+}
+
+/** Leitura PARCIAL: o QR trouxe só a chave (sem pipes) — nem valor, nem data.
+ * As telas usam isto para avisar que o preenchimento manual segue necessário. */
+export function leituraParcial(dados: DadosNotaQr): boolean {
+  return dados.valorTotal === null && !dados.dataEmissao
+}
+
 /** Formata CNPJ de 14 dígitos em 00.000.000/0000-00 (para exibição). */
 export function formatarCnpj(cnpj: string): string {
   const d = cnpj.replace(/\D/g, '')
@@ -93,7 +106,11 @@ function numeroPositivo(valor: string): number | null {
  * ausentes ficam '' / null para digitação manual (nunca inventar valor).
  * Leiautes tratados:
  *   v1:  https://…?p=chave|vTPag=…&dEmi=…   (pares nomeados)
- *   v2/v3 posicional: chave|versão|ambiente|vTotal|dhEmi|CNPJ|CPF|… */
+ *   v2/v3 posicional: chave|versão|ambiente|vTotal|dhEmi|CNPJ|CPF|…
+ * Correção v0.0.958 (bug "só puxou o CNPJ"): o payload REAL do SEFAZ-SP traz
+ * a versão com DOIS dígitos ("|02|") e o CNPJ PONTUADO ("42.728.534/0001-89");
+ * o parser antigo exigia versão de 1 dígito e CNPJ sem máscara — descartava
+ * valor/data/cnpj posicionais e sobrava só o CNPJ da chave. */
 export function parseQrNfce(texto: string): LeituraQrResultado {
   if (!texto || !texto.trim()) return { tipo: 'nenhum' }
   const t = texto.trim()
@@ -126,11 +143,12 @@ export function parseQrNfce(texto: string): LeituraQrResultado {
   let cnpjPos = ''
   if (idxChave >= 0) {
     const seg = (i: number) => partes[idxChave + i] ?? ''
-    // Confirma o leiaute: [1] versão (1 dígito), [2] ambiente (1|2).
-    if (/^\d$/.test(seg(1)) && /^[12]$/.test(seg(2))) {
+    // Confirma o leiaute: [1] versão (1 OU 2 dígitos — o SEFAZ-SP real traz
+    // "02"), [2] ambiente (1|2).
+    if (/^\d{1,2}$/.test(seg(1)) && /^[12]$/.test(seg(2))) {
       valorPos = valorDeCampoPosicional(seg(3))
       dataPos = dataDeCampoPosicional(seg(4))
-      if (/^\d{14}$/.test(seg(5))) cnpjPos = seg(5)
+      cnpjPos = cnpjDeCampoPosicional(seg(5))
       // seg(5) com 11 dígitos seria o CPF do consumidor — ignorado.
     }
   }

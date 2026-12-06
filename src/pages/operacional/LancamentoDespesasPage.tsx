@@ -30,6 +30,7 @@ import { comprimirImagemParaArquivo } from '@/lib/imagem'
 import {
   lerDadosNfceDeImagem,
   formatarCnpj,
+  leituraParcial,
   type DadosNotaQr,
   type LeituraQrResultado,
 } from '@/lib/qrcode'
@@ -396,6 +397,12 @@ const DespesaForm: React.FC<{
                 {leitura.dados.cnpj ? <> · CNPJ: {formatarCnpj(leitura.dados.cnpj)}</> : null}
               </p>
               <p className="text-[10.5px] break-all">Chave: {leitura.dados.chave}</p>
+              {leituraParcial(leitura.dados) && (
+                <p className="text-[10.5px] text-amber-800">
+                  Leitura parcial: o QR trouxe só a chave de acesso. Preencha valor, data e vínculo
+                  manualmente.
+                </p>
+              )}
             </div>
           ) : (
             <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 space-y-1">

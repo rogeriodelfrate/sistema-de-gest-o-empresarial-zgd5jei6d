@@ -2,9 +2,12 @@
 // Correção v0.0.957: o parser antigo exigia chave começando com "65"
 // (REGEX /^65\d{42}$/) — mas o modelo 65 fica nas posições 21-22 da chave
 // (as duas primeiras são a UF, ex.: 35 = SP). Nenhuma chave real passava.
+// Correção v0.0.958 (bug "só puxou o CNPJ"): o payload REAL do SEFAZ-SP traz
+// versão com DOIS dígitos ("|02|") e CNPJ PONTUADO — o parser antigo exigia
+// versão de 1 dígito e CNPJ sem máscara e descartava valor/data.
 // Chave do print anexado (bug real reportado): 35261242728534000189650010004179371493243633
 import { describe, it, expect } from 'vitest'
-import { parseQrNfce, extrairChave44 } from './qrcode'
+import { parseQrNfce, extrairChave44, leituraParcial } from './qrcode'
 
 // UF 35 (SP) + modelo 65 nas posições 21-22 — estrutura REAL de uma NFC-e.
 const CHAVE_NFCE = '35261242728534000189650010004179371493243633'
@@ -36,7 +39,20 @@ describe('extrairChave44', () => {
 })
 
 describe('parseQrNfce', () => {
-  it('leiaute v2/v3 posicional: chave|2|1|valor|dhEmi|cnpj — leitura do print', () => {
+  it('payload REAL do print (SEFAZ-SP): versão 02 e CNPJ pontuado — valor 166,17 e 06/12/2026', () => {
+    const payload =
+      'https://www.nfce.fazenda.sp.gov.br/NFCeLeitura?p=35261242728534000189650010004179371493243633|02|1|166.17|20261206113406|42.728.534/0001-89'
+    const res = parseQrNfce(payload)
+    expect(res.tipo).toBe('nfce')
+    if (res.tipo === 'nfce') {
+      expect(res.dados.chave).toBe('35261242728534000189650010004179371493243633')
+      expect(res.dados.valorTotal).toBe(166.17)
+      expect(res.dados.dataEmissao).toBe('2026-12-06')
+      expect(res.dados.cnpj).toBe('42728534000189')
+    }
+  })
+
+  it('leiaute v2/v3 posicional com versão de 1 dígito e CNPJ sem máscara', () => {
     const payload =
       'https://www.nfe.fazenda.sp.gov.br/NFCe/consulta?p=35261242728534000189650010004179371493243633|2|1|166.17|20261206113406|42728534000189|'
     const res = parseQrNfce(payload)
@@ -46,6 +62,17 @@ describe('parseQrNfce', () => {
       expect(res.dados.valorTotal).toBe(166.17)
       expect(res.dados.dataEmissao).toBe('2026-12-06')
       expect(res.dados.cnpj).toBe('42728534000189')
+    }
+  })
+
+  it('QR só com a chave (sem pipes): leitura PARCIAL — valor/data vazios, nada inventado', () => {
+    const res = parseQrNfce(`https://www.nfce.fazenda.sp.gov.br/NFCeLeitura?p=${CHAVE_NFCE}`)
+    expect(res.tipo).toBe('nfce')
+    if (res.tipo === 'nfce') {
+      expect(res.dados.cnpj).toBe('42728534000189')
+      expect(res.dados.valorTotal).toBeNull()
+      expect(res.dados.dataEmissao).toBe('')
+      expect(leituraParcial(res.dados)).toBe(true)
     }
   })
 

@@ -45,7 +45,12 @@ import {
   type RefuelingPaymentType,
 } from '@/services/despesaOperacionalAbastecimento'
 import { comprimirImagemParaDataUrl, fileToDataUrl } from '@/lib/imagem'
-import { lerDadosNfceDeImagem, formatarCnpj, type LeituraQrResultado } from '@/lib/qrcode'
+import {
+  lerDadosNfceDeImagem,
+  formatarCnpj,
+  leituraParcial,
+  type LeituraQrResultado,
+} from '@/lib/qrcode'
 import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
@@ -810,6 +815,12 @@ export default function VehicleRefuelingDialog({
                   <p className="text-[10.5px] text-emerald-800 break-all">
                     Chave: {leituraQr.dados.chave}
                   </p>
+                  {leituraParcial(leituraQr.dados) && (
+                    <p className="text-[10.5px] text-amber-800">
+                      Leitura parcial: o QR trouxe só a chave de acesso. Preencha valor, data e
+                      litros manualmente.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 space-y-1">
