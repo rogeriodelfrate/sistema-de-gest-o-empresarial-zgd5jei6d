@@ -31,6 +31,7 @@ import {
   lerDadosNfceDeImagem,
   formatarCnpj,
   leituraParcial,
+  tipoLeituraQr,
   type DadosNotaQr,
   type LeituraQrResultado,
 } from '@/lib/qrcode'
@@ -399,8 +400,9 @@ const DespesaForm: React.FC<{
               <p className="text-[10.5px] break-all">Chave: {leitura.dados.chave}</p>
               {leituraParcial(leitura.dados) && (
                 <p className="text-[10.5px] text-amber-800">
-                  Leitura parcial: o QR trouxe só a chave de acesso. Preencha valor, data e vínculo
-                  manualmente.
+                  {tipoLeituraQr(leitura.dados) === 'sem-data'
+                    ? 'Leitura parcial: o QR não trouxe a data completa da nota. Preencha a data e o vínculo manualmente — o valor já foi preenchido.'
+                    : 'Leitura parcial: o QR trouxe apenas a chave de acesso (formato on-line sem valor/data). Preencha valor, data e vínculo manualmente.'}
                 </p>
               )}
             </div>

@@ -82,10 +82,35 @@ function cnpjDeCampoPosicional(seg: string): string {
   return d.length === 14 ? d : ''
 }
 
-/** Leitura PARCIAL: o QR trouxe só a chave (sem pipes) — nem valor, nem data.
- * As telas usam isto para avisar que o preenchimento manual segue necessário. */
+/** Decodifica o parâmetro dhEmi do leiaute v100 da URL do QR (Manual de
+ * Padrões Técnicos do DANFE NFC-e e QR Code): a data/hora de emissão vem em
+ * HEXADECIMAL ASCII — ex. "323032362d31322d30365431…" = "2026-12-06T1…".
+ * Devolve AAAA-MM-DD, ou '' se não for hex válido (nunca inventa). */
+function dataDeHexDhEmi(seg: string): string {
+  if (!/^[0-9a-fA-F]+$/.test(seg) || seg.length < 16 || seg.length % 2 !== 0) return ''
+  let texto = ''
+  for (let i = 0; i < seg.length; i += 2) {
+    texto += String.fromCharCode(parseInt(seg.slice(i, i + 2), 16))
+  }
+  return normalizarDataQr(texto)
+}
+
+/** Diagnóstico do leiaute que o QR trouxe — vai no aviso de leitura parcial
+ * para a usuária saber o QUE veio (nunca inventa valor/data):
+ *   'completo'      → valor E data extraídos (leiaute suportado).
+ *   'apenas-chave'  → só a chave de acesso (QR on-line sem valor/data).
+ *   'sem-data'      → valor lido, mas data ausente no leiaute (QR v3 off-line
+ *                     traz só o DIA; CPF do consumidor vem antes do CNPJ). */
+export function tipoLeituraQr(dados: DadosNotaQr): 'completo' | 'apenas-chave' | 'sem-data' {
+  if (dados.valorTotal !== null && dados.dataEmissao) return 'completo'
+  if (dados.valorTotal === null && !dados.dataEmissao) return 'apenas-chave'
+  return 'sem-data'
+}
+
+/** Leitura PARCIAL: o QR não trouxe valor nem data — preenchimento manual
+ * necessário. As telas usam isto para exibir o aviso âmbar. */
 export function leituraParcial(dados: DadosNotaQr): boolean {
-  return dados.valorTotal === null && !dados.dataEmissao
+  return tipoLeituraQr(dados) !== 'completo'
 }
 
 /** Formata CNPJ de 14 dígitos em 00.000.000/0000-00 (para exibição). */
@@ -104,13 +129,21 @@ function numeroPositivo(valor: string): number | null {
 
 /** Parse do payload do QR da NFC-e: extrai o que o QR trouxer. Campos
  * ausentes ficam '' / null para digitação manual (nunca inventar valor).
- * Leiautes tratados:
- *   v1:  https://…?p=chave|vTPag=…&dEmi=…   (pares nomeados)
- *   v2/v3 posicional: chave|versão|ambiente|vTotal|dhEmi|CNPJ|CPF|…
+ * Leiautes tratados (Manual de Padrões Técnicos do DANFE NFC-e e QR Code +
+ * NT 2025.001 — QR Code versão 3):
+ *   v100 (URL nomeada):  …?chNFe=…&nVersao=100&tpAmb=…&cDest=…&
+ *                        dhEmi=<data em HEX ASCII>&vNF=…&vICMS=…&digVal=…
+ *   v2/v3 posicional:    chave|versão|ambiente|vTotal|dhEmi|CNPJ|CPF|…
+ *   v3 (NT 2025.001):    on-line  chave|3|tpAmb
+ *                        off-line chave|3|tpAmb|dia|vNF|tp_idDest|cDest|assinatura
  * Correção v0.0.958 (bug "só puxou o CNPJ"): o payload REAL do SEFAZ-SP traz
  * a versão com DOIS dígitos ("|02|") e o CNPJ PONTUADO ("42.728.534/0001-89");
  * o parser antigo exigia versão de 1 dígito e CNPJ sem máscara — descartava
- * valor/data/cnpj posicionais e sobrava só o CNPJ da chave. */
+ * valor/data/cnpj posicionais e sobrava só o CNPJ da chave.
+ * Correção v0.0.959 (bug "leitura traz somente o CNPJ"): o QR de consulta
+ * pela chave do SEFAZ-SP usa o leiaute v100 com parâmetros nomeados — o
+ * dhEmi vem em HEXADECIMAL ASCII e o cDest nem sempre coincide com o CNPJ
+ * do emitente; o parser não decodificava o hex nem lia o vNF nomeado. */
 export function parseQrNfce(texto: string): LeituraQrResultado {
   if (!texto || !texto.trim()) return { tipo: 'nenhum' }
   const t = texto.trim()
@@ -143,9 +176,27 @@ export function parseQrNfce(texto: string): LeituraQrResultado {
   let cnpjPos = ''
   if (idxChave >= 0) {
     const seg = (i: number) => partes[idxChave + i] ?? ''
+    // Versão "3" (NT 2025.001) com campos extras: off-line é
+    // chave|3|tpAmb|dia|vNF|tp_idDest|cDest|assinatura (8 partes) — o dia
+    // vem antes do valor. On-line (3 partes) não tem valor/data: vazio.
+    if (/^3$/.test(seg(1)) && /^[12]$/.test(seg(2))) {
+      // [3] dia da emissão (01-31, 2 dígitos), [4] vNF, [5] tp_idDest (1|2|3
+      // ou vazio quando não identificado), [6] cDest (CNPJ/CPF do consumidor).
+      const dia = seg(3)
+      if (/^(0[1-9]|[12]\d|3[01])$/.test(dia)) {
+        valorPos = valorDeCampoPosicional(seg(4))
+        cnpjPos = cnpjDeCampoPosicional(seg(6))
+      }
+      // dia + vNF SEM a posição de tipo de documento (cDest direto em [5],
+      // formato antigo de contingência SP) também é aceito.
+      else if (valorDeCampoPosicional(seg(4)) !== null) {
+        valorPos = valorDeCampoPosicional(seg(4))
+        cnpjPos = cnpjDeCampoPosicional(seg(5))
+      }
+    }
     // Confirma o leiaute: [1] versão (1 OU 2 dígitos — o SEFAZ-SP real traz
     // "02"), [2] ambiente (1|2).
-    if (/^\d{1,2}$/.test(seg(1)) && /^[12]$/.test(seg(2))) {
+    else if (/^\d{1,2}$/.test(seg(1)) && /^[12]$/.test(seg(2))) {
       valorPos = valorDeCampoPosicional(seg(3))
       dataPos = dataDeCampoPosicional(seg(4))
       cnpjPos = cnpjDeCampoPosicional(seg(5))
@@ -153,15 +204,21 @@ export function parseQrNfce(texto: string): LeituraQrResultado {
     }
   }
 
-  // CNPJ: par nomeado, campo posicional OU posições 7..20 da chave.
-  let cnpj = ler('cnpj', 'cnpjemi', 'cnpjemit')
+  // CNPJ: par nomeado (cDest/cnpj do leiaute v100), campo posicional OU
+  // posições 7..20 da chave (CNPJ do emitente — a última opção).
+  let cnpj = ler('cnpj', 'cnpjemi', 'cnpjemit', 'cdest')
   if (!/^\d{14}$/.test(cnpj)) cnpj = cnpjPos
   if (!/^\d{14}$/.test(cnpj)) cnpj = chave.slice(6, 20)
 
-  // Data: dhEmi/dEmi (ISO) ou dd/mm/aaaa; campo posicional; fallback no texto.
-  let dataEmissao = normalizarDataQr(
-    ler('dhemiss', 'dhdemiss', 'dhemis', 'dhdemi', 'demi', 'ddemi', 'dataemissao', 'data'),
-  )
+  // Data: dhEmi do leiaute v100 (em HEX ASCII — dataDeHexDhEmi decodifica);
+  // nomes de data legados (ISO/dd-mm); campo posicional; fallback no texto.
+  const dhEmiBruto = ler('dhemi')
+  let dataEmissao = dataDeHexDhEmi(dhEmiBruto)
+  if (!dataEmissao) dataEmissao = normalizarDataQr(dhEmiBruto)
+  if (!dataEmissao)
+    dataEmissao = normalizarDataQr(
+      ler('dhemiss', 'dhdemiss', 'dhemis', 'dhdemi', 'demi', 'ddemi', 'dataemissao', 'data'),
+    )
   if (!dataEmissao) dataEmissao = dataPos
   if (!dataEmissao) {
     const isoNoTexto = t.match(/(\d{4}-\d{2}-\d{2})/)

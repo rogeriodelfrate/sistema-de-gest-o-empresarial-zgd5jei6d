@@ -49,6 +49,7 @@ import {
   lerDadosNfceDeImagem,
   formatarCnpj,
   leituraParcial,
+  tipoLeituraQr,
   type LeituraQrResultado,
 } from '@/lib/qrcode'
 import { Car } from 'lucide-react'
@@ -817,8 +818,9 @@ export default function VehicleRefuelingDialog({
                   </p>
                   {leituraParcial(leituraQr.dados) && (
                     <p className="text-[10.5px] text-amber-800">
-                      Leitura parcial: o QR trouxe só a chave de acesso. Preencha valor, data e
-                      litros manualmente.
+                      {tipoLeituraQr(leituraQr.dados) === 'sem-data'
+                        ? 'Leitura parcial: o QR não trouxe a data completa da nota. Preencha a data e os litros manualmente — o valor já foi preenchido.'
+                        : 'Leitura parcial: o QR trouxe apenas a chave de acesso (formato on-line sem valor/data). Preencha valor, data e litros manualmente.'}
                     </p>
                   )}
                 </div>
