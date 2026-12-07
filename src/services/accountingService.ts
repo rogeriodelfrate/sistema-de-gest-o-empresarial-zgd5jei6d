@@ -20,10 +20,44 @@ export interface MonthSummary {
   semLancamento: boolean
 }
 
+/**
+ * Formata o número oficial da NFS-e com zeros à esquerda até 3 dígitos (24 → 024).
+ * Retorna '' quando o valor não é um número positivo (não inventa número).
+ */
+export function formatarNumeroNfse(valor: unknown): string {
+  const txt = String(valor ?? '').trim()
+  if (!/^\d+$/.test(txt) || Number(txt) <= 0) return ''
+  return txt.padStart(3, '0')
+}
+
+/**
+ * Reordena SOMENTE as NFS-e com número oficial (numeroNfse) entre si, em ordem
+ * crescente, mantendo a posição de todas as outras linhas (produtos, manuais,
+ * NFS-e sem número oficial).
+ */
+export function ordenarNfsePorNumeroOficial(items: ProcessedInvoiceItem[]): ProcessedInvoiceItem[] {
+  const slots: number[] = []
+  items.forEach((item, idx) => {
+    if (item.tipo === 'servico' && item.numeroNfse) slots.push(idx)
+  })
+  const sorted = slots
+    .map((idx) => items[idx])
+    .sort((a, b) => Number(a.numeroNfse) - Number(b.numeroNfse))
+  const out = [...items]
+  slots.forEach((slot, k) => {
+    out[slot] = sorted[k]
+  })
+  return out
+}
+
 export interface ProcessedInvoiceItem {
   id: string
   origem: 'sistema' | 'manual'
   numero: string
+  /** Número oficial da NFS-e (numero_nfse) já formatado com 3 dígitos (ex.: 024). */
+  numeroNfse?: string
+  /** NFS-e de serviço do sistema sem número oficial preenchido. */
+  semNumeroNfse?: boolean
   numeroOficial?: string
   numeroProvedor?: string
   numeroRps?: string
@@ -184,16 +218,20 @@ export const accountingService = {
         const numOficial = rec.numero_nfe_oficial || ''
         const numRps = rec.numero_rps || ''
         const numProv = rec.numero_provedor || ''
+        // NFS-e de serviço: número oficial vem de numero_nfse (não do RPS/DPS)
+        const numNfse = tipoNorm === 'servico' ? formatarNumeroNfse(rec.numero_nfse) : ''
 
         return {
           id: rec.id,
           origem: 'sistema',
+          numeroNfse: numNfse || undefined,
+          semNumeroNfse: tipoNorm === 'servico' && !numNfse,
           // Número da NOTA FISCAL (pedido do usuário: TUDO classificado pelo
           // número da nota, sem mistura com DPS): oficial da NF-e/NFS-e
           // Nacional; senão o nº da fatura da proposta (REC-xxxx) — que para
           // desdobramentos agrupados É o nº da nota. numero_rps (DPS) NUNCA
           // vira o número principal: segue disponível só como numeroRps.
-          numero: numOficial || numProv || rec.numero || 'S/N',
+          numero: numNfse || numOficial || numProv || rec.numero || 'S/N',
           numeroOficial: numOficial,
           numeroProvedor: numProv,
           numeroRps: numRps,
@@ -251,7 +289,8 @@ export const accountingService = {
         return a.numero.localeCompare(b.numero)
       })
 
-      return combined
+      // NFS-e com número oficial ficam em ordem crescente de numero_nfse
+      return ordenarNfsePorNumeroOficial(combined)
     } catch (err) {
       console.error(`Erro ao buscar notas processadas do mês ${competencia}:`, err)
       return []

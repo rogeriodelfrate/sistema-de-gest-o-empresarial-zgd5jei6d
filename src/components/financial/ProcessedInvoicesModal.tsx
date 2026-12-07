@@ -415,6 +415,15 @@ export function ProcessedInvoicesModal({
                           {inv.numero}
                         </span>
 
+                        {inv.semNumeroNfse && (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] font-semibold"
+                          >
+                            Sem número oficial da NFS-e
+                          </Badge>
+                        )}
+
                         {renderOrigemBadge(inv.origem)}
 
                         <Badge
