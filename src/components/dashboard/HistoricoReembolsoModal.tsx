@@ -10,6 +10,11 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { ReembolsoDecisaoPanel } from '@/components/dashboard/ReembolsoDecisaoPanel'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
+import {
+  buscarDespesaFinanceiroReembolso,
+  type DespesaFinanceiroReembolso,
+} from '@/services/despesaReembolsoFinanceiroService'
+import { Link2 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import pb from '@/lib/pocketbase/client'
 import {
@@ -155,6 +160,25 @@ export const HistoricoReembolsoModal: React.FC<HistoricoReembolsoModalProps> = (
   const nomeColaborador =
     (despesaAtual && (despesaAtual.usuario_nome || nomesUsuarios[despesaAtual.usuario])) || ''
 
+  // Rodada 4 — despesa de reembolso já programada no Financeiro? Leitura
+  // passiva pelo vínculo gravado pelo hook na aprovação.
+  const [finReembolso, setFinReembolso] = useState<DespesaFinanceiroReembolso | null>(null)
+  const idFin = despesaAtual?.reembolso_despesa_financeiro_id ?? null
+  useEffect(() => {
+    let vivo = true
+    if (!idFin) {
+      setFinReembolso(null)
+      return
+    }
+    void (async () => {
+      const rec = await buscarDespesaFinanceiroReembolso(idFin)
+      if (vivo) setFinReembolso(rec)
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [idFin])
+
   if (!despesa) return null
 
   return (
@@ -199,6 +223,8 @@ export const HistoricoReembolsoModal: React.FC<HistoricoReembolsoModalProps> = (
                     reembolso_valor: d.reembolso_valor,
                     reembolso_motivo_parcial: d.reembolso_motivo_parcial,
                     reembolso_parecer: d.reembolso_parecer,
+                    reembolso_despesa_financeiro_id:
+                      d.reembolso_despesa_financeiro_id || atual.reembolso_despesa_financeiro_id,
                   }))
                 }
                 onDecidida?.()
@@ -260,6 +286,22 @@ export const HistoricoReembolsoModal: React.FC<HistoricoReembolsoModalProps> = (
                 ) : null}
               </Linha>
             ) : null}
+            {/* Rodada 4 — pagamento programado no FINANCEIRO (leitura): exibida
+                quando a despesa de reembolso já existe no Financeiro. */}
+            {finReembolso && (
+              <Linha rotulo="Pagamento programado">
+                <span className="flex items-center justify-end gap-1 font-semibold text-emerald-800">
+                  <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Financeiro: {finReembolso.descricao || 'Despesa de reembolso'}
+                </span>
+                {finReembolso.valor > 0 ? (
+                  <span className="block text-[10.5px] text-slate-500">
+                    {finReembolso.status ? `${finReembolso.status} · ` : ''}
+                    {formatCurrency(finReembolso.valor)}
+                  </span>
+                ) : null}
+              </Linha>
+            )}
           </div>
 
           {/* Foto do comprovante — apenas exibida (sem re-compressão) */}

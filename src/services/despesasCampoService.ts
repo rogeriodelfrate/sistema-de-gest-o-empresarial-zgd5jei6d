@@ -119,6 +119,9 @@ export interface ExpenseEntry {
   reembolso_decisao_por: string | null
   reembolso_decisao_em: string | null
   reembolso_parecer: string
+  /** Rodada 4 — despesa de pagamento no Financeiro (id; a coleção é lida
+   * por despesaReembolsoFinanceiroService). */
+  reembolso_despesa_financeiro_id: string | null
 }
 
 /** Payload de gravação — exatamente os campos da coleção. Fluxo com foto:
@@ -196,6 +199,7 @@ export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | nul
     reembolso_decisao_por: optStr(raw['reembolso_decisao_por']),
     reembolso_decisao_em: optStr(raw['reembolso_decisao_em']),
     reembolso_parecer: str(raw['reembolso_parecer']),
+    reembolso_despesa_financeiro_id: optStr(raw['reembolso_despesa_financeiro_id']),
   }
 }
 
@@ -497,6 +501,9 @@ export interface DespesaReembolsoDecisaoResultado {
     reembolso_valor: number | null
     reembolso_motivo_parcial: string
     reembolso_parecer: string
+    /** Rodada 4 — id da despesa de pagamento criada no Financeiro ('' antes
+     * da rodada 4 ou se a criação falhou). */
+    reembolso_despesa_financeiro_id: string
   }
 }
 
@@ -558,6 +565,10 @@ export async function decidirReembolso(
           : '',
       reembolso_parecer:
         typeof despesa['reembolso_parecer'] === 'string' ? despesa['reembolso_parecer'] : '',
+      reembolso_despesa_financeiro_id:
+        typeof despesa['reembolso_despesa_financeiro_id'] === 'string'
+          ? despesa['reembolso_despesa_financeiro_id']
+          : '',
     },
   }
 }

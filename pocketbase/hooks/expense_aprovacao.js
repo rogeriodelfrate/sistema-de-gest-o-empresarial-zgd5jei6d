@@ -262,8 +262,19 @@ routerAdd(
 //     grava reembolso_valor = valor digitado, reembolso_motivo_parcial,
 //     ciclo vai a 'pendente_pagamento'.
 // Em TODOS os casos grava reembolso_decisao_por (usuário logado) e
-// reembolso_decisao_em (agora). Criação de despesa no Financeiro é a
-// Rodada 4 — NÃO é tocada aqui.
+// reembolso_decisao_em (agora).
+// v0.0.969 — Rodada 4: na APROVAÇÃO (integral ou parcial) cria TAMBÉM a
+// despesa de pagamento no Financeiro (coleção expenses), idempotente na raiz:
+// antes de criar, procura por marcador "reembolso:<id da despesa de campo>"
+// nas observacoes da expenses — existindo, NÃO cria de novo (à prova de
+// corrida/repetição por qualquer caminho). O id da despesa criada grava em
+// reembolso_despesa_financeiro_id (migração 1787100000013) e a despesa do
+// Financeiro carrega a origem no observacoes (busca nos dois sentidos).
+// Status inicial 'Pendente' (a pagar programada; 'Pago' é a Rodada 5 —
+// não tocada aqui). A despesa do Financeiro é pagamento, não despesa de
+// campo: categoria 'Outros' + marcador no observacoes distinguem nos
+// relatórios (nenhum relatório agrega por categoria/tipo de despesa de
+// campo — a origem expense_entries fica fora dos agregados de despesas).
 // JSVM: toda a lógica vive DENTRO do callback do routerAdd.
 // ————————————————————————————————————————————————————————————————
 
@@ -378,6 +389,97 @@ routerAdd(
     // status da despesa permanece 'aprovada' (não volta para pendente)
     $app.save(despesa)
 
+    // ——— RODADA 4: despesa de pagamento no FINANCEIRO ———
+    // Idempotente na raiz: procura despesa existente pelo marcador
+    // "reembolso:<id da despesa de campo>" nas observacoes da expenses —
+    // existindo, NÃO cria de novo (à prova de repetição/corrida).
+    // Campos de expense_entries usados: usuario (colaborador que recebe),
+    // aprovada_por (gestor operacional), reembolso_decisao_por (administrativo).
+    let financeiro = { criada: false, despesa_id: '', motivo: '', ja_existia: false }
+    try {
+      const marcadorFin = 'reembolso:' + despesa.id
+      const jaExistentes = $app.findRecordsByFilter(
+        'expenses',
+        "observacoes ~ '" + marcadorFin + "'",
+        '-created',
+        1,
+        0,
+      )
+      if (Array.isArray(jaExistentes) && jaExistentes.length > 0) {
+        // Já existe — grava o vínculo na despesa de campo se faltar
+        // (auto-recuperação; nunca cria despesa duplicada).
+        if (String(despesa.get('reembolso_despesa_financeiro_id') || '') !== jaExistentes[0].id) {
+          despesa.set('reembolso_despesa_financeiro_id', jaExistentes[0].id)
+          $app.save(despesa)
+        }
+        financeiro = {
+          criada: false,
+          ja_existia: true,
+          despesa_id: jaExistentes[0].id,
+          motivo: 'ja_existente',
+        }
+      } else {
+        // Nomes dos envolvidos (colaborador + gestores aprovadores) —
+        // a despesa do Financeiro não tem relation a users; os nomes
+        // ficam na descrição (mesmo padrão de comissões/folha).
+        function nomeUsuario(id) {
+          if (!id) return ''
+          try {
+            const u = $app.findRecordById('users', id)
+            return String(u.get('name') || u.get('email') || '')
+          } catch (errNome) {
+            return ''
+          }
+        }
+        const nomeColaborador = nomeUsuario(String(despesa.get('usuario') || ''))
+        const nomeGestorOper = nomeUsuario(String(despesa.get('aprovada_por') || ''))
+        const nomeGestorAdm = nomeUsuario(String(despesa.get('reembolso_decisao_por') || ''))
+        const aprovadores = [nomeGestorOper, nomeGestorAdm].filter(Boolean).join(' e ')
+        const categoriaCampo = String(despesa.get('categoria') || '')
+        const dataDespesa = String(despesa.get('data_despesa') || '').slice(0, 10)
+
+        const colExp = $app.findCollectionByNameOrId('expenses')
+        const nova = new Record(colExp)
+        nova.set(
+          'descricao',
+          'Reembolso de despesa de campo — ' + (nomeColaborador || 'colaborador'),
+        )
+        nova.set('categoria', 'Outros')
+        nova.set('valor', valorReembolso)
+        nova.set('data', dataDespesa || new Date().toISOString().slice(0, 10))
+        nova.set('status', 'Pendente')
+        nova.set('fornecedor', nomeColaborador)
+        nova.set('centro_custo', 'Reembolso de campo')
+        nova.set(
+          'observacoes',
+          marcadorFin +
+            ' Origem: despesa de campo ' +
+            despesa.id +
+            ' (' +
+            categoriaCampo +
+            (dataDespesa ? ', ' + dataDespesa : '') +
+            ')' +
+            (aprovadores ? ' — aprovado por: ' + aprovadores : '') +
+            (modo === 'parcial' && motivoParcial ? ' — parcial: ' + motivoParcial : '') +
+            '. Pagamento programado ao colaborador (despesa de campo ' +
+            despesa.id +
+            ').',
+        )
+        $app.save(nova)
+
+        // Vínculo de volta (busca em ambos os sentidos):
+        despesa.set('reembolso_despesa_financeiro_id', nova.id)
+        $app.save(despesa)
+
+        financeiro = { criada: true, despesa_id: nova.id, motivo: '', ja_existia: false }
+      }
+    } catch (errFin) {
+      // A decisão JÁ gravou; a despesa do Financeiro é etapa seguinte —
+      // não derruba a resposta do gestor, mas registra o erro.
+      console.error('despesas/reembolso/decidir: falha ao criar despesa no Financeiro', errFin)
+      financeiro = { criada: false, despesa_id: '', motivo: 'erro_criacao', ja_existia: false }
+    }
+
     return e.json(200, {
       ok: true,
       despesa: {
@@ -387,7 +489,11 @@ routerAdd(
         reembolso_valor: valorReembolso,
         reembolso_motivo_parcial: modo === 'parcial' ? motivoParcial : '',
         reembolso_parecer: parecer,
+        reembolso_despesa_financeiro_id: String(
+          despesa.get('reembolso_despesa_financeiro_id') || '',
+        ),
       },
+      financeiro: financeiro,
     })
   },
   $apis.requireAuth(),
