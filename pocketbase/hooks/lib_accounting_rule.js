@@ -4,10 +4,12 @@
 // =============================================================================
 // "Gerou a nota, soma. Se cancelar, apaga da lista." — regra do usuário.
 //
-// CORTE TEMPORAL (DEMANDA_CUTOFF): a regra só vale para faturas EMITIDAS A
-// PARTIR do deploy (data_emissao >= cutoff). Faturas de datas anteriores que
-// porventura forem regravadas (verificação pós-emissão, conciliação) NÃO
-// geram lançamento — os lançamentos manuais jan-out/2026 ficam intocados.
+// SEM CORTE TEMPORAL (v0.0.966): o antigo DEMANDA_CUTOFF (data_emissao >=
+// 2026-11-17) foi REMOVIDO — fatura emitida re-editada de QUALQUER data gera
+// seu lançamento. Proteção contra duplicação dos lançamentos manuais jan-out/
+// 2026 permanece pela idempotência (invoice_id + origem='sistema') e pelo
+// dedupe contra lançamentos manuais na conciliação retroativa; o gatilho só
+// cria se AINDA não existir lançamento-sistema da fatura.
 //
 // Quando um documento fiscal (NF-e de produto ou NFS-e de serviço) é AUTORIZADO
 // (status → 'Emitida', com transmissão real ao provedor), o sistema lança
@@ -16,10 +18,8 @@
 // Quando a nota é CANCELADA (status → 'Cancelada'), o lançamento correspondente
 // SAI da somatória.
 //
-// SEM RETROATIVO: só vale para emissões a partir de agora (DEMANDA_CUTOFF).
-// Notas autorizadas antes do deploy ficam de fora — os lançamentos manuais
-// jan-out/2026 permanecem intocados (proteção contra duplicação, decisão do
-// usuário).
+// SEM RETROATIVO (REVOGADO v0.0.966): a restrição de data não existe mais —
+// conciliação retroativa 1787100000012 cobriu todo o histórico faltante.
 //
 // IDEMPOTÊNCIA: antes de criar, procura lançamento existente pela CHAVE
 // (invoice_id + origem_lancamento='sistema'). Rodar duas vezes NÃO duplica.
@@ -94,7 +94,7 @@ onRecordAfterUpdateSuccess(function (e) {
       }
     } catch (_) {}
 
-    // SEM RETROATIVO: só lançamentos de faturas emitidas a partir do cutoff.
+    // ---------- dados do documento (SEM corte de data — v0.0.966) ----------
     var dataEmissaoTs = ''
     try {
       dataEmissaoTs = String(rec.getString('data_emissao') || '').trim()
@@ -104,9 +104,7 @@ onRecordAfterUpdateSuccess(function (e) {
         dataEmissaoTs = rec.getDateTime('created').string()
       } catch (_) {}
     }
-    if (String(dataEmissaoTs).substring(0, 10) < '2026-11-17') return
 
-    // ---------- dados do documento ----------
     var tipo = 'servico'
     try {
       tipo = String(rec.getString('tipo') || 'servico').trim() === 'produto' ? 'produto' : 'servico'
