@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
+import { ReembolsoDecisaoPanel } from '@/components/dashboard/ReembolsoDecisaoPanel'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import pb from '@/lib/pocketbase/client'
@@ -19,10 +20,12 @@ import {
 } from '@/services/despesasCampoService'
 
 // ————————————————————————————————————————————————————————————————
-// Rodada 2 do ciclo de reembolso — histórico completo da despesa no
-// dashboard administrativo. Leitura pura: NÃO há botões de decisão aqui
-// (rodada 3). Foto do comprovante apenas EXIBIDA (já comprimida no
-// frontend na hora do lançamento via src/lib/imagem.ts — não re-comprimir).
+// Rodadas 2+3 do ciclo de reembolso — histórico completo da despesa no
+// dashboard administrativo. Rodada 3: quando o ciclo está em
+// 'pendente_aprovacao', o gestor administrativo decide AQUI (Rejeitar /
+// Aprovar — painel ReembolsoDecisaoPanel). Foto do comprovante apenas
+// EXIBIDA (já comprimida no frontend na hora do lançamento via
+// src/lib/imagem.ts — não re-comprimir).
 // ————————————————————————————————————————————————————————————————
 
 interface LinhaProps {
@@ -124,6 +127,8 @@ interface HistoricoReembolsoModalProps {
   /** Nomes já resolvidos pelo card (evita re-buscar). */
   nomesUsuarios: Record<string, string>
   onClose: () => void
+  /** Chamado após a decisão do administrativo gravar (card recarrega). */
+  onDecidida?: () => void
 }
 
 /** Modal: histórico completo da operação da despesa (dashboard admin). */
@@ -131,15 +136,24 @@ export const HistoricoReembolsoModal: React.FC<HistoricoReembolsoModalProps> = (
   despesa,
   nomesUsuarios,
   onClose,
+  onDecidida,
 }) => {
   const { isAdmin, isGestor } = useAuth()
   const aberto = Boolean(despesa && (isAdmin || isGestor))
 
+  // Estado local da despesa — atualizado quando a decisão do administrativo
+  // grava (a resposta da rota traz o registro já decidido).
+  const [despesaAtual, setDespesaAtual] = useState<ExpenseEntry | null>(despesa)
+  useEffect(() => {
+    setDespesaAtual(despesa)
+  }, [despesa])
+
   // Nome do decisor do administrativo (ainda fora do mapa do card)
-  const nomeDecisao = useNomeUsuario(despesa?.reembolso_decisao_por ?? null)
-  const nomeAprovador = (despesa?.aprovada_por && nomesUsuarios[despesa.aprovada_por]) || ''
+  const nomeDecisao = useNomeUsuario(despesaAtual?.reembolso_decisao_por ?? null)
+  const nomeAprovador =
+    (despesaAtual?.aprovada_por && nomesUsuarios[despesaAtual.aprovada_por]) || ''
   const nomeColaborador =
-    (despesa && (despesa.usuario_nome || nomesUsuarios[despesa.usuario])) || ''
+    (despesaAtual && (despesaAtual.usuario_nome || nomesUsuarios[despesaAtual.usuario])) || ''
 
   if (!despesa) return null
 
@@ -159,64 +173,91 @@ export const HistoricoReembolsoModal: React.FC<HistoricoReembolsoModalProps> = (
           {/* Status atual do ciclo (labels/cores oficiais do service) */}
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-500">Status do reembolso</span>
-            {despesa.reembolso_status ? (
-              <Badge className={classesBadgeReembolso(despesa.reembolso_status)}>
-                {REEMBOLSO_STATUS_LABELS[despesa.reembolso_status]}
+            {despesaAtual.reembolso_status ? (
+              <Badge className={classesBadgeReembolso(despesaAtual.reembolso_status)}>
+                {REEMBOLSO_STATUS_LABELS[despesaAtual.reembolso_status]}
               </Badge>
             ) : (
               <span className="text-[12px] text-slate-500">—</span>
             )}
           </div>
 
+          {/* Rodada 3 — decisão do gestor administrativo: SÓ existe enquanto
+              o ciclo está 'pendente_aprovacao'. Já decidida: leitura pura. */}
+          {despesaAtual.reembolso_status === 'pendente_aprovacao' && (
+            <ReembolsoDecisaoPanel
+              despesa={despesaAtual}
+              onDecidida={(resultado) => {
+                if (resultado.despesa) {
+                  const d = resultado.despesa
+                  setDespesaAtual((atual) => ({
+                    ...atual,
+                    id: d.id,
+                    status: d.status,
+                    reembolso_status:
+                      d.reembolso_status === '' ? atual.reembolso_status : d.reembolso_status,
+                    reembolso_valor: d.reembolso_valor,
+                    reembolso_motivo_parcial: d.reembolso_motivo_parcial,
+                    reembolso_parecer: d.reembolso_parecer,
+                  }))
+                }
+                onDecidida?.()
+              }}
+            />
+          )}
+
           <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-1">
             <Linha rotulo="Quem realizou">
               <strong className="font-semibold">{nomeColaborador || '—'}</strong>
             </Linha>
             <Linha rotulo="Valor da despesa">
-              <strong className="font-mono font-semibold">{formatCurrency(despesa.valor)}</strong>
+              <strong className="font-mono font-semibold">
+                {formatCurrency(despesaAtual.valor)}
+              </strong>
             </Linha>
             <Linha rotulo="Aprovada por">
               {nomeAprovador || '—'}
-              {despesa.aprovada_em ? (
+              {despesaAtual.aprovada_em ? (
                 <span className="block text-[10.5px] text-slate-500">
-                  {formatDateTime(despesa.aprovada_em)}
+                  {formatDateTime(despesaAtual.aprovada_em)}
                 </span>
               ) : null}
             </Linha>
-            {despesa.reembolso_justificativa ? (
+            {despesaAtual.reembolso_justificativa ? (
               <Linha rotulo="Justificativa do reembolso">
                 <span className="block text-left italic text-slate-700">
-                  “{despesa.reembolso_justificativa}”
+                  “{despesaAtual.reembolso_justificativa}”
                 </span>
               </Linha>
             ) : null}
-            {despesa.reembolso_valor !== null ? (
+            {despesaAtual.reembolso_valor !== null ? (
               <Linha rotulo="Valor do reembolso">
                 <strong className="font-mono font-semibold text-emerald-800">
-                  {formatCurrency(despesa.reembolso_valor)}
+                  {formatCurrency(despesaAtual.reembolso_valor)}
                 </strong>
-                {despesa.reembolso_valor !== despesa.valor && despesa.reembolso_motivo_parcial ? (
+                {despesaAtual.reembolso_valor !== despesaAtual.valor &&
+                despesaAtual.reembolso_motivo_parcial ? (
                   <span className="block text-[10.5px] text-slate-500">
-                    Parcial: {despesa.reembolso_motivo_parcial}
+                    Parcial: {despesaAtual.reembolso_motivo_parcial}
                   </span>
                 ) : null}
               </Linha>
             ) : null}
-            {despesa.reembolso_decisao_por ? (
+            {despesaAtual.reembolso_status === 'rejeitado' && despesaAtual.reembolso_parecer ? (
+              <Linha rotulo="Parecer da rejeição">
+                <span className="block text-left italic text-slate-700">
+                  “{despesaAtual.reembolso_parecer}”
+                </span>
+              </Linha>
+            ) : null}
+            {despesaAtual.reembolso_decisao_por ? (
               <Linha rotulo="Decisão do administrativo">
                 {nomeDecisao || '—'}
-                {despesa.reembolso_decisao_em ? (
+                {despesaAtual.reembolso_decisao_em ? (
                   <span className="block text-[10.5px] text-slate-500">
-                    {formatDateTime(despesa.reembolso_decisao_em)}
+                    {formatDateTime(despesaAtual.reembolso_decisao_em)}
                   </span>
                 ) : null}
-              </Linha>
-            ) : null}
-            {despesa.reembolso_parecer ? (
-              <Linha rotulo="Parecer">
-                <span className="block text-left italic text-slate-700">
-                  “{despesa.reembolso_parecer}”
-                </span>
               </Linha>
             ) : null}
           </div>
@@ -226,8 +267,8 @@ export const HistoricoReembolsoModal: React.FC<HistoricoReembolsoModalProps> = (
             <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
               Comprovante (nota/cupom)
             </p>
-            {despesa.comprovante_foto ? (
-              <FotoComprovante despesa={despesa} />
+            {despesaAtual.comprovante_foto ? (
+              <FotoComprovante despesa={despesaAtual} />
             ) : (
               <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center">
                 <ImageIcon className="h-5 w-5 mx-auto text-slate-400" aria-hidden="true" />

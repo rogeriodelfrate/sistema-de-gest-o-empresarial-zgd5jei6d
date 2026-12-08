@@ -220,12 +220,14 @@ export const CardDespesasAprovadas: React.FC = () => {
         )}
       </CardContent>
 
-      {/* Rodada 2 — histórico completo da despesa (somente leitura; as
-          botões de decisão do administrativo chegam na Rodada 3) */}
+      {/* Rodadas 2+3 — histórico completo da despesa; na Rodada 3 o gestor
+          administrativo decide aqui (rejeitar/aprovar) e o card recarrega
+          para o badge da linha refletir o novo status do ciclo. */}
       <HistoricoReembolsoModal
         despesa={despesaHistorico}
         nomesUsuarios={nomes}
         onClose={() => setDespesaHistorico(null)}
+        onDecidida={carregar}
       />
     </Card>
   )

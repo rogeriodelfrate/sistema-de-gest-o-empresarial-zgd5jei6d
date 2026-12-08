@@ -485,6 +485,83 @@ export function classesBadgeReembolso(status: ReembolsoStatus): string {
   }
 }
 
+/** Rodada 3 — resultado da decisão do gestor ADMINISTRATIVO sobre o
+ * reembolso (rota /backend/v1/despesas/reembolso/decidir — hook
+ * expense_aprovacao.js). */
+export interface DespesaReembolsoDecisaoResultado {
+  ok: boolean
+  despesa: {
+    id: string
+    status: DespesaStatus
+    reembolso_status: ReembolsoStatus | ''
+    reembolso_valor: number | null
+    reembolso_motivo_parcial: string
+    reembolso_parecer: string
+  }
+}
+
+export interface ReembolsoDecisaoPayload {
+  despesa_id: string
+  decisao: 'rejeitar' | 'aprovar'
+  /** Obrigatório na rejeição (validado também no servidor). */
+  parecer?: string
+  /** Obrigatório na aprovação: 'integral' | 'parcial'. */
+  modo?: 'integral' | 'parcial'
+  /** Aprovação parcial: valor digitado (0 < valor <= total da despesa). */
+  valor?: number
+  /** Aprovação parcial: motivo OBRIGATÓRIO. */
+  motivo_parcial?: string
+}
+
+/** Decisão do gestor administrativo sobre o reembolso — SEMPRE pela rota do
+ * hook (a update rule da coleção não permite; a idempotência — decisão só
+ * aceita a partir de 'pendente_aprovacao' — é validada NA RAIZ, servidor).
+ * Erros do servidor (409 já decidida, validações 400) viram Error com a
+ * mensagem exata do backend. */
+export async function decidirReembolso(
+  payload: ReembolsoDecisaoPayload,
+): Promise<DespesaReembolsoDecisaoResultado> {
+  const baseUrl = await resolveBackendBaseUrl()
+  const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
+  const res = await fetch(`${baseUrl}/backend/v1/despesas/reembolso/decidir`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: token },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) {
+    let msg = ''
+    try {
+      const dados = (await res.json()) as Record<string, unknown>
+      msg = typeof dados['erro'] === 'string' ? dados['erro'] : ''
+    } catch {
+      /* corpo sem json — usa o fallback */
+    }
+    throw new Error(msg || `Falha ao registrar a decisão (${res.status})`)
+  }
+  const dados = (await res.json()) as Partial<DespesaReembolsoDecisaoResultado>
+  const despesa = isRecord(dados.despesa) ? dados.despesa : {}
+  return {
+    ok: dados.ok === true,
+    despesa: {
+      id: typeof despesa['id'] === 'string' ? despesa['id'] : payload.despesa_id,
+      status: isStatus(despesa['status']) ? despesa['status'] : 'aprovada',
+      reembolso_status: isReembolsoStatus(despesa['reembolso_status'])
+        ? despesa['reembolso_status']
+        : '',
+      reembolso_valor:
+        typeof despesa['reembolso_valor'] === 'number' && !isNaN(despesa['reembolso_valor'])
+          ? despesa['reembolso_valor']
+          : null,
+      reembolso_motivo_parcial:
+        typeof despesa['reembolso_motivo_parcial'] === 'string'
+          ? despesa['reembolso_motivo_parcial']
+          : '',
+      reembolso_parecer:
+        typeof despesa['reembolso_parecer'] === 'string' ? despesa['reembolso_parecer'] : '',
+    },
+  }
+}
+
 /** Painel do gestor: despesas aguardando decisão (status lancada). */
 export async function listarPendentes(): Promise<ExpenseEntry[]> {
   const list = await pb.collection('expense_entries').getList(1, 60, {

@@ -242,3 +242,153 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ————————————————————————————————————————————————————————————————
+// v0.0.968 — Rodada 3 do ciclo de reembolso: decisão do gestor
+// ADMINISTRATIVO sobre um reembolso 'pendente_aprovacao'.
+//   POST /backend/v1/despesas/reembolso/decidir
+//     body: { despesa_id, decisao: 'rejeitar'|'aprovar',
+//             parecer?, modo?: 'integral'|'parcial',
+//             valor?, motivo_parcial? }
+// Regras (validação NA RAIZ — autoridade é o servidor):
+//   • decisão só aceita quando reembolso_status = 'pendente_aprovacao'
+//     (IDEMPOTÊNCIA — duplo clique/chamada repetida retorna erro claro e
+//     NÃO grava duas vezes);
+//   • rejeitar: parecer OBRIGATÓRIO; despesa original vai a 'rejeitada'
+//     (decisão do usuário na modelagem) e o ciclo vai a 'rejeitado';
+//   • aprovar integral: reembolso_valor = valor total da despesa,
+//     ciclo vai a 'pendente_pagamento';
+//   • aprovar parcial: valor digitado > 0 e <= total + motivo OBRIGATÓRIO;
+//     grava reembolso_valor = valor digitado, reembolso_motivo_parcial,
+//     ciclo vai a 'pendente_pagamento'.
+// Em TODOS os casos grava reembolso_decisao_por (usuário logado) e
+// reembolso_decisao_em (agora). Criação de despesa no Financeiro é a
+// Rodada 4 — NÃO é tocada aqui.
+// JSVM: toda a lógica vive DENTRO do callback do routerAdd.
+// ————————————————————————————————————————————————————————————————
+
+routerAdd(
+  'POST',
+  '/backend/v1/despesas/reembolso/decidir',
+  (e) => {
+    const info = e.requestInfo()
+    const body = (info && info.body) || {}
+    const despesaId = String(body.despesa_id || '').trim()
+    const decisao = String(body.decisao || '').trim()
+    const parecer = String(body.parecer || '').trim()
+    const modo = String(body.modo || '').trim()
+    const motivoParcial = String(body.motivo_parcial || '').trim()
+
+    if (!e.auth) return e.unauthorizedError('autenticação obrigatória')
+    if (!despesaId) return e.badRequestError('despesa_id obrigatório')
+    if (decisao !== 'rejeitar' && decisao !== 'aprovar')
+      return e.badRequestError("decisao deve ser 'rejeitar' ou 'aprovar'")
+
+    // Papel de gestor (mesmo critério da rota de aprovação operacional)
+    let gestor = false
+    try {
+      const roles = $app.findRecordsByFilter('user_roles', 'user = "' + e.auth.id + '"', '', 1, 0)
+      if (Array.isArray(roles) && roles.length > 0) {
+        const r = roles[0]
+        const role = String(r.get('role') || '')
+        const nivel = String(r.get('nivel_acesso') || '')
+        const lista = r.get('roles')
+        gestor =
+          role === 'Admin' ||
+          nivel === 'Administrador' ||
+          nivel === 'Gestor' ||
+          (Array.isArray(lista) &&
+            (lista.indexOf('Gestor') !== -1 || lista.indexOf('Administrador') !== -1))
+      }
+    } catch (errRoles) {
+      console.warn('despesas/reembolso/decidir: falha ao checar papel do usuário', errRoles)
+    }
+    if (!gestor) return e.json(403, { ok: false, erro: 'Somente gestor pode decidir o reembolso.' })
+
+    let despesa
+    try {
+      despesa = $app.findRecordById('expense_entries', despesaId)
+    } catch (errFind) {
+      return e.json(404, { ok: false, erro: 'Despesa não encontrada.' })
+    }
+
+    // IDEMPOTÊNCIA NA RAIZ: decisão só é aceita a partir de
+    // 'pendente_aprovacao' — qualquer outro estado recusa com erro claro.
+    const cicloAtual = String(despesa.get('reembolso_status') || '')
+    if (cicloAtual !== 'pendente_aprovacao') {
+      return e.json(409, {
+        ok: false,
+        ja_decidida: true,
+        erro:
+          'Este reembolso já foi decidido (status atual: ' +
+          (cicloAtual || 'sem ciclo') +
+          '). Não é possível decidir novamente.',
+      })
+    }
+
+    const agora = new Date().toISOString().replace('T', ' ').slice(0, 19) + '.000Z'
+    despesa.set('reembolso_decisao_por', e.auth.id)
+    despesa.set('reembolso_decisao_em', agora)
+
+    if (decisao === 'rejeitar') {
+      if (!parecer) return e.badRequestError('Parecer é obrigatório para rejeitar o reembolso.')
+      despesa.set('reembolso_status', 'rejeitado')
+      despesa.set('reembolso_parecer', parecer)
+      // Despesa original vai a REJEITADA (decisão do usuário na modelagem)
+      despesa.set('status', 'rejeitada')
+      $app.save(despesa)
+      return e.json(200, {
+        ok: true,
+        despesa: {
+          id: despesa.id,
+          status: 'rejeitada',
+          reembolso_status: 'rejeitado',
+          reembolso_valor: null,
+          reembolso_motivo_parcial: '',
+          reembolso_parecer: parecer,
+        },
+      })
+    }
+
+    // ——— APROVAÇÃO: integral × parcial ———
+    const valorTotal = Number(despesa.get('valor') || 0)
+    let valorReembolso = 0
+    if (modo === 'integral') {
+      valorReembolso = valorTotal
+    } else if (modo === 'parcial') {
+      const valor = Number(body.valor)
+      if (typeof body.valor !== 'number' || isNaN(valor))
+        return e.badRequestError('Valor do reembolso parcial é obrigatório.')
+      if (valor <= 0)
+        return e.badRequestError('Valor do reembolso parcial deve ser maior que zero.')
+      if (valor > valorTotal)
+        return e.badRequestError(
+          'Valor do reembolso parcial não pode exceder o valor total da despesa.',
+        )
+      if (!motivoParcial) return e.badRequestError('Motivo é obrigatório para o reembolso parcial.')
+      valorReembolso = valor
+    } else {
+      return e.badRequestError("modo deve ser 'integral' ou 'parcial'")
+    }
+
+    despesa.set('reembolso_status', 'pendente_pagamento')
+    despesa.set('reembolso_valor', valorReembolso)
+    despesa.set('reembolso_motivo_parcial', modo === 'parcial' ? motivoParcial : '')
+    if (parecer) despesa.set('reembolso_parecer', parecer)
+    // status da despesa permanece 'aprovada' (não volta para pendente)
+    $app.save(despesa)
+
+    return e.json(200, {
+      ok: true,
+      despesa: {
+        id: despesa.id,
+        status: 'aprovada',
+        reembolso_status: 'pendente_pagamento',
+        reembolso_valor: valorReembolso,
+        reembolso_motivo_parcial: modo === 'parcial' ? motivoParcial : '',
+        reembolso_parecer: parecer,
+      },
+    })
+  },
+  $apis.requireAuth(),
+)

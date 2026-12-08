@@ -757,7 +757,7 @@ export const LancamentoDespesasPage: React.FC = () => {
                             Pendente de vínculo
                           </span>
                         )}
-                        {e.reembolso_status && (
+                        {e.reembolso_status && e.reembolso !== false && (
                           <span
                             className={`text-[10px] px-1.5 py-0.5 rounded-full border font-bold ${classesBadgeReembolso(e.reembolso_status)}`}
                           >
