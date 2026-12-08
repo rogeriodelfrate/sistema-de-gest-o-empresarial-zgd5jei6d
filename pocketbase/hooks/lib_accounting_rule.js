@@ -62,6 +62,38 @@ onRecordAfterUpdateSuccess(function (e) {
     } catch (_) {}
     if (!numeroProvedor) return
 
+    // FATURA BIPARTIDA (mãe) COM FILHA DE SERVIÇO — v0.0.963: o lançamento da
+    // parte de serviço sai da FILHA (REC-xxx-SRV), nunca da mãe. Na mãe, a
+    // numero_nfse é da NFS-e própria (ex.: REC-090 → 56), que a filha ativa já
+    // lançou — criar lançamento da mãe duplicava a mesma NFS-e (nov/2026:
+    // REC-090/103/110). Sem filha de serviço (ex.: REC-120) o comportamento
+    // v0.0.961 é preservado: a mãe lança com valor_servicos.
+    try {
+      if (
+        String(rec.getString('nota_divisao') || '').trim() === 'mae' &&
+        String(rec.getString('tipo') || '').trim() === 'servico'
+      ) {
+        var temFilhaServico = false
+        try {
+          var filhaSrv = $app.findFirstRecordByFilter(
+            'invoices',
+            'fatura_pai = "' +
+              rec.id +
+              '" && nota_divisao = "desdobrada_servico" && tipo = "servico"',
+          )
+          temFilhaServico = !!filhaSrv
+        } catch (_) {}
+        if (temFilhaServico) {
+          console.log(
+            '[CONTAB_AUTO] fatura-mãe bipartida ' +
+              String(rec.getString('numero') || rec.id) +
+              ' tem filha de serviço — lançamento sai da filha, mãe não lança.',
+          )
+          return
+        }
+      }
+    } catch (_) {}
+
     // SEM RETROATIVO: só lançamentos de faturas emitidas a partir do cutoff.
     var dataEmissaoTs = ''
     try {
@@ -302,6 +334,94 @@ onRecordAfterUpdateSuccess(function (e) {
       statusNovo = String(rec.getString('status') || '').trim()
     } catch (_) {}
     if (statusNovo !== 'Cancelada') return
+
+    // NOTA CANCELADA COM FATURA AINDA 'Emitida' (v0.0.963, caso REC-087): a mãe
+    // bipartida ficou 'Emitida', mas a NFS-e de serviço (rec/numero_nfse dela)
+    // foi cancelada — o lançamento da nota cancelada NÃO pode ficar ativo.
+    // A verificação considera o status do DOCUMENTO FISCAL (a nota), não só o
+    // da fatura: qualquer lançamento origem='sistema' desta fatura cujo
+    // numero_nota aponte para nota cancelada (filha cancelada / status fiscal
+    // da própria fatura) sai da somatória. Lançamentos de origem 'manual'
+    // NUNCA são tocados.
+    try {
+      var notaCancelada = false
+      var motivoNota = ''
+      // a) o próprio documento está cancelado no campo fiscal de nota
+      var statusServicoFiscal = ''
+      try {
+        statusServicoFiscal = String(rec.getString('status_servico') || '').trim()
+      } catch (_) {}
+      if (statusServicoFiscal === 'Cancelada' || statusServicoFiscal === 'Cancelado') {
+        notaCancelada = true
+      }
+      // b) a filha de serviço (desdobramento) está cancelada — a nota citada no
+      //    lançamento da mãe é a da filha
+      if (!notaCancelada) {
+        try {
+          var filhas = $app.findRecordsByFilter(
+            'invoices',
+            'fatura_pai = "' +
+              rec.id +
+              '" && nota_divisao = "desdobrada_servico" && tipo = "servico"',
+            '-created',
+            10,
+            0,
+          )
+          for (var fi = 0; fi < filhas.length; fi++) {
+            var stF = String(filhas[fi].getString('status') || '').trim()
+            if (stF === 'Cancelada' || stF === 'Cancelado') {
+              notaCancelada = true
+              motivoNota =
+                'NFS-e cancelada — desdobramento de serviço ' +
+                String(filhas[fi].getString('numero') || filhas[fi].id)
+              break
+            }
+          }
+        } catch (_) {}
+      }
+      if (notaCancelada) {
+        try {
+          var lancelN = $app.findRecordsByFilter(
+            'accounting_invoices',
+            'invoice_id = "' +
+              rec.id +
+              '" && origem_lancamento = "sistema" && status_lancamento != "cancelado"',
+            '-created',
+            50,
+            0,
+          )
+          for (var li = 0; li < lancelN.length; li++) {
+            var lnc = lancelN[li]
+            lnc.set('status_lancamento', 'cancelado')
+            try {
+              lnc.set(
+                'cancel_motivo',
+                (
+                  'Documento fiscal cancelado (' +
+                  String(rec.getString('numero') || rec.id) +
+                  '): ' +
+                  (motivoNota || 'nota fiscal de origem cancelada')
+                ).substring(0, 300),
+              )
+            } catch (_) {}
+            $app.save(lnc)
+            console.log(
+              '[CONTAB_AUTO] lançamento ' +
+                lnc.id +
+                ' (nota ' +
+                String(lnc.getString('numero_nota') || '') +
+                ') CANCELADO — nota fiscal de origem cancelada (fatura ' +
+                rec.id +
+                ')',
+            )
+          }
+        } catch (errCN) {
+          console.error('[CONTAB_AUTO] falha ao cancelar lançamento de nota cancelada: ' + errCN)
+        }
+      }
+    } catch (errNC) {
+      console.error('[CONTAB_AUTO] erro na verificação de nota cancelada: ' + errNC)
+    }
 
     // ---------- IDEMPOTÊNCIA: só marca uma vez ----------
     var lancamentos = []
