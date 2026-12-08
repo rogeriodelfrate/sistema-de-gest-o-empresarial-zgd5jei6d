@@ -1431,6 +1431,7 @@ routerAdd(
         record.set('valor_total', valTotal)
         // Campo REAL da coleção: origem_lancamento (select: manual | drive_import | sistema)
         record.set('origem_lancamento', 'drive_import')
+        record.set('status_lancamento', 'ativo')
         record.set('drive_file_id', String(item.drive_file_id || ''))
         record.set('drive_file_name', fileName)
 

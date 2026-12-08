@@ -135,6 +135,11 @@ export const accountingService = {
       valor_total: Number(input.valor_total) || 0,
       cliente: input.cliente?.trim() || '',
       observacao: input.observacao?.trim() || '',
+      // Regra v0.0.973: lançamento manual da tela nasce SEMPRE com origem e
+      // status preenchidos (nunca vazio — o vazio fez a migração de dedupe
+      // v0.0.972 ser no-op e a duplicidade da nota 33 passar desapercebida).
+      origem_lancamento: input.origem_lancamento || 'manual',
+      status_lancamento: input.status_lancamento || 'ativo',
     }
     return await pb.collection(COLLECTION_NAME).create<AccountingInvoiceModel>(payload)
   },
