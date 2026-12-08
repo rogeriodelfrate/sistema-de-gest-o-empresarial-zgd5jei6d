@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Loader2 } from 'lucide-react'
+import { CheckCircle2, Eye, Loader2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatDate } from '@/lib/formatters'
@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { listarDespesasAprovadas, type ExpenseEntry } from '@/services/despesasCampoService'
 import pb from '@/lib/pocketbase/client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { HistoricoReembolsoModal } from '@/components/dashboard/HistoricoReembolsoModal'
 
 // ————————————————————————————————————————————————————————————————
 // Card "Despesas aprovadas" (peça 2) — dashboard administrativo.
@@ -70,6 +71,8 @@ export const CardDespesasAprovadas: React.FC = () => {
   const [despesas, setDespesas] = useState<ExpenseEntry[]>([])
   const [carregando, setCarregando] = useState(false)
   const [falhou, setFalhou] = useState(false)
+  // Rodada 2 — despesa com reembolso aberta no histórico (somente leitura)
+  const [despesaHistorico, setDespesaHistorico] = useState<ExpenseEntry | null>(null)
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -152,39 +155,78 @@ export const CardDespesasAprovadas: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {despesas.map((d) => (
-                  <tr key={d.id} className="border-b border-slate-100 last:border-0">
-                    <td className="py-2 pr-3 font-semibold text-slate-900 whitespace-nowrap">
-                      {d.usuario_nome || nomes[d.usuario] || '—'}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-700 whitespace-nowrap">
-                      {formatDate(d.data_despesa)}
-                    </td>
-                    <td className="py-2 pr-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                      {formatCurrency(d.valor)}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-700 whitespace-nowrap">
-                      {d.aprovada_por ? nomes[d.aprovada_por] || '—' : '—'}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-700 whitespace-nowrap">
-                      {d.aprovada_em ? formatDate(d.aprovada_em) : '—'}
-                    </td>
-                    <td className="py-2 whitespace-nowrap">
-                      {d.reembolso ? (
-                        <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 hover:bg-emerald-100">
-                          Com reembolso
-                        </Badge>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {despesas.map((d) => {
+                  const comReembolso = d.reembolso === true
+                  const conteudoLinha = (
+                    <>
+                      <td className="py-2 pr-3 font-semibold text-slate-900 whitespace-nowrap">
+                        {d.usuario_nome || nomes[d.usuario] || '—'}
+                      </td>
+                      <td className="py-2 pr-3 text-slate-700 whitespace-nowrap">
+                        {formatDate(d.data_despesa)}
+                      </td>
+                      <td className="py-2 pr-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                        {formatCurrency(d.valor)}
+                      </td>
+                      <td className="py-2 pr-3 text-slate-700 whitespace-nowrap">
+                        {d.aprovada_por ? nomes[d.aprovada_por] || '—' : '—'}
+                      </td>
+                      <td className="py-2 pr-3 text-slate-700 whitespace-nowrap">
+                        {d.aprovada_em ? formatDate(d.aprovada_em) : '—'}
+                      </td>
+                      <td className="py-2 whitespace-nowrap">
+                        {d.reembolso ? (
+                          <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 hover:bg-emerald-100">
+                            Com reembolso
+                          </Badge>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                    </>
+                  )
+                  // Rodada 2: linha clicável SOMENTE quando há reembolso
+                  // (critério de aceite 2). O alvo clicável é um <button>
+                  // real esticado pela linha inteira (padrão stretched
+                  // button — nunca onClick no <tr>), acessível por teclado.
+                  return comReembolso ? (
+                    <tr
+                      key={d.id}
+                      className="relative border-b border-slate-100 last:border-0 cursor-pointer motion-safe:transition-colors hover:bg-emerald-50/50"
+                    >
+                      {conteudoLinha}
+                      <td className="py-2 pr-2 text-right w-8">
+                        <Eye className="h-4 w-4 inline-block text-emerald-700" aria-hidden="true" />
+                        <button
+                          type="button"
+                          className="absolute inset-0 w-full h-full rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600"
+                          aria-label={`Abrir histórico da despesa de ${d.usuario_nome || nomes[d.usuario] || 'colaborador'} em ${formatDate(d.data_despesa)}`}
+                          onClick={() => setDespesaHistorico(d)}
+                        >
+                          <span className="sr-only">Abrir histórico</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ) : (
+                    <tr key={d.id} className="border-b border-slate-100 last:border-0">
+                      {conteudoLinha}
+                      <td className="py-2 pr-2 text-right w-8" aria-hidden="true" />
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
         )}
       </CardContent>
+
+      {/* Rodada 2 — histórico completo da despesa (somente leitura; as
+          botões de decisão do administrativo chegam na Rodada 3) */}
+      <HistoricoReembolsoModal
+        despesa={despesaHistorico}
+        nomesUsuarios={nomes}
+        onClose={() => setDespesaHistorico(null)}
+      />
     </Card>
   )
 }

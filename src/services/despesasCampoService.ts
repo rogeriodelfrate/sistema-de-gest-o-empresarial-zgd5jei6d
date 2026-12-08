@@ -113,6 +113,12 @@ export interface ExpenseEntry {
   /** Ciclo do reembolso (v0.0.966) — vazio = sem reembolso. */
   reembolso_status: ReembolsoStatus | null
   reembolso_justificativa: string
+  /** Rodada 2 — histórico no dashboard administrativo (leitura). */
+  reembolso_valor: number | null
+  reembolso_motivo_parcial: string
+  reembolso_decisao_por: string | null
+  reembolso_decisao_em: string | null
+  reembolso_parecer: string
 }
 
 /** Payload de gravação — exatamente os campos da coleção. Fluxo com foto:
@@ -182,6 +188,14 @@ export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | nul
     reembolso: typeof raw['reembolso'] === 'boolean' ? raw['reembolso'] : null,
     reembolso_status: isReembolsoStatus(raw['reembolso_status']) ? raw['reembolso_status'] : null,
     reembolso_justificativa: str(raw['reembolso_justificativa']),
+    reembolso_valor:
+      typeof raw['reembolso_valor'] === 'number' && !isNaN(raw['reembolso_valor'])
+        ? raw['reembolso_valor']
+        : null,
+    reembolso_motivo_parcial: str(raw['reembolso_motivo_parcial']),
+    reembolso_decisao_por: optStr(raw['reembolso_decisao_por']),
+    reembolso_decisao_em: optStr(raw['reembolso_decisao_em']),
+    reembolso_parecer: str(raw['reembolso_parecer']),
   }
 }
 
