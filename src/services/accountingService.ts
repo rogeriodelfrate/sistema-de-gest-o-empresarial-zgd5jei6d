@@ -31,23 +31,36 @@ export function formatarNumeroNfse(valor: unknown): string {
 }
 
 /**
- * Reordena SOMENTE as NFS-e com número oficial (numeroNfse) entre si, em ordem
- * crescente, mantendo a posição de todas as outras linhas (produtos, manuais,
- * NFS-e sem número oficial).
+ * Chave numérica do número da NOTA para a ordenação da pasta mensal
+ * ("ordem numérica do menor para o maior"): "001"→1, "010"→10, "33"→33.
+ * Números sem dígitos (S/N, texto) ficam por último e empatados entre si.
  */
-export function ordenarNfsePorNumeroOficial(items: ProcessedInvoiceItem[]): ProcessedInvoiceItem[] {
-  const slots: number[] = []
-  items.forEach((item, idx) => {
-    if (item.tipo === 'servico' && item.numeroNfse) slots.push(idx)
+export function chaveNumericaNota(txt: unknown): number {
+  const m = String(txt ?? '')
+    .trim()
+    .match(/(\d+)\s*$/)
+  return m ? parseInt(m[1], 10) : Number.MAX_SAFE_INTEGER
+}
+
+/**
+ * Ordena a pasta mensal de notas emitidas NUMERICAMENTE pelo número da nota
+ * (crescente: 001, 002, 010, 033...), serviço e produto pelo mesmo critério —
+ * pedido do usuário. Empate numérico (ou número ausente) cai para a data de
+ * emissão mais recente e, por fim, sistema antes de manual.
+ */
+export function ordenarNotasPorNumeroCrescente(
+  items: ProcessedInvoiceItem[],
+): ProcessedInvoiceItem[] {
+  return [...items].sort((a, b) => {
+    const na = chaveNumericaNota(a.numero)
+    const nb = chaveNumericaNota(b.numero)
+    if (na !== nb) return na - nb
+    const dateA = a.dataEmissao || ''
+    const dateB = b.dataEmissao || ''
+    if (dateA !== dateB) return dateB.localeCompare(dateA)
+    if (a.origem !== b.origem) return a.origem === 'sistema' ? -1 : 1
+    return a.numero.localeCompare(b.numero)
   })
-  const sorted = slots
-    .map((idx) => items[idx])
-    .sort((a, b) => Number(a.numeroNfse) - Number(b.numeroNfse))
-  const out = [...items]
-  slots.forEach((slot, k) => {
-    out[slot] = sorted[k]
-  })
-  return out
 }
 
 export interface ProcessedInvoiceItem {
@@ -274,23 +287,10 @@ export const accountingService = {
         }
       })
 
-      // Junta as duas listas e ordena por data_emissao desc
+      // Junta as duas listas e ordena NUMERICAMENTE pelo número da nota
+      // (crescente 001, 002, 010, 033... — pedido do usuário para a pasta mensal)
       const combined = [...systemItems, ...manualItems]
-      combined.sort((a, b) => {
-        const dateA = a.dataEmissao || ''
-        const dateB = b.dataEmissao || ''
-        if (dateA !== dateB) {
-          return dateB.localeCompare(dateA)
-        }
-        // Se a data for igual, notas do sistema primeiro, depois manuais
-        if (a.origem !== b.origem) {
-          return a.origem === 'sistema' ? -1 : 1
-        }
-        return a.numero.localeCompare(b.numero)
-      })
-
-      // NFS-e com número oficial ficam em ordem crescente de numero_nfse
-      return ordenarNfsePorNumeroOficial(combined)
+      return ordenarNotasPorNumeroCrescente(combined)
     } catch (err) {
       console.error(`Erro ao buscar notas processadas do mês ${competencia}:`, err)
       return []
