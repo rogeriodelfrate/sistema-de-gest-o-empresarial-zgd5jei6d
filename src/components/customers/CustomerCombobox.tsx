@@ -364,6 +364,10 @@ export function CustomerCombobox({
               left: `${coords.left}px`,
               width: `${Math.max(coords.width, 340)}px`,
               zIndex: 9999,
+              // Radix Dialog (modal) aplica pointer-events:none no body enquanto aberto;
+              // sem isto o dropdown portalado dentro de um Dialog não recebe toques/cliques
+              // (lista não rola e campo de busca não aceita digitação no mobile).
+              pointerEvents: 'auto',
             }}
             className="max-h-80 overflow-hidden flex flex-col rounded-md border border-slate-200 bg-white p-1 text-xs shadow-2xl animate-in fade-in-0 zoom-in-95 duration-100"
           >
@@ -418,7 +422,9 @@ export function CustomerCombobox({
             )}
 
             {/* Lista com scroll e prevenção de tap em drag */}
-            <div className="flex-1 overflow-y-auto max-h-64 divide-y divide-slate-50 py-1">
+            {/* min-h-0 é obrigatório: dentro de um flex-col com max-h, sem ele o filho
+                não encolhe abaixo do conteúdo e o overflow nunca rola (clipped). */}
+            <div className="flex-1 min-h-0 overflow-y-auto max-h-64 overscroll-contain divide-y divide-slate-50 py-1">
               {filteredCustomers.length === 0 ? (
                 <div className="p-4 text-center text-slate-500 space-y-1">
                   <p className="text-xs font-medium">Nenhum cliente encontrado.</p>
