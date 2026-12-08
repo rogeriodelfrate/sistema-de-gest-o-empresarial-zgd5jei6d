@@ -87,6 +87,22 @@ onRecordAfterUpdateSuccess(function (e) {
     try {
       valor = rec.getFloat('valor')
     } catch (_) {}
+
+    // FATURA BIPARTIDA (mãe, v0.0.960): o lançamento da parte de SERVIÇO usa o
+    // valor de SERVIÇOS (valor_servicos), nunca o total da mãe — a NF-e de
+    // materiais já gera o lançamento próprio da parte de produto (prova:
+    // REC-120 nasceu com valor 44458.33, o total, em vez de 20438.95).
+    try {
+      if (
+        tipo === 'servico' &&
+        String(rec.getString('nota_divisao') || '').trim() === 'mae' &&
+        rec.getFloat('valor_servicos') > 0 &&
+        Math.abs(rec.getFloat('valor_servicos') - valor) > 0.005
+      ) {
+        valor = rec.getFloat('valor_servicos')
+      }
+    } catch (_) {}
+
     if (!valor || isNaN(valor) || valor <= 0) {
       console.log(
         '[CONTAB_AUTO] fatura ' +
@@ -132,6 +148,16 @@ onRecordAfterUpdateSuccess(function (e) {
       } catch (_) {}
     }
 
+    // FATURA BIPARTIDA (mãe, v0.0.960): na mãe o numero_nfe_oficial é da NF-e de
+    // MATERIAIS, não da parte de serviço. Se a parte de serviço tem numero_nfse
+    // próprio (ex.: REC-120 → NFS-e 68), é ele o número do documento.
+    try {
+      if (tipo === 'servico' && !numeroNota) {
+        var nfse = String(rec.getString('numero_nfse') || '').trim()
+        if (nfse) numeroNota = nfse
+      }
+    } catch (_) {}
+
     // Cliente (nome) — relation customers
     var clienteNome = ''
     try {
@@ -175,6 +201,27 @@ onRecordAfterUpdateSuccess(function (e) {
         ')',
       status_lancamento: 'ativo',
     }
+    // FATURA BIPARTIDA (mãe, v0.0.960): a observação cita o documento da PARTE
+    // que gerou o lançamento. Na mãe tipo 'servico' com valor de serviços, o
+    // documento é a NFS-e de serviços (ex.: REC-120 → "NFS-e serviços 68"),
+    // nunca a NF-e de materiais (246715).
+    try {
+      if (
+        tipo === 'servico' &&
+        String(rec.getString('nota_divisao') || '').trim() === 'mae' &&
+        rec.getFloat('valor_servicos') > 0
+      ) {
+        var nfseObs = String(rec.getString('numero_nfse') || '').trim()
+        if (nfseObs) {
+          dados.observacao =
+            'Lançamento automático — NFS-e serviços ' +
+            nfseObs +
+            ' (fatura ' +
+            String(rec.getString('numero') || rec.id) +
+            ')'
+        }
+      }
+    } catch (_) {}
 
     if (existente) {
       // Reautorização da mesma nota → atualiza o lançamento existente
