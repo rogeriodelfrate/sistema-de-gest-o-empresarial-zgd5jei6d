@@ -62,6 +62,8 @@ import {
   type DespesaPropostaOption,
   type DespesaVinculo,
   type ExpenseEntry,
+  classesBadgeReembolso,
+  REEMBOLSO_STATUS_LABELS,
 } from '@/services/despesasCampoService'
 import {
   AlertDialog,
@@ -753,6 +755,13 @@ export const LancamentoDespesasPage: React.FC = () => {
                         {e.status === 'pendente_vinculo' && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold uppercase">
                             Pendente de vínculo
+                          </span>
+                        )}
+                        {e.reembolso_status && (
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full border font-bold ${classesBadgeReembolso(e.reembolso_status)}`}
+                          >
+                            {REEMBOLSO_STATUS_LABELS[e.reembolso_status]}
                           </span>
                         )}
                       </div>

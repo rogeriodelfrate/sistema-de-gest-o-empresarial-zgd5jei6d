@@ -43,6 +43,25 @@ export const DESPESA_STATUS = [
 ] as const
 export type DespesaStatus = (typeof DESPESA_STATUS)[number]
 
+/** Ciclo do reembolso (v0.0.966 — Rodada 1): vazio = despesa sem reembolso.
+ * Nesta rodada só 'pendente_aprovacao' é gravado (gestor operacional); os
+ * demais ficam prontos para as rodadas 3-5 (decisão admin, Financeiro). */
+export const REEMBOLSO_STATUS = [
+  'pendente_aprovacao',
+  'rejeitado',
+  'pendente_pagamento',
+  'pago',
+] as const
+export type ReembolsoStatus = (typeof REEMBOLSO_STATUS)[number]
+
+/** Rótulo oficial do ciclo (regra do usuário — não generalizar). */
+export const REEMBOLSO_STATUS_LABELS: Record<ReembolsoStatus, string> = {
+  pendente_aprovacao: 'Pendente de aprovação',
+  rejeitado: 'Rejeitado',
+  pendente_pagamento: 'Pendente de pagamento',
+  pago: 'Pago',
+}
+
 /** Mensagem EXATA definida pelo usuário para falha de vínculo a projeto. */
 export const MENSAGEM_VINCULO_INDISPONIVEL =
   'não é possível lançar a despesa, por que porque o controle financeiro do projeto indicado ainda não disponível. Informe o ocorrido para o gestor'
@@ -91,6 +110,9 @@ export interface ExpenseEntry {
   aprovada_por: string | null
   aprovada_em: string | null
   reembolso: boolean | null
+  /** Ciclo do reembolso (v0.0.966) — vazio = sem reembolso. */
+  reembolso_status: ReembolsoStatus | null
+  reembolso_justificativa: string
 }
 
 /** Payload de gravação — exatamente os campos da coleção. Fluxo com foto:
@@ -124,6 +146,10 @@ function isStatus(v: unknown): v is DespesaStatus {
   return typeof v === 'string' && (DESPESA_STATUS as readonly string[]).includes(v)
 }
 
+function isReembolsoStatus(v: unknown): v is ReembolsoStatus {
+  return typeof v === 'string' && (REEMBOLSO_STATUS as readonly string[]).includes(v)
+}
+
 /** Normaliza um registro bruto do PocketBase para o DTO ExpenseEntry. */
 export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | null {
   const id = typeof raw['id'] === 'string' ? raw['id'] : null
@@ -154,6 +180,8 @@ export function toExpenseEntry(raw: Record<string, unknown>): ExpenseEntry | nul
     aprovada_por: optStr(raw['aprovada_por']),
     aprovada_em: optStr(raw['aprovada_em']),
     reembolso: typeof raw['reembolso'] === 'boolean' ? raw['reembolso'] : null,
+    reembolso_status: isReembolsoStatus(raw['reembolso_status']) ? raw['reembolso_status'] : null,
+    reembolso_justificativa: str(raw['reembolso_justificativa']),
   }
 }
 
@@ -366,6 +394,7 @@ export interface DespesaDecisaoResultado {
     id: string
     status: DespesaStatus
     reembolso: boolean
+    reembolso_status: ReembolsoStatus | ''
     aprovada_por: string
     aprovada_em: string
   }
@@ -381,6 +410,7 @@ export async function decidirDespesa(
   decisao: 'aprovada' | 'rejeitada',
   reembolso: boolean,
   observacao?: string,
+  reembolsoJustificativa?: string,
 ): Promise<DespesaDecisaoResultado> {
   const baseUrl = await resolveBackendBaseUrl()
   const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
@@ -391,6 +421,8 @@ export async function decidirDespesa(
       despesa_id: despesaId,
       decisao,
       reembolso,
+      reembolso_justificativa:
+        typeof reembolsoJustificativa === 'string' ? reembolsoJustificativa.trim() : '',
       observacao: typeof observacao === 'string' ? observacao : '',
     }),
   })
@@ -408,6 +440,9 @@ export async function decidirDespesa(
       id: typeof despesa['id'] === 'string' ? despesa['id'] : despesaId,
       status: isStatus(despesa['status']) ? despesa['status'] : decisao,
       reembolso: despesa['reembolso'] === true,
+      reembolso_status: isReembolsoStatus(despesa['reembolso_status'])
+        ? despesa['reembolso_status']
+        : '',
       aprovada_por: typeof despesa['aprovada_por'] === 'string' ? despesa['aprovada_por'] : '',
       aprovada_em: typeof despesa['aprovada_em'] === 'string' ? despesa['aprovada_em'] : '',
     },
@@ -416,6 +451,23 @@ export async function decidirDespesa(
       motivo: typeof projeto['motivo'] === 'string' ? projeto['motivo'] : '',
       projetoId: typeof projeto['projetoId'] === 'string' ? projeto['projetoId'] : '',
     },
+  }
+}
+
+/** Badge do ciclo de reembolso (v0.0.966 — Rodada 1). Cores fixas do ciclo:
+ * pendente_aprovacao=âmbar, rejeitado=vermelho, pendente_pagamento=azul,
+ * pago=verde. Renderiza SOMENTE quando há etapa do ciclo (vazio = despesa
+ * sem reembolso — nada muda, critério de aceite 3). */
+export function classesBadgeReembolso(status: ReembolsoStatus): string {
+  switch (status) {
+    case 'pendente_aprovacao':
+      return 'bg-amber-100 text-amber-800 border-amber-300'
+    case 'rejeitado':
+      return 'bg-red-100 text-red-800 border-red-300'
+    case 'pendente_pagamento':
+      return 'bg-blue-100 text-blue-800 border-blue-300'
+    case 'pago':
+      return 'bg-emerald-100 text-emerald-800 border-emerald-300'
   }
 }
 

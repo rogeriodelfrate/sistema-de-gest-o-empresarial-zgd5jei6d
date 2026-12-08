@@ -25,11 +25,19 @@ routerAdd(
     const despesaId = String(body.despesa_id || '').trim()
     const decisao = String(body.decisao || '').trim()
     const reembolso = body.reembolso === true || body.reembolso === 'true' || body.reembolso === 1
+    const reembolsoJustificativa = String(body.reembolso_justificativa || '').trim()
 
     if (!e.auth) return e.unauthorizedError('autenticação obrigatória')
     if (!despesaId) return e.badRequestError('despesa_id obrigatório')
     if (decisao !== 'aprovada' && decisao !== 'rejeitada')
       return e.badRequestError("decisao deve ser 'aprovada' ou 'rejeitada'")
+    // v0.0.966 — Rodada 1 do ciclo de reembolso: aprovar COM reembolso exige
+    // a justificativa do gestor operacional (validação na raiz, no servidor —
+    // o frontend também valida, mas a autoridade é aqui).
+    if (decisao === 'aprovada' && reembolso && !reembolsoJustificativa)
+      return e.badRequestError(
+        'Justificativa do reembolso é obrigatória para aprovar a despesa com reembolso.',
+      )
 
     // Papel de gestor (mesmo critério de cron_invoices.js / AuthContext)
     let gestor = false
@@ -95,6 +103,7 @@ routerAdd(
           id: despesa.id,
           status: 'aprovada',
           reembolso: despesa.get('reembolso') === true,
+          reembolso_status: String(despesa.get('reembolso_status') || ''),
           aprovada_por: String(despesa.get('aprovada_por') || ''),
           aprovada_em: String(despesa.get('aprovada_em') || ''),
         },
@@ -105,6 +114,18 @@ routerAdd(
     despesa.set('aprovada_por', e.auth.id)
     despesa.set('aprovada_em', new Date().toISOString().replace('T', ' ').slice(0, 19) + '.000Z')
     despesa.set('reembolso', reembolso)
+    if (reembolso) {
+      // v0.0.966 — ciclo do reembolso: aprovar com reembolso abre a etapa
+      // 'pendente_aprovacao' (decisão administrativa vem na rodada 3).
+      // Sem reembolso, os campos do ciclo NÃO são tocados (ficam vazios).
+      despesa.set('reembolso_status', 'pendente_aprovacao')
+      despesa.set('reembolso_justificativa', reembolsoJustificativa)
+      despesa.set('reembolso_decisao_por', e.auth.id)
+      despesa.set(
+        'reembolso_decisao_em',
+        new Date().toISOString().replace('T', ' ').slice(0, 19) + '.000Z',
+      )
+    }
     $app.save(despesa)
 
     // Computação no projeto do vínculo (idempotente pelo marcador)
@@ -212,6 +233,7 @@ routerAdd(
         id: despesa.id,
         status: 'aprovada',
         reembolso: despesa.get('reembolso') === true,
+        reembolso_status: String(despesa.get('reembolso_status') || ''),
         aprovada_por: e.auth.id,
         aprovada_em: String(despesa.get('aprovada_em') || ''),
       },

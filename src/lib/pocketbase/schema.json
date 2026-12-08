@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T09:37:22.231Z",
+  "generatedAt": "2026-12-08T10:07:37.419Z",
   "collections": [
     {
       "name": "users",
@@ -13054,6 +13054,56 @@
         {
           "name": "reembolso",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reembolso_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente_aprovacao", "rejeitado", "pendente_pagamento", "pago"]
+        },
+        {
+          "name": "reembolso_justificativa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reembolso_valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reembolso_motivo_parcial",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reembolso_decisao_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "reembolso_decisao_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reembolso_parecer",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reembolso_despesa_financeiro_id",
+          "type": "text",
           "required": false,
           "system": false
         }

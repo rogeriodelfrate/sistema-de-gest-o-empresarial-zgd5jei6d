@@ -3,6 +3,7 @@ import { CheckCircle2, Loader2, RefreshCw, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Dialog,
   DialogContent,
@@ -52,6 +53,9 @@ export const PainelAprovacaoDespesas: React.FC<{ onDecisao: () => void }> = ({ o
   // Decisão em andamento: despesa + flag de reembolso obrigatória no ato
   const [alvo, setAlvo] = useState<ExpenseEntry | null>(null)
   const [reembolsoAlvo, setReembolsoAlvo] = useState<boolean | null>(null)
+  // v0.0.966 — justificativa do reembolso (obrigatória quando reembolso=sim)
+  const [justificativa, setJustificativa] = useState('')
+  const [erroJustificativa, setErroJustificativa] = useState('')
   // Erro de endpoint em MODAL (regra do projeto)
   const [erroModal, setErroModal] = useState<string>('')
 
@@ -81,15 +85,22 @@ export const PainelAprovacaoDespesas: React.FC<{ onDecisao: () => void }> = ({ o
       // Aprovar exige toggle de reembolso (sim/não) no ato — fica no modal
       setAlvo(d)
       setReembolsoAlvo(null)
+      setJustificativa('')
+      setErroJustificativa('')
     } else {
-      void decidir(d, 'rejeitada', false)
+      void decidir(d, 'rejeitada', false, '')
     }
   }
 
-  const decidir = async (d: ExpenseEntry, decisao: 'aprovada' | 'rejeitada', reemb: boolean) => {
+  const decidir = async (
+    d: ExpenseEntry,
+    decisao: 'aprovada' | 'rejeitada',
+    reemb: boolean,
+    justificativaReembolso: string,
+  ) => {
     setDecidindoId(d.id)
     try {
-      await decidirDespesa(d.id, decisao, reemb)
+      await decidirDespesa(d.id, decisao, reemb, undefined, justificativaReembolso)
       setAlvo(null)
       setReembolsoAlvo(null)
       await carregar()
@@ -249,12 +260,43 @@ export const PainelAprovacaoDespesas: React.FC<{ onDecisao: () => void }> = ({ o
                       ? 'bg-indigo-700 text-white border-indigo-700'
                       : 'bg-white text-slate-700 border-slate-300 active:bg-slate-100')
                   }
-                  onClick={() => setReembolsoAlvo(v)}
+                  onClick={() => {
+                    setReembolsoAlvo(v)
+                    if (!v) setErroJustificativa('')
+                  }}
                 >
                   {v ? 'Sim' : 'Não'}
                 </button>
               ))}
             </div>
+            {reembolsoAlvo === true && (
+              <div className="space-y-1.5 pt-1">
+                <Label htmlFor="reembolso-justificativa" className="text-sm font-semibold">
+                  Justificativa do reembolso *
+                </Label>
+                <Textarea
+                  id="reembolso-justificativa"
+                  value={justificativa}
+                  onChange={(e) => {
+                    setJustificativa(e.target.value)
+                    if (erroJustificativa) setErroJustificativa('')
+                  }}
+                  placeholder="Ex.: deslocamento a serviço do cliente — reembolso integral ao colaborador"
+                  className="min-h-[44px] text-sm"
+                  aria-invalid={erroJustificativa !== ''}
+                  aria-describedby={erroJustificativa ? 'reembolso-justificativa-erro' : undefined}
+                />
+                {erroJustificativa && (
+                  <p
+                    id="reembolso-justificativa-erro"
+                    role="alert"
+                    className="text-[11px] font-semibold text-red-700"
+                  >
+                    {erroJustificativa}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button
@@ -265,6 +307,8 @@ export const PainelAprovacaoDespesas: React.FC<{ onDecisao: () => void }> = ({ o
               onClick={() => {
                 setAlvo(null)
                 setReembolsoAlvo(null)
+                setJustificativa('')
+                setErroJustificativa('')
               }}
             >
               Cancelar
@@ -274,7 +318,18 @@ export const PainelAprovacaoDespesas: React.FC<{ onDecisao: () => void }> = ({ o
               className="text-xs font-bold bg-emerald-700 hover:bg-emerald-800"
               disabled={reembolsoAlvo === null || decidindoId !== ''}
               onClick={() => {
-                if (alvo && reembolsoAlvo !== null) void decidir(alvo, 'aprovada', reembolsoAlvo)
+                if (!alvo || reembolsoAlvo === null) return
+                // v0.0.966 — reembolso=sim EXIGE justificativa (validação
+                // inline; sem ela a aprovação não salva). O hook valida de
+                // novo no servidor (autoridade na raiz).
+                const j = justificativa.trim()
+                if (reembolsoAlvo && !j) {
+                  setErroJustificativa(
+                    'Informe a justificativa do reembolso para aprovar a despesa.',
+                  )
+                  return
+                }
+                void decidir(alvo, 'aprovada', reembolsoAlvo, j)
               }}
             >
               {decidindoId ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : null}
