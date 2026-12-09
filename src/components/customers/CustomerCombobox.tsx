@@ -1,11 +1,4 @@
 import React, { useState, useRef, useEffect, useId, useMemo } from 'react'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { createPortal } from 'react-dom'
 import { CustomerModel } from '@/types/erp'
 import { formatCPFCNPJ } from '@/lib/formatters'
@@ -270,14 +263,9 @@ export function CustomerCombobox({
     })
   }, [sortedCustomers, searchFilter])
 
-  // Devolve o foco ao botão-acionador do combobox. No caminho MOBILE o Dialog
-  // dedicado desmonta e o FocusScope dele restaura o foco DEPOIS do unmount —
-  // por isso o refoco com atraso (só no mobile; desktop segue como sempre).
+  // Devolve o foco ao botão-acionador do combobox (caminho desktop).
   const refocusTrigger = () => {
     triggerButtonRef.current?.focus()
-    if (isMobile) {
-      setTimeout(() => triggerButtonRef.current?.focus({ preventScroll: true }), 80)
-    }
   }
 
   const handleSelect = (customerId: string) => {
@@ -293,6 +281,33 @@ export function CustomerCombobox({
     setIsOpen(false)
     setSearchFilter('')
     refocusTrigger()
+  }
+
+  // Caminho MOBILE: seletor NATIVO do aparelho (<select>). A lista rolável e o
+  // seletor do sistema não passam por Dialog nem portal, então nenhum bloqueio de
+  // rolagem/foco alcança. O desktop segue no combobox customizado abaixo, intocado.
+  if (isMobile) {
+    return (
+      <div ref={containerRef} className={cn('relative w-full', className)}>
+        <select
+          id={id}
+          value={value ?? ''}
+          onChange={(e) => onChange(e.target.value)}
+          disabled={disabled}
+          autoFocus={autoFocus}
+          required={required}
+          aria-required={required}
+          className="w-full h-11 px-3 text-sm bg-white border border-slate-200 rounded-md shadow-2xs text-slate-900 font-medium focus:outline-hidden focus:ring-2 focus:ring-teal-600 focus:border-teal-600 disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-50"
+        >
+          <option value="">{clearLabel || 'Selecione o cliente'}</option>
+          {sortedCustomers.map((c) => (
+            <option key={c.id} value={c.id}>
+              {getCustomerDisplayName(c).buttonText}
+            </option>
+          ))}
+        </select>
+      </div>
+    )
   }
 
   return (
@@ -370,199 +385,7 @@ export function CustomerCombobox({
         </div>
       </button>
 
-      {/* ===== Variante MOBILE: Dialog dedicado (padrão CommandDialog) ===== */}
-      {/* Dentro do DialogContent o toque e o foco estão no território permitido do
-          react-remove-scroll (shards: [contentRef]) e dentro do FocusScope do Radix —
-          a lista rola, o input de busca aceita digitação e o teclado mobile abre/permance. */}
-      {isOpen && !disabled && isMobile && (
-        <Dialog
-          open={isOpen}
-          onOpenChange={(open) => {
-            if (!open) {
-              setIsOpen(false)
-              setSearchFilter('')
-            }
-          }}
-        >
-          <DialogContent
-            className="max-w-md p-0 gap-0 overflow-hidden"
-            aria-describedby={undefined}
-            onOpenAutoFocus={(e) => e.preventDefault()}
-          >
-            <DialogHeader className="px-3 pt-3 pb-1 pr-12">
-              <DialogTitle className="text-sm font-bold text-slate-900">
-                Selecionar cliente
-              </DialogTitle>
-              <DialogDescription className="text-[11px] text-slate-500">
-                Busque por nome fantasia, razão social ou documento
-              </DialogDescription>
-            </DialogHeader>
-            <div className="flex flex-col p-1">
-              <div className="p-1 border-b border-slate-100">
-                <div className="relative flex items-center">
-                  <Search className="absolute left-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={searchFilter}
-                    onChange={(e) => setSearchFilter(e.target.value)}
-                    placeholder="Digite nome fantasia, razão social ou CPF/CNPJ..."
-                    className="w-full h-11 pl-9 pr-8 text-sm bg-slate-50 border border-slate-200 rounded font-medium focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-teal-600 focus:border-teal-600"
-                  />
-                  {searchFilter && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchFilter('')
-                        inputRef.current?.focus({ preventScroll: true })
-                      }}
-                      className="absolute right-2 p-1 text-slate-400 hover:text-slate-600 rounded"
-                      aria-label="Limpar busca"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="px-2.5 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100 flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <Building2 className="h-3 w-3 text-slate-400" /> Clientes encontrados (
-                  {filteredCustomers.length})
-                </span>
-                <span className="text-slate-400 font-normal">Busca tolerante</span>
-              </div>
-
-              {clearLabel && (
-                <div className="p-1 border-b border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => handleSelect('')}
-                    className="w-full text-left px-2.5 py-2 rounded text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
-                  >
-                    {clearLabel}
-                  </button>
-                </div>
-              )}
-
-              <div
-                id={listboxId}
-                role="listbox"
-                className="flex-1 min-h-0 max-h-[60dvh] overflow-y-auto overscroll-contain divide-y divide-slate-50 py-1 touch-manipulation"
-              >
-                {filteredCustomers.length === 0 ? (
-                  <div className="p-4 text-center text-slate-500 space-y-1">
-                    <p className="text-xs font-medium">Nenhum cliente encontrado.</p>
-                    <p className="text-[11px] text-slate-400">
-                      Tente digitar outro termo, fantasia, razão social ou números do documento.
-                    </p>
-                  </div>
-                ) : (
-                  filteredCustomers.map((c) => {
-                    const isSelected = value === c.id
-                    const display = getCustomerDisplayName(c)
-                    const isPJ = c.tipo === 'PJ'
-
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="option"
-                        aria-selected={Boolean(isSelected)}
-                        onPointerDown={(e) => {
-                          pointerStartPosRef.current = {
-                            x: e.clientX,
-                            y: e.clientY,
-                            time: Date.now(),
-                          }
-                          isDraggingRef.current = false
-                        }}
-                        onPointerMove={(e) => {
-                          if (pointerStartPosRef.current) {
-                            const dx = Math.abs(e.clientX - pointerStartPosRef.current.x)
-                            const dy = Math.abs(e.clientY - pointerStartPosRef.current.y)
-                            if (dx > 8 || dy > 8) {
-                              isDraggingRef.current = true
-                            }
-                          }
-                        }}
-                        onPointerCancel={() => {
-                          pointerStartPosRef.current = null
-                          isDraggingRef.current = false
-                        }}
-                        onClick={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          if (isDraggingRef.current) {
-                            isDraggingRef.current = false
-                            return
-                          }
-                          const now = Date.now()
-                          if (now - lastSelectedAtRef.current > 150) {
-                            lastSelectedAtRef.current = now
-                            handleSelect(c.id)
-                          }
-                        }}
-                        className={cn(
-                          'w-full text-left px-2.5 py-2.5 min-h-[48px] rounded flex items-center justify-between gap-2.5 hover:bg-teal-50/80 active:bg-teal-100 transition-colors group cursor-pointer touch-manipulation select-none',
-                          isSelected ? 'bg-teal-50 text-teal-950 font-medium' : 'text-slate-700',
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <div
-                            className={cn(
-                              'h-7 w-7 rounded flex items-center justify-center shrink-0 border text-[10px]',
-                              isPJ
-                                ? 'bg-blue-50 border-blue-200 text-blue-700'
-                                : 'bg-emerald-50 border-emerald-200 text-emerald-700',
-                            )}
-                            title={isPJ ? 'Pessoa Jurídica' : 'Pessoa Física'}
-                          >
-                            {isPJ ? (
-                              <Building2 className="h-3.5 w-3.5" />
-                            ) : (
-                              <User className="h-3.5 w-3.5" />
-                            )}
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-bold text-slate-900 group-hover:text-teal-950 truncate">
-                                {display.primary}
-                              </span>
-                              {c.nome_fantasia && (
-                                <span className="text-[9px] px-1 py-0 rounded font-sans uppercase font-bold text-teal-800 bg-teal-100/70 shrink-0">
-                                  Fantasia
-                                </span>
-                              )}
-                              {c.cidade && (
-                                <span className="text-[10px] text-slate-400 truncate">
-                                  · {c.cidade}
-                                  {c.uf ? `/${c.uf}` : ''}
-                                </span>
-                              )}
-                            </div>
-
-                            {display.secondary && (
-                              <div className="text-[11px] text-slate-500 truncate mt-0.5 font-normal">
-                                {display.secondary}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {isSelected && <Check className="h-4 w-4 text-teal-700 shrink-0 ml-1" />}
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {/* ===== Caminho DESKTOP / fora de Dialog: portal flutuante, como sempre foi ===== */}
+      {/* ===== Caminho DESKTOP: portal flutuante, como sempre foi ===== */}
       {isOpen &&
         !disabled &&
         !isMobile &&
