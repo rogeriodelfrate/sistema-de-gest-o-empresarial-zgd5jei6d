@@ -18,6 +18,9 @@ import {
   markInboundServiceAsPaid,
   markInvoiceServiceAsPaid,
 } from '@/services/servicePaymentService'
+import { ZERO_INPUTS, temDetalhamento, montarDetalhe } from '@/services/pagamentoDetalheService'
+import type { PagamentoDetalheInputs } from '@/services/pagamentoDetalheService'
+import PagamentoDetalheSection from '@/components/financial/PagamentoDetalheSection'
 import type { FinancialWalletModel } from '@/types/erp'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
@@ -54,12 +57,16 @@ export const ServiceInvoicePayDialog: React.FC<ServiceInvoicePayDialogProps> = (
   const [selectedCarteira, setSelectedCarteira] = useState<string>('')
   const [observacoes, setObservacoes] = useState<string>('')
   const [saving, setSaving] = useState(false)
+  // Detalhamento do pagamento (peça 2, v0.0.982) — só na baixa de NFS-e tomada
+  // (inbound), que é a que baixa despesas vinculadas no Contas a Pagar.
+  const [detalheInputs, setDetalheInputs] = useState<PagamentoDetalheInputs>(ZERO_INPUTS)
 
   useEffect(() => {
     if (open) {
       setDataPagamento(new Date().toISOString().slice(0, 10))
       setSelectedCarteira(target?.carteiraAtual || '')
       setObservacoes(target?.observacoesAtuais || '')
+      setDetalheInputs(ZERO_INPUTS)
       getActiveFinancialWallets().then((res) => {
         setCarteiras(res)
         if (!target?.carteiraAtual && res.length > 0) {
@@ -84,12 +91,19 @@ export const ServiceInvoicePayDialog: React.FC<ServiceInvoicePayDialogProps> = (
     try {
       const userName = user?.name || user?.email || 'Usuário'
       if (target.tipoOrigem === 'inbound') {
+        const temDetalhe = temDetalhamento(detalheInputs)
         await markInboundServiceAsPaid(
           target.id,
           {
             dataPagamento,
             carteiraId: selectedCarteira || undefined,
             observacoes,
+            detalhe: temDetalhe
+              ? montarDetalhe({ valor: target.valor }, detalheInputs, {
+                  id: user?.id,
+                  nome: userName,
+                })
+              : undefined,
           },
           userName,
         )
@@ -153,6 +167,22 @@ export const ServiceInvoicePayDialog: React.FC<ServiceInvoicePayDialogProps> = (
               {target.tipoOrigem === 'inbound' ? 'NFS-e Tomada' : 'NFS-e Emitida'}
             </span>
           </div>
+
+          {/* Detalhamento do pagamento (peça 2, v0.0.982) — só para NFS-e tomada
+              (inbound), que é a baixa que quita despesas no Contas a Pagar.
+              Mesmo padrão v0.0.981: emissão só leitura, acréscimos/retenções
+              digitáveis, valor efetivo calculado ao vivo; zero em tudo =
+              payload idêntico ao de antes. */}
+          {target.tipoOrigem === 'inbound' && (
+            <PagamentoDetalheSection
+              valorEmissao={target.valor || 0}
+              inputs={detalheInputs}
+              onChange={setDetalheInputs}
+              idPrefix="inbound-pay"
+              rotuloEfetivo="Valor efetivamente pago"
+              disabled={saving}
+            />
+          )}
 
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-slate-700">Data do Pagamento *</Label>

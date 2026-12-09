@@ -24,6 +24,11 @@
  */
 import type { ExpenseModel, InvoiceModel, PagamentoDetalhe } from '@/types/erp'
 
+// Fonte única do tipo: @/types/erp. Reexportado aqui para que os consumidores
+// do serviço (InvoicesList, ExpensesList, ServiceInvoicePayDialog) importem do
+// serviço — sem duplicar definições.
+export type { PagamentoDetalhe } from '@/types/erp'
+
 export interface PagamentoDetalheInputs {
   multa: number
   jurosMora: number

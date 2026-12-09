@@ -4,7 +4,12 @@ import type {
   FinancialWalletModel,
   InboundInvoiceModel,
   InvoiceModel,
+  PagamentoDetalhe,
 } from '@/types/erp'
+import {
+  construirCamposDetalhe,
+  motivoBaixaPagarComDetalhe,
+} from '@/services/pagamentoDetalheService'
 
 export interface PaymentScheduleItem {
   numero: number
@@ -18,6 +23,12 @@ export interface MarkAsPaidParams {
   dataPagamento: string
   carteiraId?: string
   observacoes?: string
+  /**
+   * Detalhamento do pagamento (peça 2, v0.0.982) — composição da baixa de
+   * NFS-e tomada (inbound): acréscimos, retenções e valor efetivamente pago.
+   * Opcional: ausente = payload exatamente igual ao de antes (regressão zero).
+   */
+  detalhe?: PagamentoDetalhe
 }
 
 export interface SchedulePaymentParams {
@@ -260,19 +271,33 @@ export async function getActiveFinancialWallets(): Promise<FinancialWalletModel[
  * Marca uma NOTA RECEBIDA (inbound_invoices) como Paga:
  * - Atualiza inbound_invoices: pagamento_status='pago', pagamento_pago_em, carteira_pagamento, pagamento_observacoes
  * - Dá baixa no Contas a Pagar (expenses) vinculado (link_nota_entrada = id) se existir
+ *   - Com detalhamento (params.detalhe): a composição (emissão + acréscimos −
+ *     retenções) entra no motivo do histórico e, quando a nota tem UMA despesa
+ *     vinculada (caso comum da NFS-e), o detalhe é gravado no lançamento pago
+ *     (pagamento_detalhe_*), sem alterar expense.valor. Com várias parcelas o
+ *     valor de emissão por parcela não corresponde ao da nota, então a
+ *     composição fica no motivo de cada baixa e no log de auditoria da nota —
+ *     nunca um detalhe com emissão errada gravado em cada parcela.
  */
 export async function markInboundServiceAsPaid(
   inboundId: string,
   params: MarkAsPaidParams,
   userName?: string,
 ): Promise<InboundInvoiceModel> {
+  const detalhe = params.detalhe || null
+  const motivoBaixaExp = detalhe
+    ? motivoBaixaPagarComDetalhe('Baixa efetuada via tela de notas de serviço recebidas', detalhe)
+    : 'Baixa efetuada via tela de notas de serviço recebidas'
+
   const current = await pb.collection('inbound_invoices').getOne<InboundInvoiceModel>(inboundId)
   const auditLog = Array.isArray(current.audit_log_json) ? [...current.audit_log_json] : []
   auditLog.unshift({
     data: new Date().toISOString(),
     usuario: userName || 'Usuário',
     acao: 'Pagamento de Serviço Efetuado',
-    detalhe: `Marcada como Paga em ${params.dataPagamento}. Carteira: ${params.carteiraId || 'Não informada'}. Obs: ${params.observacoes || 'Nenhuma'}`,
+    detalhe: detalhe
+      ? `${motivoBaixaExp}. Obs: ${params.observacoes || 'Nenhuma'}`
+      : `Marcada como Paga em ${params.dataPagamento}. Carteira: ${params.carteiraId || 'Não informada'}. Obs: ${params.observacoes || 'Nenhuma'}`,
   })
 
   const updated = await pb.collection('inbound_invoices').update<InboundInvoiceModel>(inboundId, {
@@ -290,25 +315,32 @@ export async function markInboundServiceAsPaid(
       requestKey: null,
     })
 
-    for (const exp of linkedExpenses) {
-      if (exp.status !== 'Paga') {
-        const hist = Array.isArray(exp.historico_status) ? [...exp.historico_status] : []
-        hist.unshift({
-          data: new Date().toISOString(),
-          usuario: userName || 'Sistema',
-          usuario_nome: userName || 'Usuário',
-          status_anterior: exp.status || 'Pendente',
-          novo_status: 'Paga',
-          motivo: 'Baixa efetuada via tela de notas de serviço recebidas',
-        })
+    // Detalhamento gravado no lançamento pago: só quando há UMA despesa
+    // vinculada — o valor_emissao do detalhe é o da nota e só corresponde ao
+    // lançamento nesse caso (multi-parcela preserva o motivo com a composição).
+    const pendentes = linkedExpenses.filter((exp) => exp.status !== 'Paga')
+    const gravarDetalhe = detalhe && pendentes.length === 1 ? detalhe : null
 
-        await pb.collection('expenses').update(exp.id, {
-          status: 'Paga',
-          data: params.dataPagamento || exp.data,
-          carteira: params.carteiraId || exp.carteira || null,
-          historico_status: hist,
-        })
+    for (const exp of pendentes) {
+      const hist = Array.isArray(exp.historico_status) ? [...exp.historico_status] : []
+      hist.unshift({
+        data: new Date().toISOString(),
+        usuario: userName || 'Sistema',
+        usuario_nome: userName || 'Usuário',
+        status_anterior: exp.status || 'Pendente',
+        novo_status: 'Paga',
+        motivo: motivoBaixaExp,
+      })
+
+      const payloadExp: any = {
+        status: 'Paga',
+        data: params.dataPagamento || exp.data,
+        carteira: params.carteiraId || exp.carteira || null,
+        historico_status: hist,
       }
+      if (gravarDetalhe) Object.assign(payloadExp, construirCamposDetalhe(gravarDetalhe))
+
+      await pb.collection('expenses').update(exp.id, payloadExp)
     }
   } catch (expErr) {
     console.warn('Aviso: Não foi possível dar baixa automática nas expenses vinculadas:', expErr)
