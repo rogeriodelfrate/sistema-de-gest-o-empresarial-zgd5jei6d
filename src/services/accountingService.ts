@@ -198,9 +198,14 @@ export const accountingService = {
       //    numero_provedor preenchido = documento transmitido ao provedor (NF-e/NFS-e real).
       //    Faturas comerciais REC sem emissão fiscal ficam de fora (mesma guarda do hook
       //    lib_accounting_rule.js, que só lança na Contabilidade com numero_provedor).
+      //    Pedidos do usuário (v0.0.984): a pasta mensal mostra SOMENTE notas
+      //    fiscais — notas CANCELADAS não entram (ficam na visão de cancelados
+      //    da página, seção própria); e o número exibido jamais volta a ser a
+      //    fatura REC-xxxx quando falta o oficial (cai para o provedor).
       const invoiceFilter =
         `data_emissao >= "${dataInicioIso}" && data_emissao <= "${dataFimIso}" && ` +
-        `status != "Rascunho" && numero_provedor != "" && tipo_documento_financeiro != "recebivel"`
+        `status != "Rascunho" && status != "Cancelada" && numero_provedor != "" && ` +
+        `tipo_documento_financeiro != "recebivel"`
 
       const [systemRecords, manualRecords] = await Promise.all([
         pb
@@ -246,10 +251,13 @@ export const accountingService = {
           semNumeroNfse: tipoNorm === 'servico' && !numNfse,
           // Número da NOTA FISCAL (pedido do usuário: TUDO classificado pelo
           // número da nota, sem mistura com DPS): oficial da NF-e/NFS-e
-          // Nacional; senão o nº da fatura da proposta (REC-xxxx) — que para
-          // desdobramentos agrupados É o nº da nota. numero_rps (DPS) NUNCA
-          // vira o número principal: segue disponível só como numeroRps.
-          numero: numNfse || numOficial || numProv || rec.numero || 'S/N',
+          // Nacional; senão o nº do provedor. O nº da fatura (REC-xxxx) NUNCA
+          // vira o número exibido (v0.0.984: pedido do usuário — pasta mensal
+          // só mostra notas fiscais; fatura sem nota não entra no filtro
+          // acima, e aqui não há mais fallback para rec.numero).
+          // numero_rps (DPS) NUNCA vira o número principal: segue disponível
+          // só como numeroRps.
+          numero: numNfse || numOficial || numProv || 'S/N',
           numeroOficial: numOficial,
           numeroProvedor: numProv,
           numeroRps: numRps,
