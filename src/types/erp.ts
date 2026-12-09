@@ -2317,6 +2317,7 @@ export interface InvoiceModel extends RecordModel {
     carteira?: FinancialWalletModel
     carteira_produto?: FinancialWalletModel
     carteira_servico?: FinancialWalletModel
+    contrato_id?: ContractModel
   }
 }
 

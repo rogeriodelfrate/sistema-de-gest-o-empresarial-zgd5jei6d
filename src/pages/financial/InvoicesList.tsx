@@ -6,6 +6,7 @@ import {
   PagamentoDetalhe,
   FiscalSettingsModel,
   FinancialWalletModel,
+  CostCenterModel,
 } from '@/types/erp'
 import {
   ZERO_INPUTS,
@@ -15,6 +16,7 @@ import {
   construirCamposDetalhe,
   motivoBaixaComDetalhe,
   parseValorDetalhe,
+  resolverCentroInicial,
   type PagamentoDetalheInputs,
 } from '@/services/pagamentoDetalheService'
 import { formatCurrency, formatDate, formatPercent } from '@/lib/formatters'
@@ -66,6 +68,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import ComprovanteBaixaSection from '@/components/financial/ComprovanteBaixaSection'
+import { CentroCustoPicker } from '@/components/financial/CentroCustoPicker'
 import { generateInstallmentsAfterEmission } from '@/services/financialReceivablesService'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
@@ -191,6 +194,9 @@ export default function InvoicesList({
   const [savingPayment, setSavingPayment] = useState(false)
   // Detalhamento do pagamento (v0.0.981) — acréscimos/retenções da baixa
   const [detalheInputs, setDetalheInputs] = useState<PagamentoDetalheInputs>(ZERO_INPUTS)
+  // Centro de custo (peça 2): lista para o picker + herança do contrato vinculado
+  const [centros, setCentros] = useState<CostCenterModel[]>([])
+  const [centroContratoHeradado, setCentroContratoHeradado] = useState('')
   const valorEfetivoCalculado = invoiceToPay
     ? calcularValorEfetivo(invoiceToPay.valor || 0, detalheInputs)
     : 0
@@ -366,7 +372,8 @@ export default function InvoicesList({
       const [invRes, fsRes, wallRes, compRes] = await Promise.all([
         pb.collection('invoices').getFullList<InvoiceModel>({
           sort: '-created',
-          expand: 'cliente,carteira,carteira_produto,carteira_servico,link_proposta,link_os',
+          expand:
+            'cliente,carteira,carteira_produto,carteira_servico,link_proposta,link_os,contrato_id',
         }),
         pb.collection('fiscal_settings').getFullList<FiscalSettingsModel>({
           filter: 'singleton_key = "only"',
@@ -392,6 +399,10 @@ export default function InvoicesList({
       if (fsRes.length > 0) setFiscalSettings(fsRes[0])
       if (compRes.length > 0) setCompanySettings(compRes[0])
       setWallets(wallRes)
+      pb.collection('cost_centers')
+        .getFullList<CostCenterModel>({ sort: 'codigo', fields: 'id,codigo,nome,tipo,status' })
+        .then((cc) => setCentros(cc))
+        .catch(() => {})
 
       // Consulta status em tempo real de cada metade das notas bipartidas
       const splitInvs = invRes.filter(
@@ -1380,6 +1391,13 @@ export default function InvoicesList({
     const existingMethod = (inv as any).forma_pagamento || (inv as any).meio_pagamento || 'PIX'
     setSelectedPaymentMethod(existingMethod)
     setDetalheInputs(ZERO_INPUTS)
+    const centroContrato = resolverCentroInicial(inv, centros)
+    setCentroContratoHeradado(centroContrato)
+    setDetalheInputs((prev) => ({
+      ...prev,
+      centroCusto: centroContrato,
+      centroCustoNome: centroContrato,
+    }))
     setPayWalletModalOpen(true)
   }
 
@@ -4457,6 +4475,21 @@ export default function InvoicesList({
                     {formatCurrency(valorEfetivoCalculado)}
                   </span>
                 </div>
+
+                <CentroCustoPicker
+                  centros={centros}
+                  centroId={detalheInputs.centroCusto || ''}
+                  onChange={(centro) =>
+                    setDetalheInputs((prev) => ({
+                      ...prev,
+                      centroCusto: centro ? centro.id : '',
+                      centroCustoNome: centro ? centro.nome || centro.codigo || '' : '',
+                    }))
+                  }
+                  disabled={savingPayment}
+                  centroInicialHeradado={centroContratoHeradado}
+                  idPrefix="det"
+                />
 
                 {houveDiferenca && (
                   <p className="text-[10px] text-teal-800 leading-snug">

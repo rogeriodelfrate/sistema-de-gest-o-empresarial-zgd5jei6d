@@ -31,15 +31,15 @@ import {
   Building2,
 } from 'lucide-react'
 import { BotaoAcao } from '@/components/common/BotaoAcao'
-import PagamentoDetalheSection, {
-  ZERO_INPUTS,
-} from '@/components/financial/PagamentoDetalheSection'
+import PagamentoDetalheSection from '@/components/financial/PagamentoDetalheSection'
+import { ZERO_INPUTS } from '@/services/pagamentoDetalheService'
 import {
   construirCamposDetalhe,
   montarDetalhe,
   motivoBaixaPagarComDetalhe,
   temDetalhamento,
 } from '@/services/pagamentoDetalheService'
+import { CostCenterModel } from '@/types/erp'
 import type { PagamentoDetalhe, PagamentoDetalheInputs } from '@/services/pagamentoDetalheService'
 
 export default function ExpensesList() {
@@ -64,13 +64,14 @@ export default function ExpensesList() {
     null,
   )
   const [wallets, setWallets] = useState<FinancialWalletModel[]>([])
+  const [centros, setCentros] = useState<CostCenterModel[]>([])
 
   const { user, hasPermission } = useAuth()
   const { toast } = useToast()
   const loadExpenses = async () => {
     setLoading(true)
     try {
-      const [res, walRes] = await Promise.all([
+      const [res, walRes, ccRes] = await Promise.all([
         pb.collection('expenses').getFullList<ExpenseModel>({
           sort: '-data',
           expand: 'carteira',
@@ -78,9 +79,14 @@ export default function ExpensesList() {
         pb.collection('financial_wallets').getFullList<FinancialWalletModel>({
           sort: 'nome',
         }),
+        pb.collection('cost_centers').getFullList<CostCenterModel>({
+          sort: 'codigo',
+          fields: 'id,codigo,nome,tipo,status',
+        }),
       ])
       setExpenses(res)
       setWallets(walRes)
+      setCentros(ccRes)
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar despesas', variant: 'destructive' })
@@ -551,6 +557,8 @@ export default function ExpensesList() {
                 idPrefix="pagar"
                 rotuloEfetivo="Valor efetivamente pago"
                 disabled={savingPayment}
+                centros={centros}
+                centroInicialHeradado={expenseToPay.centro_custo || ''}
               />
             )}
 
