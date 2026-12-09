@@ -1,7 +1,22 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { InvoiceModel, FiscalSettingsModel, FinancialWalletModel } from '@/types/erp'
+import {
+  InvoiceModel,
+  PagamentoDetalhe,
+  FiscalSettingsModel,
+  FinancialWalletModel,
+} from '@/types/erp'
+import {
+  ZERO_INPUTS,
+  montarDetalhe,
+  temDetalhamento,
+  calcularValorEfetivo,
+  construirCamposDetalhe,
+  motivoBaixaComDetalhe,
+  parseValorDetalhe,
+  type PagamentoDetalheInputs,
+} from '@/services/pagamentoDetalheService'
 import { formatCurrency, formatDate, formatPercent } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -174,6 +189,12 @@ export default function InvoicesList({
   const [selectedPayWalletId, setSelectedPayWalletId] = useState<string>('')
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('PIX')
   const [savingPayment, setSavingPayment] = useState(false)
+  // Detalhamento do pagamento (v0.0.981) — acréscimos/retenções da baixa
+  const [detalheInputs, setDetalheInputs] = useState<PagamentoDetalheInputs>(ZERO_INPUTS)
+  const valorEfetivoCalculado = invoiceToPay
+    ? calcularValorEfetivo(invoiceToPay.valor || 0, detalheInputs)
+    : 0
+  const houveDiferenca = temDetalhamento(detalheInputs)
 
   // Modal de Emissão de Recibo
   const [receiptModalOpen, setReceiptModalOpen] = useState(false)
@@ -1358,6 +1379,7 @@ export default function InvoicesList({
     setSelectedPayWalletId(inv.carteira || '')
     const existingMethod = (inv as any).forma_pagamento || (inv as any).meio_pagamento || 'PIX'
     setSelectedPaymentMethod(existingMethod)
+    setDetalheInputs(ZERO_INPUTS)
     setPayWalletModalOpen(true)
   }
 
@@ -1369,7 +1391,21 @@ export default function InvoicesList({
       const prevStatus = inv.status || 'Rascunho'
       const existingHistory = Array.isArray(inv.historico_status) ? [...inv.historico_status] : []
       const todayStr = new Date().toISOString().slice(0, 10)
-      const motivoBaixa = `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}`
+
+      // Detalhamento do pagamento (v0.0.981): quando preenchido, entra na MESMA
+      // gravação da baixa. Zero em tudo = payload idêntico ao de antes.
+      const temDetalhe = temDetalhamento(detalheInputs)
+      let detalhe: PagamentoDetalhe | null = null
+      if (temDetalhe) {
+        detalhe = montarDetalhe(inv, detalheInputs, {
+          id: user?.id,
+          nome: user?.name || user?.email,
+        })
+      }
+
+      const motivoBaixa = detalhe
+        ? motivoBaixaComDetalhe(selectedPaymentMethod, detalhe)
+        : `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}`
       existingHistory.unshift({
         data: new Date().toISOString(),
         usuario: user?.id,
@@ -1388,6 +1424,7 @@ export default function InvoicesList({
         data_pagamento_produto: todayStr,
         historico_status: existingHistory,
       }
+      if (detalhe) Object.assign(payload, construirCamposDetalhe(detalhe))
 
       // Se for bipartida, quita ambos os blocos
       if (isBipartidaMae(inv)) {
@@ -4330,6 +4367,124 @@ export default function InvoicesList({
                 </span>
               </div>
             </div>
+
+            {/* Detalhamento do pagamento (v0.0.981) — emissão + acréscimos − retenções.
+                Valor efetivo é SEMPRE calculado, nunca digitado. Zero em tudo =
+                fluxo de baixa idêntico ao anterior. */}
+            {invoiceToPay && (
+              <div className="rounded border border-teal-200 bg-teal-50/50 p-2.5 space-y-2">
+                <div className="font-bold text-teal-900 uppercase tracking-wide text-[10px]">
+                  Detalhamento do pagamento
+                </div>
+
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-600">Valor da emissão</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {formatCurrency(invoiceToPay.valor || 0)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['multa', 'Multa'],
+                      ['jurosMora', 'Juros / mora'],
+                      ['outrasTaxas', 'Outras taxas'],
+                    ] as Array<[keyof PagamentoDetalheInputs, string]>
+                  ).map(([campo, rotulo]) => (
+                    <div key={campo} className="space-y-0.5">
+                      <label
+                        htmlFor={`det-${campo}`}
+                        className="block text-[10px] font-semibold text-emerald-800"
+                      >
+                        (+) {rotulo}
+                      </label>
+                      <input
+                        id={`det-${campo}`}
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className="h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs text-right"
+                        value={String(detalheInputs[campo] ?? '')}
+                        onChange={(e) =>
+                          setDetalheInputs((prev) => ({
+                            ...prev,
+                            [campo]: parseValorDetalhe(e.target.value),
+                          }))
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ['retencaoImposto', 'Retenção de imposto (ISS/INSS/IR)'],
+                      ['descontos', 'Descontos concedidos'],
+                    ] as Array<[keyof PagamentoDetalheInputs, string]>
+                  ).map(([campo, rotulo]) => (
+                    <div key={campo} className="space-y-0.5">
+                      <label
+                        htmlFor={`det-${campo}`}
+                        className="block text-[10px] font-semibold text-rose-800"
+                      >
+                        (−) {rotulo}
+                      </label>
+                      <input
+                        id={`det-${campo}`}
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className="h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs text-right"
+                        value={String(detalheInputs[campo] ?? '')}
+                        onChange={(e) =>
+                          setDetalheInputs((prev) => ({
+                            ...prev,
+                            [campo]: parseValorDetalhe(e.target.value),
+                          }))
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex justify-between items-center rounded bg-teal-100/80 border border-teal-300 px-2 py-1.5">
+                  <span className="font-bold text-teal-900 text-[11px]">
+                    Valor efetivamente pago
+                  </span>
+                  <span className="font-mono font-black text-teal-950 text-sm">
+                    {formatCurrency(valorEfetivoCalculado)}
+                  </span>
+                </div>
+
+                {houveDiferenca && (
+                  <p className="text-[10px] text-teal-800 leading-snug">
+                    Diferença da emissão: o documento fiscal continua com{' '}
+                    {formatCurrency(invoiceToPay.valor || 0)} — a composição fica registrada no
+                    histórico e no recibo.
+                  </p>
+                )}
+
+                <div className="space-y-0.5">
+                  <label
+                    htmlFor="det-observacoes"
+                    className="block text-[10px] font-semibold text-slate-700"
+                  >
+                    Observações do pagamento
+                  </label>
+                  <textarea
+                    id="det-observacoes"
+                    rows={2}
+                    className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                    value={detalheInputs.observacoes}
+                    onChange={(e) =>
+                      setDetalheInputs((prev) => ({ ...prev, observacoes: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Carteira de Destino</label>

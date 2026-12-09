@@ -13,6 +13,7 @@ import { formatCurrency, formatDate } from '@/lib/formatters'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
 import pb from '@/lib/pocketbase/client'
+import { lerDetalhe, detalheTemDiferenca } from '@/services/pagamentoDetalheService'
 
 interface InvoiceReceiptModalProps {
   open: boolean
@@ -37,6 +38,29 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
 }) => {
   const printRef = useRef<HTMLDivElement>(null)
   const [loadedOs, setLoadedOs] = useState<ServiceOrderModel | null>(null)
+
+  // Detalhamento do pagamento (v0.0.981): composição quando houve diferença
+  const detalhe = lerDetalhe(invoice)
+  const temDiferenca = detalhe ? detalheTemDiferenca(detalhe) : false
+  const valorRecebido = detalhe && temDiferenca ? detalhe.valor_efetivo : invoice?.valor || 0
+  const linhasComposicao: Array<{ rotulo: string; valor: number; sinal: '+' | '-' }> = []
+  if (detalhe && temDiferenca) {
+    const { multa, juros_mora, outras_taxas } = detalhe.acrescimos
+    const { retencao_imposto, descontos } = detalhe.retencoes
+    if (multa > 0) linhasComposicao.push({ rotulo: 'Multa', valor: multa, sinal: '+' })
+    if (juros_mora > 0)
+      linhasComposicao.push({ rotulo: 'Juros / mora', valor: juros_mora, sinal: '+' })
+    if (outras_taxas > 0)
+      linhasComposicao.push({ rotulo: 'Outras taxas', valor: outras_taxas, sinal: '+' })
+    if (retencao_imposto > 0)
+      linhasComposicao.push({
+        rotulo: 'Retenção de imposto (ISS/INSS/IR)',
+        valor: retencao_imposto,
+        sinal: '-',
+      })
+    if (descontos > 0)
+      linhasComposicao.push({ rotulo: 'Descontos concedidos', valor: descontos, sinal: '-' })
+  }
 
   // Carregar dados da OS vinculada caso exista link_os
   useEffect(() => {
@@ -263,10 +287,52 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
             <div className="text-right">
               <div className="text-[11px] text-slate-500 font-semibold">Valor Recebido</div>
               <div className="font-mono text-2xl font-black text-emerald-950">
-                {formatCurrency(invoice.valor || 0)}
+                {formatCurrency(valorRecebido)}
               </div>
             </div>
           </div>
+
+          {/* COMPOSIÇÃO DO RECEBIMENTO — só quando houver diferença da emissão */}
+          {temDiferenca && detalhe && linhasComposicao.length > 0 && (
+            <div
+              className="border border-slate-200 rounded-lg overflow-hidden"
+              style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+            >
+              <div className="bg-slate-100/90 px-3.5 py-2 font-bold text-slate-800 text-[11px] uppercase tracking-wider border-b border-slate-200">
+                Composição do Valor Recebido
+              </div>
+              <div className="p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-600">Valor da emissão (documento fiscal)</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {formatCurrency(detalhe.valor_emissao)}
+                  </span>
+                </div>
+                {linhasComposicao.map((l) => (
+                  <div key={l.rotulo} className="flex items-center justify-between text-xs">
+                    <span className="text-slate-600">
+                      ({l.sinal}) {l.rotulo}
+                    </span>
+                    <span className="font-mono font-semibold text-slate-900">
+                      {l.sinal === '+' ? '' : '−'}
+                      {formatCurrency(l.valor)}
+                    </span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between text-xs pt-1.5 border-t border-slate-200">
+                  <span className="font-bold text-slate-800">Valor efetivamente recebido</span>
+                  <span className="font-mono font-black text-emerald-800">
+                    {formatCurrency(detalhe.valor_efetivo)}
+                  </span>
+                </div>
+                {detalhe.observacoes && (
+                  <p className="pt-1.5 text-[11px] text-slate-500 italic">
+                    Obs. do pagamento: {detalhe.observacoes}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* DADOS DO CLIENTE / TOMADOR */}
           <div className="border border-slate-200 rounded-lg p-3.5 space-y-1 bg-slate-50/60">
@@ -356,9 +422,9 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-600 text-[11px] leading-relaxed">
             <p>
               Declaramos para os devidos fins que recebemos do tomador acima qualificado a
-              importância descrita neste recibo, referente aos serviços e/ou materiais acordados na
-              proposta comercial ou ordem de serviço, dando plena e rasa quitação exclusivamente
-              para a parcela aqui discriminada.
+              importância de {formatCurrency(valorRecebido)}, referente aos serviços e/ou materiais
+              acordados na proposta comercial ou ordem de serviço, dando plena e rasa quitação
+              exclusivamente para a parcela aqui discriminada.
             </p>
             {invoice.observacoes && (
               <p className="mt-2 pt-2 border-t border-slate-200 text-slate-500 italic">

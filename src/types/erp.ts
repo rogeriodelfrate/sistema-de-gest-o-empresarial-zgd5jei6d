@@ -2220,6 +2220,28 @@ export type SplitBlockStatus =
   | 'Erro'
   | 'NaoEmitida'
 
+// Composição do recebimento/pagamento registrada na baixa da fatura
+// (v0.0.981 — contas a receber; contas a pagar numa rodada própria).
+// A soma é SEMPRE calculada: emissão + acréscimos − retenções.
+export interface PagamentoDetalhe {
+  versao: number
+  registrado_em: string
+  registrado_por: string
+  registrado_por_nome: string
+  valor_emissao: number
+  acrescimos: {
+    multa: number
+    juros_mora: number
+    outras_taxas: number
+  }
+  retencoes: {
+    retencao_imposto: number
+    descontos: number
+  }
+  valor_efetivo: number
+  observacoes: string
+}
+
 export interface InvoiceModel extends RecordModel {
   numero: string
   cliente: string
@@ -2263,6 +2285,12 @@ export interface InvoiceModel extends RecordModel {
     pago?: boolean
     observacao?: string
   }>
+  // Detalhamento do pagamento (v0.0.981, contas a receber): composição da
+  // baixa gravada pelo modal "Marcar como Paga" — invoice.valor NUNCA muda.
+  pagamento_detalhe_json?: PagamentoDetalhe
+  pagamento_detalhe_por?: string
+  pagamento_detalhe_em?: string
+  pagamento_detalhe_expand?: any
   valor_frete?: number
   valor_produtos?: number
   valor_servicos?: number
