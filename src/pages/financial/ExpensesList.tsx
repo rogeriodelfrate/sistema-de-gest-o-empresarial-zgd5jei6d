@@ -155,20 +155,39 @@ export default function ExpensesList() {
       const existingHistory = Array.isArray(expenseToPay.historico_status)
         ? [...expenseToPay.historico_status]
         : []
+
+      // Detalhamento do pagamento (peça 2, v0.0.982): quando preenchido, entra
+      // na MESMA gravação da baixa (payload único). Zero em tudo = payload e
+      // motivo de histórico idênticos aos de antes.
+      const temDetalhe = temDetalhamento(detalheInputs)
+      let detalhe: PagamentoDetalhe | null = null
+      if (temDetalhe) {
+        detalhe = montarDetalhe(expenseToPay, detalheInputs, {
+          id: user?.id,
+          nome: user?.name || user?.email,
+        })
+      }
+
+      const motivoBaixa = detalhe
+        ? motivoBaixaPagarComDetalhe('Pagamento efetuado com baixa em carteira', detalhe)
+        : 'Pagamento efetuado com baixa em carteira'
       existingHistory.unshift({
         data: new Date().toISOString(),
         usuario: user?.id,
         usuario_nome: user?.name || user?.email || 'Usuário',
         status_anterior: prevStatus,
         novo_status: newStatus,
-        motivo: 'Pagamento efetuado com baixa em carteira',
+        motivo: motivoBaixa,
       })
 
-      await pb.collection('expenses').update(expenseToPay.id, {
+      const payload: any = {
         status: newStatus,
         carteira: selectedPayWalletId || undefined,
         historico_status: existingHistory,
-      })
+      }
+      if (detalhe) Object.assign(payload, construirCamposDetalhe(detalhe))
+
+      await pb.collection('expenses').update(expenseToPay.id, payload)
 
       toast({ title: 'Despesa baixada como Paga!' })
       setPayWalletModalOpen(false)
@@ -520,6 +539,20 @@ export default function ExpensesList() {
                 </span>
               </div>
             </div>
+
+            {/* Detalhamento do pagamento (peça 2, v0.0.982) — emissão + acréscimos
+                − retenções; valor efetivo SEMPRE calculado, nunca digitado. Zero
+                em tudo = fluxo de baixa idêntico ao anterior. */}
+            {expenseToPay && (
+              <PagamentoDetalheSection
+                valorEmissao={expenseToPay.valor || 0}
+                inputs={detalheInputs}
+                onChange={setDetalheInputs}
+                idPrefix="pagar"
+                rotuloEfetivo="Valor efetivamente pago"
+                disabled={savingPayment}
+              />
+            )}
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Carteira Financeira / Conta</label>
