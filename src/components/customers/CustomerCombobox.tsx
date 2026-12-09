@@ -6,7 +6,7 @@ import { matchTolerantSearch, normalizeSearchText } from '@/lib/productSearch'
 import { compareStringsPtBr } from '@/lib/sortUtils'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { CustomerPickerInline } from '@/components/customers/CustomerPickerInline'
 import { Search, ChevronDown, Check, X, Building2, User } from 'lucide-react'
 
 export interface CustomerComboboxProps {
@@ -82,42 +82,13 @@ export function CustomerCombobox({
     left: 0,
     width: 0,
   })
-  // Caminho mobile: painel próprio (Dialog) com busca digitada + <select> nativo
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false)
-  const [mobileSearch, setMobileSearch] = useState('')
 
   const isMobile = useIsMobile()
   const containerRef = useRef<HTMLDivElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const triggerButtonRef = useRef<HTMLButtonElement>(null)
-  const mobileInputRef = useRef<HTMLInputElement>(null)
   const listboxId = useId()
-
-  const handleMobilePanelChange = (open: boolean) => {
-    setMobilePanelOpen(open)
-    if (!open) setMobileSearch('')
-  }
-
-  // Seleção no painel mobile: marca o cliente e fecha o painel.
-  // (Sem refoco do trigger aqui: o Dialog devolve o foco sozinho ao fechar,
-  // e forçar foco no botão reabriria o teclado no celular.)
-  const handleMobileSelect = (customerId: string) => {
-    if (!customerId) return
-    onChange(customerId)
-    handleMobilePanelChange(false)
-  }
-
-  // Foco no input de busca do painel mobile ao abrir (dentro do DialogContent,
-  // território do FocusScope — o foco fica, o teclado abre e digita).
-  useEffect(() => {
-    if (mobilePanelOpen) {
-      const t = setTimeout(() => {
-        mobileInputRef.current?.focus({ preventScroll: true })
-      }, 50)
-      return () => clearTimeout(t)
-    }
-  }, [mobilePanelOpen])
 
   // Touch scroll tolerance tracking (preserva regra de 8px contra rolagem acidental)
   const pointerStartPosRef = useRef<{ x: number; y: number; time: number } | null>(null)
@@ -178,8 +149,7 @@ export function CustomerCombobox({
         if (animFrameId !== null) {
           window.cancelAnimationFrame(animFrameId)
         }
-        window.removeEventListener('resize', handleResizeOrScroll)
-        window.removeEventListener('scroll', handleResizeOrScroll, true)
+        window.removeEventListener('resize', handleResizeOrScroll, true)
       }
     }
   }, [isOpen, isMobile])
@@ -196,9 +166,8 @@ export function CustomerCombobox({
   }, [isOpen])
 
   // Fechar ao clicar fora — SOMENTE no caminho desktop (portal).
-  // No caminho mobile (Dialog dedicado) quem fecha é o onOpenChange do próprio
-  // Dialog: o DialogContent é portalado pelo Radix para fora deste container,
-  // e qualquer toque dentro dele seria lido como "fora" e fecharia na hora.
+  // No caminho mobile (CustomerPickerInline) não existe portal: a lista vive no
+  // fluxo do formulário e fecha pelo próprio botão "Fechar" do picker.
   useEffect(() => {
     function handleClickOutside(event: MouseEvent | TouchEvent) {
       if (isMobile || disabled) return
@@ -222,7 +191,7 @@ export function CustomerCombobox({
     }
   }, [isMobile, disabled])
 
-  // Caminho MOBILE (Dialog dedicado): Escape é tratado pelo próprio Dialog.
+  // Caminho MOBILE (CustomerPickerInline): sem busca via teclado no portal.
   // Caminho desktop (portal): fechar com Escape via listener de documento.
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -250,9 +219,9 @@ export function CustomerCombobox({
   }, [customers])
 
   // Filtragem tolerante multi-termo por Fantasia, Razão e Documento
-  // (desktop: campo de busca do portal; mobile: campo de busca do painel Dialog)
+  // (desktop: campo de busca do portal)
   const filteredCustomers = useMemo(() => {
-    const term = (isMobile ? mobileSearch : searchFilter).trim()
+    const term = searchFilter.trim()
     if (!term) return sortedCustomers
 
     const matches = sortedCustomers.filter((c) => {
@@ -290,7 +259,7 @@ export function CustomerCombobox({
       const nameB = (b.nome_fantasia || b.nome_razao || '').trim()
       return compareStringsPtBr(nameA, nameB)
     })
-  }, [sortedCustomers, searchFilter, mobileSearch, isMobile])
+  }, [sortedCustomers, searchFilter])
 
   // Devolve o foco ao botão-acionador do combobox (caminho desktop).
   const refocusTrigger = () => {
@@ -312,141 +281,26 @@ export function CustomerCombobox({
     refocusTrigger()
   }
 
-  // Caminho MOBILE: busca digitada no próprio Dialog + <select> nativo filtrado.
-  // O seletor nativo PURO (v0.0.976) é selecionável mas não rola no Chrome/Samsung
-  // Internet 145+ no Android: nessas versões o <select> deixou de ser picker do
-  // sistema e virou lista inline da página, onde o gesto de arrastar não rola.
-  // E <select> puro nunca teria busca digitada (requisito do usuário). Então:
-  //   - um <input> comum DENTRO do DialogContent (território do FocusScope do
-  //     Dialog — o foco não é roubado, o teclado abre e digita, v0.0.971 provou
-  //     que é só isso que falta);
-  //   - ao tocar no campo, um Dialog próprio (padrão aprovado no laudo
-  //     docs/laudo-dropdown-cliente-mobile.md) com busca + <select size> nativo
-  //     FILTRADO, cujo scroll interno é permitido pelo RemoveScroll do Radix.
+  // Caminho MOBILE: reuso DIRETO do CustomerPickerInline — o seletor inline que
+  // funciona no celular (usado no módulo de Números de Série e citado pelo
+  // usuário como o padrão que funciona "como proposta clientes"). Ele não usa
+  // createPortal nem Radix Dialog aninhado: a lista vive no fluxo DOM do
+  // formulário, com input de busca comum e botões nativos de toque. Foi
+  // exatamente o RemoveScroll + FocusScope do Dialog aninhado (v0.0.974–977) e
+  // o portal externo (v0.0.971) que bloqueavam rolagem e digitação.
   // O desktop segue no combobox customizado abaixo, INTOCADO.
   if (isMobile) {
-    const mobileDisplay = selectedDisplay
     return (
-      <>
-        {/* Campo visível no formulário: abre o painel de busca/rolagem */}
-        <button
-          ref={triggerButtonRef}
-          id={id}
-          type="button"
-          disabled={disabled}
-          aria-haspopup="dialog"
-          aria-expanded={mobilePanelOpen}
-          onClick={() => !disabled && setMobilePanelOpen(true)}
-          className={cn(
-            'flex w-full min-h-[44px] items-center justify-between gap-2 rounded-xl border bg-white px-3 py-2.5 text-left text-base transition-colors lg:hidden',
-            'focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:border-teal-600',
-            disabled && 'cursor-not-allowed bg-slate-50 opacity-60',
-            mobileDisplay ? 'border-slate-200 text-slate-900' : 'border-slate-300 text-slate-400',
-            className,
-          )}
-        >
-          <span className="min-w-0 flex-1 truncate">
-            {mobileDisplay ? (
-              <>
-                <span className="font-semibold">{mobileDisplay.primary}</span>
-                {mobileDisplay.secondary && (
-                  <span className="ml-1.5 text-sm text-slate-500">{mobileDisplay.secondary}</span>
-                )}
-              </>
-            ) : (
-              clearLabel || placeholder
-            )}
-          </span>
-          {mobileDisplay && allowClear && !disabled ? (
-            <span
-              role="button"
-              tabIndex={0}
-              aria-label="Limpar seleção"
-              onClick={(e) => {
-                e.stopPropagation()
-                onChange('')
-                setMobilePanelOpen(false)
-                setMobileSearch('')
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  onChange('')
-                  setMobilePanelOpen(false)
-                  setMobileSearch('')
-                }
-              }}
-              className="shrink-0 rounded p-1 text-slate-400 active:text-slate-700"
-            >
-              <X className="h-4 w-4" />
-            </span>
-          ) : (
-            <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
-          )}
-        </button>
-
-        {/* Painel de busca + lista nativa rolável, DENTRO de um Dialog dedicado */}
-        <Dialog open={mobilePanelOpen} onOpenChange={handleMobilePanelChange}>
-          <DialogContent
-            className="top-auto bottom-0 left-0 right-0 max-w-lg translate-x-0 translate-y-0 rounded-t-2xl border-slate-200 p-0 data-[state=open]:slide-in-from-bottom-10 data-[state=closed]:slide-out-to-bottom-10"
-            style={{ marginBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
-          >
-            <div className="flex items-start border-b border-slate-100 px-4 pb-3 pr-12 pt-4">
-              <div className="min-w-0">
-                <DialogTitle className="text-sm font-bold text-slate-900">
-                  {clearLabel || 'Selecionar cliente'}
-                </DialogTitle>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {filteredCustomers.length} de {sortedCustomers.length} clientes
-                </p>
-              </div>
-            </div>
-
-            {/* Busca digitada — input comum dentro do DialogContent (foco preservado) */}
-            <div className="border-b border-slate-100 px-4 py-3">
-              <div className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
-                <input
-                  ref={mobileInputRef}
-                  type="text"
-                  value={mobileSearch}
-                  onChange={(e) => setMobileSearch(e.target.value)}
-                  placeholder="Digite para buscar: fantasia, razão ou CPF/CNPJ..."
-                  autoComplete="off"
-                  className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-base font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-1 focus:ring-teal-600"
-                />
-              </div>
-            </div>
-
-            {/* Lista NATIVA do aparelho (<select size>), já filtrada pela busca.
-                min-h-0 dentro do flex-col com max-h: sem ele o filho não encolhe
-                e o overflow nunca rola (lição v0.0.971). */}
-            <div className="flex min-h-0 flex-col overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-              <select
-                size={8}
-                multiple={false}
-                value={value ?? ''}
-                onChange={(e) => handleMobileSelect(e.target.value)}
-                aria-label="Lista de clientes"
-                className="w-full min-h-0 flex-1 resize-none overflow-y-auto rounded-lg border border-slate-200 bg-white text-base"
-              >
-                {clearLabel && <option value="">{clearLabel}</option>}
-                {filteredCustomers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {getCustomerDisplayName(c).buttonText}
-                  </option>
-                ))}
-              </select>
-              {filteredCustomers.length === 0 && (
-                <p className="py-6 text-center text-sm text-slate-500">
-                  Nenhum cliente encontrado. Tente outro termo.
-                </p>
-              )}
-            </div>
-          </DialogContent>
-        </Dialog>
-      </>
+      <CustomerPickerInline
+        customers={customers}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        disabled={disabled}
+        className={className}
+        allowClear={allowClear}
+        clearLabel={clearLabel ?? 'Nenhum cliente'}
+      />
     )
   }
 
