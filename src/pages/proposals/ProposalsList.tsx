@@ -59,6 +59,7 @@ import { normalizeSearchText } from '@/lib/productSearch'
 import { nomeFantasiaCliente } from './nomeFantasiaCliente'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
 import { GerarCoberturaModal } from '@/components/proposals/GerarCoberturaModal'
+import { AtualizarPropostaButton } from '@/components/proposals/AtualizarPropostaButton'
 import { parseProposalNumber } from '@/services/proposalNumberService'
 import { discardProposalVersion } from '@/services/proposalVersionService'
 import { ProposalAuditTrailModal } from '@/components/proposals/ProposalAuditTrailModal'
@@ -1545,6 +1546,21 @@ export default function ProposalsList() {
                             <span>Editar Proposta</span>
                           </Button>
                         </Link>
+                      )}
+
+                      {/* Atualizar Proposta: somente Rascunho ou Enviada — oculto nos demais status */}
+                      {!isDiscarded && (st === 'Rascunho' || st === 'Enviada') && (
+                        <AtualizarPropostaButton
+                          proposal={p}
+                          onApplied={(res) => {
+                            loadData()
+                            setSelectedProposalForDetail((prev) =>
+                              prev
+                                ? { ...prev, valor: res.newTotal, versao: res.newVersion }
+                                : prev,
+                            )
+                          }}
+                        />
                       )}
 
                       {!isDiscarded && hasPermission('propostas_contratos', 'incluir') && (
