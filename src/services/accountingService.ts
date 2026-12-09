@@ -206,8 +206,15 @@ export const accountingService = {
         `data_emissao >= "${dataInicioIso}" && data_emissao <= "${dataFimIso}" && ` +
         `status != "Rascunho" && status != "Cancelada" && numero_provedor != "" && ` +
         `tipo_documento_financeiro != "recebivel"`
-
-      const [systemRecords, manualRecords] = await Promise.all([
+      // v0.0.985: fatura-mãe bipartida (nota_divisao = 'mae') NUNCA é nota
+      // fiscal — é o agregador da família (ex.: REC-087 = NF-e 246707 +
+      // NFS-e 55, ambas canceladas, soma 44.458,33). As NOTAS são as filhas
+      // (desdobrada_produto / desdobrada_servico), que carregam o número
+      // oficial e o valor de cada documento. Sem este corte, a mãe cancelada
+      // (status 'Emitida', numero_provedor preenchido) passava no filtro
+      // acima e o valor somado 44.458,33 aparecia na pasta de novembro — e
+      // mães ativas (REC-020/053) duplicavam as notas das filhas.
+      const [systemRecordsRaw, manualRecords] = await Promise.all([
         pb
           .collection('invoices')
           .getFullList<any>({
@@ -224,6 +231,44 @@ export const accountingService = {
           return [] as AccountingInvoiceModel[]
         }),
       ])
+
+      // v0.0.985 (filtro na RAIZ da pasta mensal — listagem, totais do modal e
+      // agregações ficam coerentes):
+      // 1) Fatura cujo LANÇAMENTO CONTÁBIL está status_lancamento='cancelado'
+      //    não aparece: o banco contábil é a fonte da verdade da pasta (ex.:
+      //    fatura-mãe REC-087, status 'Emitida' com valor somado 44.458,33 =
+      //    NF-e 246707 + NFS-e 55 canceladas — saía na pasta de novembro mesmo
+      //    com os lançamentos cancelados).
+      // 2) Fatura-mãe bipartida (nota_divisao='mae') que tem filhas na própria
+      //    busca fica fora: é só agregador da família — as NOTAS são as filhas
+      //    (desdobrada_produto / desdobrada_servico), que carregam número
+      //    oficial e valor de cada documento (ex.: REC-020/REC-053, exibidas
+      //    por NF-e 246701/246704 e NFS-e 9/28). Mãe SEM filha visível (família
+      //    não bipartida) continua entrando — ela é a portadora da nota.
+      const lancCancelados = new Set<string>()
+      try {
+        const lancs = await pb.collection('accounting_invoices').getFullList<{
+          invoice_id?: string
+          status_lancamento?: string
+        }>({ filter: `competencia = "${competencia}"` })
+        lancs.forEach((l) => {
+          if (l.invoice_id && (l.status_lancamento || '') === 'cancelado') {
+            lancCancelados.add(l.invoice_id)
+          }
+        })
+      } catch (err) {
+        console.error(`Erro ao carregar lançamentos contábeis de ${competencia}:`, err)
+      }
+      const rawRecords = systemRecordsRaw as any[]
+      const maesComFilhaVisivel = new Set<string>()
+      rawRecords.forEach((rec) => {
+        if (rec.fatura_pai) maesComFilhaVisivel.add(rec.fatura_pai)
+      })
+      const systemRecords = rawRecords.filter(
+        (rec) =>
+          !lancCancelados.has(rec.id) &&
+          !((rec.nota_divisao || '') === 'mae' && maesComFilhaVisivel.has(rec.id)),
+      )
 
       const systemItems: ProcessedInvoiceItem[] = systemRecords.map((rec) => {
         const clienteObj = rec.expand?.cliente
