@@ -15,9 +15,14 @@
  * na fatura): o modal de baixa chama construirCamposDetalhe() e grava junto
  * com status/carteira/histórico que já existiam.
  *
- * Contas a PAGAR entra numa rodada própria (peça 2) — não tocado aqui.
+ * Peça 2 (v0.0.982) — CONTAS A PAGAR: o mesmo padrão na coleção expenses
+ * (migração 1787100000020, mesmos campos pagamento_detalhe_*). montarDetalhe/
+ * construirCamposDetalhe são genéricos no valor (só leem .valor do registro);
+ * motivoBaixaPagarComDetalhe monta o motivo com "efetivamente pago" sobre o
+ * motivo que a baixa de despesa JÁ gravava antes. Zero em tudo = payload
+ * idêntico ao de antes em ambos os fluxos.
  */
-import type { InvoiceModel, PagamentoDetalhe } from '@/types/erp'
+import type { ExpenseModel, InvoiceModel, PagamentoDetalhe } from '@/types/erp'
 
 export interface PagamentoDetalheInputs {
   multa: number
@@ -178,7 +183,7 @@ export const lerDetalhe = (invoice: InvoiceModel | null | undefined): PagamentoD
   return json as PagamentoDetalhe
 }
 
-/** Houve diferença entre o que foi recebido e o valor da emissão? */
+/** Houve diferença entre o que foi recebido/pago e o valor da emissão? */
 export const detalheTemDiferenca = (detalhe: PagamentoDetalhe): boolean => {
   const somaAcresc =
     (detalhe.acrescimos?.multa || 0) +
@@ -187,4 +192,68 @@ export const detalheTemDiferenca = (detalhe: PagamentoDetalhe): boolean => {
   const somaRetenc =
     (detalhe.retencoes?.retencao_imposto || 0) + (detalhe.retencoes?.descontos || 0)
   return Math.round((somaAcresc + somaRetenc) * 100) / 100 !== 0
+}
+
+// ---------------------------------------------------------------------------
+// PEÇA 2 (v0.0.982) — CONTAS A PAGAR (coleção expenses: despesas e parcelas de
+// notas de entrada). Mesmos campos pagamento_detalhe_* (migração
+// 1787100000020), mesma regra: valor original da despesa NUNCA muda; a soma é
+// sempre calculada; zero em tudo = payload idêntico ao de antes.
+// ---------------------------------------------------------------------------
+
+/**
+ * Motivo da entrada de histórico da baixa de CONTAS A PAGAR, com a composição
+ * do pagamento. Recebe o motivo que a baixa JÁ gravava antes ("Pagamento
+ * efetuado com baixa em carteira") e acrescenta a composição — sem detalhe,
+ * devolve o motivo original intocado (regressão zero).
+ */
+export const motivoBaixaPagarComDetalhe = (
+  motivoOriginal: string,
+  detalhe: PagamentoDetalhe,
+): string => {
+  const diferenca = Math.round((detalhe.valor_efetivo - detalhe.valor_emissao) * 100) / 100
+  const partes: string[] = []
+  const { multa, juros_mora, outras_taxas } = detalhe.acrescimos
+  const { retencao_imposto, descontos } = detalhe.retencoes
+  if (multa > 0) partes.push(`multa R$ ${fmtBRL(multa)}`)
+  if (juros_mora > 0) partes.push(`juros/mora R$ ${fmtBRL(juros_mora)}`)
+  if (outras_taxas > 0) partes.push(`outras taxas R$ ${fmtBRL(outras_taxas)}`)
+  if (retencao_imposto > 0) partes.push(`retenção de imposto R$ ${fmtBRL(retencao_imposto)}`)
+  if (descontos > 0) partes.push(`descontos R$ ${fmtBRL(descontos)}`)
+  const cauda =
+    diferenca === 0
+      ? `Valor efetivamente pago: R$ ${fmtBRL(detalhe.valor_efetivo)}`
+      : `Valor efetivamente pago: R$ ${fmtBRL(detalhe.valor_efetivo)} (emissão R$ ${fmtBRL(detalhe.valor_emissao)}; ${partes.join('; ')})`
+  return motivoOriginal ? `${motivoOriginal}. ${cauda}` : cauda
+}
+
+/**
+ * Lê o detalhamento gravado num lançamento de contas a pagar (expense) —
+ * mesmo formato de invoice (JSON pode vir string/objeto/bytes).
+ */
+export const lerDetalheExpense = (
+  expense: Pick<ExpenseModel, 'pagamento_detalhe_json'> | null | undefined,
+): PagamentoDetalhe | null => {
+  if (!expense) return null
+  let json: any = (expense as any).pagamento_detalhe_json
+  if (!json) return null
+  if (Array.isArray(json)) {
+    // PocketBase/JSVM pode devolver o json como bytes de caracteres
+    json = json.map((c: any) => String.fromCharCode(Number(c) || 0)).join('')
+  }
+  if (typeof json === 'string') {
+    try {
+      json = JSON.parse(json)
+    } catch {
+      return null
+    }
+  }
+  if (!json || typeof json !== 'object') return null
+  if (
+    json.valor_efetivo === undefined &&
+    json.acrescimos === undefined &&
+    json.retencoes === undefined
+  )
+    return null
+  return json as PagamentoDetalhe
 }

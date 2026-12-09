@@ -2343,6 +2343,9 @@ export interface ExpenseModel extends RecordModel {
   fornecedor?: string
   historico_status?: StatusChangeLog[]
   carteira?: string
+  pagamento_detalhe_json?: any
+  pagamento_detalhe_por?: string
+  pagamento_detalhe_em?: string
   expand?: {
     link_nota_entrada?: InboundInvoiceModel
     carteira?: FinancialWalletModel

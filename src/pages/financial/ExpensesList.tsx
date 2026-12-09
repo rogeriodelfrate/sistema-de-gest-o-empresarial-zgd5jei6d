@@ -31,6 +31,16 @@ import {
   Building2,
 } from 'lucide-react'
 import { BotaoAcao } from '@/components/common/BotaoAcao'
+import PagamentoDetalheSection, {
+  ZERO_INPUTS,
+} from '@/components/financial/PagamentoDetalheSection'
+import {
+  construirCamposDetalhe,
+  montarDetalhe,
+  motivoBaixaPagarComDetalhe,
+  temDetalhamento,
+} from '@/services/pagamentoDetalheService'
+import type { PagamentoDetalhe, PagamentoDetalheInputs } from '@/services/pagamentoDetalheService'
 
 export default function ExpensesList() {
   const [expenses, setExpenses] = useState<ExpenseModel[]>([])
@@ -99,6 +109,8 @@ export default function ExpensesList() {
   const [expenseToPay, setExpenseToPay] = useState<ExpenseModel | null>(null)
   const [selectedPayWalletId, setSelectedPayWalletId] = useState<string>('')
   const [savingPayment, setSavingPayment] = useState(false)
+  // Detalhamento do pagamento (peça 2, v0.0.982) — acréscimos/retenções da baixa
+  const [detalheInputs, setDetalheInputs] = useState<PagamentoDetalheInputs>(ZERO_INPUTS)
 
   const handleToggleStatus = async (exp: ExpenseModel) => {
     const prevStatus = exp.status || 'Pendente'
@@ -106,6 +118,7 @@ export default function ExpensesList() {
       // Abrir modal de seleção de carteira para baixa da despesa
       setExpenseToPay(exp)
       setSelectedPayWalletId(exp.carteira || '')
+      setDetalheInputs(ZERO_INPUTS)
       setPayWalletModalOpen(true)
       return
     }
