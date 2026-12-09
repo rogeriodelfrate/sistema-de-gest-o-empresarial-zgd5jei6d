@@ -33,6 +33,10 @@ import {
   HeartHandshake,
   UserCheck,
   Building,
+  Calculator,
+  Scale,
+  Mail,
+  Smartphone,
   HardHat,
   FileSpreadsheet,
   Award,
@@ -66,6 +70,7 @@ const VALID_MOBILE_BLOCKS: MobileBlockId[] = [
   'dprh',
   'documentos',
   'veiculos',
+  'configuracoes',
 ]
 
 // Erro de mount no celular com valor indefinido (dados de menu ou perfil vindos vazios):
@@ -156,6 +161,7 @@ export type MobileBlockId =
   | 'dprh'
   | 'documentos'
   | 'veiculos'
+  | 'configuracoes'
 
 interface SubModuleCard {
   label: string
@@ -419,6 +425,67 @@ export default function MobileMenuPage() {
           ? String(corporateDocsCount + rhDocumentsCount)
           : undefined,
       badgeVariant: corporateDocsCount + rhDocumentsCount > 0 ? 'default' : undefined,
+    },
+  ]
+
+  // CONFIGURACOES: mesma composição do sub-menu "Configurações" da sidebar web (Layout.tsx):
+  // cada botão que ficava no topo da página Configurações vira um card clicável.
+  const configuracoesCards: SubModuleCard[] = [
+    {
+      label: 'Empresa',
+      sublabel: 'dados da empresa',
+      path: '/configuracoes',
+      icon: Building,
+      module: 'configuracoes',
+    },
+    {
+      label: 'Precificação',
+      sublabel: 'tabelas e regras de preço',
+      path: '/configuracoes?tab=precificacao',
+      icon: Calculator,
+      module: 'configuracoes',
+    },
+    {
+      label: 'Combinados & Regras',
+      sublabel: 'regras combinadas do sistema',
+      path: '/configuracoes?tab=combinados',
+      icon: Scale,
+      module: 'configuracoes',
+    },
+    {
+      label: 'Usuários & Permissões',
+      sublabel: 'equipe e acessos',
+      path: '/configuracoes?tab=usuarios',
+      icon: Users,
+      module: 'configuracoes',
+    },
+    {
+      label: 'Parâmetros Fiscais',
+      sublabel: 'impostos e parâmetros',
+      path: '/configuracoes?tab=fiscal',
+      icon: Receipt,
+      module: 'configuracoes',
+    },
+    {
+      label: 'E-mail (SMTP)',
+      sublabel: 'envio de e-mails',
+      path: '/configuracoes?tab=smtp',
+      icon: Mail,
+      module: 'configuracoes',
+    },
+    {
+      label: 'App Celular & PWA',
+      sublabel: 'instalação e atualização',
+      path: '/configuracoes?tab=app-pwa',
+      icon: Smartphone,
+      module: 'configuracoes',
+    },
+    {
+      label: 'LGPD & Privacidade',
+      sublabel: 'privacidade e canal LGPD',
+      path: '/configuracoes/lgpd',
+      icon: ShieldCheck,
+      module: 'configuracoes',
     },
   ]
 
@@ -951,6 +1018,13 @@ export default function MobileMenuPage() {
           cards: veiculosCards,
           isGrid: false, // lista vertical de 4 itens como no desenho
         }
+      case 'configuracoes':
+        return {
+          title: 'Configurações',
+          sub: 'Parâmetros, combinados e equipe',
+          cards: configuracoesCards,
+          isGrid: true,
+        }
       default:
         return null
     }
@@ -1274,11 +1348,12 @@ export default function MobileMenuPage() {
             </Link>
           )}
 
-          {/* 7. Configurações — "Parâmetros, combinados e equipe" */}
+          {/* 7. Configurações — bloco que ABRE subitens (mesma composição do sub-menu da sidebar web) */}
           {canAccessModule('configuracoes') && (
-            <Link
-              to="/configuracoes"
-              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all"
+            <button
+              type="button"
+              onClick={() => openBlock('configuracoes')}
+              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="h-11 w-11 rounded-lg bg-slate-700/60 border border-slate-600 text-slate-300 flex items-center justify-center shrink-0">
@@ -1292,7 +1367,7 @@ export default function MobileMenuPage() {
                 </div>
               </div>
               <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
-            </Link>
+            </button>
           )}
 
           {/* ========================================================================= */}
