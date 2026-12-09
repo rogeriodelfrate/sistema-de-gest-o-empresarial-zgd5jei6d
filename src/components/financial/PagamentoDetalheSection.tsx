@@ -176,3 +176,4 @@ export function PagamentoDetalheSection({
 }
 
 export { rotuloCentroCusto }
+export default PagamentoDetalheSection

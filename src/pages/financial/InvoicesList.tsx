@@ -196,7 +196,8 @@ export default function InvoicesList({
   const [detalheInputs, setDetalheInputs] = useState<PagamentoDetalheInputs>(ZERO_INPUTS)
   // Centro de custo (peça 2): lista para o picker + herança do contrato vinculado
   const [centros, setCentros] = useState<CostCenterModel[]>([])
-  const [centroContratoHeradado, setCentroContratoHeradado] = useState('')
+  // v0.0.989: herança do centro do contrato vai direto para detalheInputs no
+  // handleOpenPayModal — sem estado extra aqui (era gravado e nunca lido).
   const valorEfetivoCalculado = invoiceToPay
     ? calcularValorEfetivo(invoiceToPay.valor || 0, detalheInputs)
     : 0
@@ -1391,12 +1392,18 @@ export default function InvoicesList({
     const existingMethod = (inv as any).forma_pagamento || (inv as any).meio_pagamento || 'PIX'
     setSelectedPaymentMethod(existingMethod)
     setDetalheInputs(ZERO_INPUTS)
-    const centroContrato = resolverCentroInicial(inv, centros)
-    setCentroContratoHeradado(centroContrato)
+    // Herança (v0.0.985): contracts.centro_custo é TEXTO — resolverCentroInicial
+    // recebe o texto e devolve o id do centro no cadastro cost_centers. O nome
+    // do centro (não o id) é o que vai para o histórico da baixa.
+    const centroContrato = resolverCentroInicial(
+      inv.expand?.contrato_id?.centro_custo || '',
+      centros,
+    )
+    const centroObj = centros.find((c) => c.id === centroContrato)
     setDetalheInputs((prev) => ({
       ...prev,
       centroCusto: centroContrato,
-      centroCustoNome: centroContrato,
+      centroCustoNome: centroObj ? centroObj.nome || centroObj.codigo || '' : '',
     }))
     setPayWalletModalOpen(true)
   }
@@ -4478,8 +4485,8 @@ export default function InvoicesList({
 
                 <CentroCustoPicker
                   centros={centros}
-                  centroId={detalheInputs.centroCusto || ''}
-                  onChange={(centro) =>
+                  value={detalheInputs.centroCusto || ''}
+                  onSelect={(centro) =>
                     setDetalheInputs((prev) => ({
                       ...prev,
                       centroCusto: centro ? centro.id : '',
@@ -4487,7 +4494,6 @@ export default function InvoicesList({
                     }))
                   }
                   disabled={savingPayment}
-                  centroInicialHeradado={centroContratoHeradado}
                   idPrefix="det"
                 />
 
