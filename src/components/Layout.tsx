@@ -35,6 +35,9 @@ import {
   Mail,
   Smartphone,
   ChevronDown,
+  FileCheck2,
+  Inbox,
+  Globe,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
@@ -127,12 +130,6 @@ const navItems: NavItem[] = [
 
   { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
   {
-    label: 'LGPD & Privacidade',
-    path: '/lgpd-gestao',
-    icon: ShieldCheck,
-    module: 'configuracoes',
-  },
-  {
     label: 'Configurações',
     path: '/configuracoes',
     icon: Settings,
@@ -178,9 +175,29 @@ const navItems: NavItem[] = [
         module: 'configuracoes',
       },
       {
-        label: 'LGPD & Privacidade',
+        // LGPD & Privacidade: os antigos botões soltos da tela de gestão LGPD viram
+        // submenus — um item por tópico, todos apontando para as rotas existentes.
+        label: 'Política de Privacidade',
         path: '/configuracoes/lgpd',
-        icon: ShieldCheck,
+        icon: FileText,
+        module: 'configuracoes',
+      },
+      {
+        label: 'Termos de Responsabilidade',
+        path: '/lgpd-gestao?tab=termos',
+        icon: FileCheck2,
+        module: 'configuracoes',
+      },
+      {
+        label: 'Canal do Titular & Pedidos',
+        path: '/lgpd-gestao?tab=titulares',
+        icon: Inbox,
+        module: 'configuracoes',
+      },
+      {
+        label: 'Canal Público',
+        path: '/lgpd',
+        icon: Globe,
         module: 'configuracoes',
       },
     ],

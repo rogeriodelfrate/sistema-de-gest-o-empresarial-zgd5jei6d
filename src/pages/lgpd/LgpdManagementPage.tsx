@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -78,6 +79,15 @@ export const LgpdManagementPage: React.FC = () => {
   // Visualizador da política de privacidade
   const [activePolicy, setActivePolicy] = useState<PrivacyPolicyModel | null>(null)
   const [policyViewerOpen, setPolicyViewerOpen] = useState(false)
+
+  // Submenus (Configurações > LGPD & Privacidade) abrem direto no tópico via ?tab=termos|titulares
+  const [searchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const abaAtiva = tabParam === 'titulares' || tabParam === 'termos' ? tabParam : 'termos'
+  const [abaAtual, setAbaAtual] = useState<'termos' | 'titulares'>(abaAtiva)
+  useEffect(() => {
+    setAbaAtual(abaAtiva)
+  }, [abaAtiva])
 
   const loadData = async () => {
     setLoading(true)
@@ -310,8 +320,14 @@ export const LgpdManagementPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Navegação por Abas: Termos de Terceiros x Canal do Titular */}
-      <Tabs defaultValue="termos" className="w-full space-y-4">
+      {/* Navegação por Abas: Termos de Terceiros x Canal do Titular.
+          Os submenus de Configurações > LGPD & Privacidade chegam com ?tab=termos
+          ou ?tab=titulares para abrir direto no tópico. */}
+      <Tabs
+        value={abaAtual}
+        onValueChange={(v) => setAbaAtual(v === 'titulares' ? 'titulares' : 'termos')}
+        className="w-full space-y-4"
+      >
         <TabsList className="grid w-full grid-cols-2 max-w-md bg-slate-100 p-1">
           <TabsTrigger
             value="termos"

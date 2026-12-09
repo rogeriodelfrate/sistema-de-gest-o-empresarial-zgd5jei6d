@@ -29,6 +29,8 @@ import {
   Info,
   ArrowLeft,
   FileCheck2,
+  Inbox,
+  Globe,
   GraduationCap,
   HeartHandshake,
   UserCheck,
@@ -71,6 +73,7 @@ const VALID_MOBILE_BLOCKS: MobileBlockId[] = [
   'documentos',
   'veiculos',
   'configuracoes',
+  'lgpd',
 ]
 
 // Erro de mount no celular com valor indefinido (dados de menu ou perfil vindos vazios):
@@ -162,6 +165,7 @@ export type MobileBlockId =
   | 'documentos'
   | 'veiculos'
   | 'configuracoes'
+  | 'lgpd'
 
 interface SubModuleCard {
   label: string
@@ -482,9 +486,43 @@ export default function MobileMenuPage() {
     },
     {
       label: 'LGPD & Privacidade',
-      sublabel: 'privacidade e canal LGPD',
-      path: '/configuracoes/lgpd',
+      sublabel: 'política, termos e canal do titular',
+      path: 'block:lgpd',
       icon: ShieldCheck,
+      module: 'configuracoes',
+    },
+  ]
+
+  // LGPD: sub-bloco dentro de Configurações — os antigos botões soltos da tela de
+  // gestão LGPD viram um submenu (um card por tópico), sem rota nova criada:
+  // o destino continua sendo /lgpd-gestao e /configuracoes/lgpd.
+  const lgpdCards: SubModuleCard[] = [
+    {
+      label: 'Política de Privacidade',
+      sublabel: 'política vigente e aceites registrados',
+      path: '/configuracoes/lgpd',
+      icon: FileText,
+      module: 'configuracoes',
+    },
+    {
+      label: 'Termos de Responsabilidade',
+      sublabel: 'termos para terceiros e confidencialidade',
+      path: '/lgpd-gestao?tab=termos',
+      icon: FileCheck2,
+      module: 'configuracoes',
+    },
+    {
+      label: 'Canal do Titular & Pedidos',
+      sublabel: 'solicitações e prazos legais (15 dias)',
+      path: '/lgpd-gestao?tab=titulares',
+      icon: Inbox,
+      module: 'configuracoes',
+    },
+    {
+      label: 'Canal Público',
+      sublabel: 'abrir canal externo do titular (/lgpd)',
+      path: '/lgpd',
+      icon: Globe,
       module: 'configuracoes',
     },
   ]
@@ -1025,6 +1063,13 @@ export default function MobileMenuPage() {
           cards: configuracoesCards,
           isGrid: true,
         }
+      case 'lgpd':
+        return {
+          title: 'LGPD & Privacidade',
+          sub: 'política, termos, canal do titular e canal público',
+          cards: lgpdCards,
+          isGrid: true,
+        }
       default:
         return null
     }
@@ -1325,30 +1370,8 @@ export default function MobileMenuPage() {
             </Link>
           )}
 
-          {/* 6. LGPD & Privacidade — "configuracoes" */}
-          {canAccessModule('configuracoes') && (
-            <Link
-              to="/lgpd-gestao"
-              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="h-11 w-11 rounded-lg bg-teal-500/20 border border-teal-500/30 text-teal-400 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="h-5 w-5" />
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-bold text-white tracking-tight">
-                    LGPD &amp; Privacidade
-                  </span>
-                  <span className="text-[11px] text-slate-400 font-medium truncate">
-                    configuracoes
-                  </span>
-                </div>
-              </div>
-              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
-            </Link>
-          )}
-
-          {/* 7. Configurações — bloco que ABRE subitens (mesma composição do sub-menu da sidebar web) */}
+          {/* 6. Configurações — bloco que ABRE subitens (mesma composição do sub-menu da sidebar web).
+              O LGPD vive DENTRO dele: card "LGPD & Privacidade" abre o sub-bloco 'lgpd'. */}
           {canAccessModule('configuracoes') && (
             <button
               type="button"
