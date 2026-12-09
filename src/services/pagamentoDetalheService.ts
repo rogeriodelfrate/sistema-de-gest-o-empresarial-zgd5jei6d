@@ -22,7 +22,7 @@
  * motivo que a baixa de despesa JÁ gravava antes. Zero em tudo = payload
  * idêntico ao de antes em ambos os fluxos.
  */
-import type { ExpenseModel, InvoiceModel, PagamentoDetalhe } from '@/types/erp'
+import type { CostCenterModel, ExpenseModel, InvoiceModel, PagamentoDetalhe } from '@/types/erp'
 
 // Fonte única do tipo: @/types/erp. Reexportado aqui para que os consumidores
 // do serviço (InvoicesList, ExpensesList, ServiceInvoicePayDialog) importem do
@@ -36,6 +36,10 @@ export interface PagamentoDetalheInputs {
   retencaoImposto: number
   descontos: number
   observacoes: string
+  /** Centro de custo (opcional) — escolhido na baixa; id do cadastro cost_centers. */
+  centroCusto?: string
+  /** Nome/rotulo do centro escolhido (para o texto de histórico). */
+  centroCustoNome?: string
 }
 
 export const ZERO_INPUTS: PagamentoDetalheInputs = {
@@ -45,6 +49,39 @@ export const ZERO_INPUTS: PagamentoDetalheInputs = {
   retencaoImposto: 0,
   descontos: 0,
   observacoes: '',
+  centroCusto: '',
+  centroCustoNome: '',
+}
+
+/**
+ * Detalhe com centro de custo (peça 3, v0.0.985): campo OPCIONAL gravado no
+ * MESMO pagamento_detalhe_json de multa/juros/retenções. Extensão do tipo
+ * canônico (@/types/erp) — nunca duplica a definição, só acrescenta chaves.
+ */
+export interface PagamentoDetalheComCentro extends PagamentoDetalhe {
+  centro_custo?: string
+  centro_custo_nome?: string
+}
+
+/** Rótulo de exibição de um centro de custo no select ("CÓDIGO — Nome"). */
+export const rotuloCentroCusto = (c: CostCenterModel): string =>
+  `${c.codigo || ''}${c.codigo ? ' — ' : ''}${c.nome || ''}`
+
+/**
+ * Herança do centro de custo na abertura da baixa: o documento de origem pode
+ * guardar o vínculo como ID do cadastro (relation) ou como NOME/CÓDIGO (texto,
+ * como os contratos gravam hoje). Resolve para o id do centro; sem casamento,
+ * devolve '' (campo manual simples, nada quebrado).
+ */
+export const resolverCentroInicial = (
+  valorOrigem: string | null | undefined,
+  centros: CostCenterModel[],
+): string => {
+  const v = String(valorOrigem || '').trim()
+  if (!v) return ''
+  if (centros.some((c) => c.id === v)) return v
+  const achado = centros.find((c) => c.nome === v || c.codigo === v)
+  return achado ? achado.id : ''
 }
 
 /** Aceita vírgula decimal ("1.234,56" → 1234.56); negativo e NaN viram 0. */
@@ -76,7 +113,8 @@ export const temDetalhamento = (inputs: PagamentoDetalheInputs): boolean => {
     (inputs.jurosMora || 0) > 0 ||
     (inputs.outrasTaxas || 0) > 0 ||
     (inputs.retencaoImposto || 0) > 0 ||
-    (inputs.descontos || 0) > 0
+    (inputs.descontos || 0) > 0 ||
+    (inputs.centroCusto || '').trim() !== ''
   )
 }
 
@@ -108,7 +146,7 @@ export const montarDetalhe = (
     )
   }
   const valorEmissao = Math.round((Number(invoice.valor) || 0) * 100) / 100
-  return {
+  const detalhe: PagamentoDetalheComCentro = {
     versao: 1,
     registrado_em: new Date().toISOString(),
     registrado_por: usuario.id || '',
@@ -126,6 +164,15 @@ export const montarDetalhe = (
     valor_efetivo: calcularValorEfetivo(valorEmissao, inputs),
     observacoes: (inputs.observacoes || '').trim(),
   }
+  // Centro de custo: entra no mesmo JSON só quando escolhido — campo vazio =
+  // JSON idêntico ao de antes (regressão zero).
+  const centroId = (inputs.centroCusto || '').trim()
+  if (centroId) {
+    detalhe.centro_custo = centroId
+    const centroNome = (inputs.centroCustoNome || '').trim()
+    if (centroNome) detalhe.centro_custo_nome = centroNome
+  }
+  return detalhe
 }
 
 /**
@@ -142,12 +189,18 @@ export const construirCamposDetalhe = (detalhe: PagamentoDetalhe): Record<string
  * Motivo da entrada de histórico da baixa, agora com a composição do
  * recebimento quando houver acréscimos/retenções.
  */
+/** Acrescenta "Centro de custo: X" ao motivo quando o detalhe traz centro. */
+const comCentroCusto = (texto: string, detalhe: PagamentoDetalhe): string => {
+  const bruto =
+    (detalhe as PagamentoDetalheComCentro).centro_custo_nome ||
+    (detalhe as PagamentoDetalheComCentro).centro_custo
+  const centro = String(bruto || '').trim()
+  return centro ? `${texto}. Centro de custo: ${centro}` : texto
+}
+
 export const motivoBaixaComDetalhe = (meioPagamento: string, detalhe: PagamentoDetalhe): string => {
   const base = `Baixa efetuada com vinculação de carteira. Meio: ${meioPagamento}`
   const diferenca = Math.round((detalhe.valor_efetivo - detalhe.valor_emissao) * 100) / 100
-  if (diferenca === 0) {
-    return `${base}. Valor efetivamente recebido: R$ ${fmtBRL(detalhe.valor_efetivo)}`
-  }
   const partes: string[] = []
   const { multa, juros_mora, outras_taxas } = detalhe.acrescimos
   const { retencao_imposto, descontos } = detalhe.retencoes
@@ -156,10 +209,12 @@ export const motivoBaixaComDetalhe = (meioPagamento: string, detalhe: PagamentoD
   if (outras_taxas > 0) partes.push(`outras taxas R$ ${fmtBRL(outras_taxas)}`)
   if (retencao_imposto > 0) partes.push(`retenção de imposto R$ ${fmtBRL(retencao_imposto)}`)
   if (descontos > 0) partes.push(`descontos R$ ${fmtBRL(descontos)}`)
-  return (
-    `${base}. Valor efetivamente recebido: R$ ${fmtBRL(detalhe.valor_efetivo)} ` +
-    `(emissão R$ ${fmtBRL(detalhe.valor_emissao)}; ${partes.join('; ')})`
-  )
+  const cauda =
+    diferenca === 0
+      ? `Valor efetivamente recebido: R$ ${fmtBRL(detalhe.valor_efetivo)}`
+      : `Valor efetivamente recebido: R$ ${fmtBRL(detalhe.valor_efetivo)} ` +
+        `(emissão R$ ${fmtBRL(detalhe.valor_emissao)}; ${partes.join('; ')})`
+  return comCentroCusto(`${base}. ${cauda}`, detalhe)
 }
 
 /** Lê o detalhamento gravado numa fatura (JSON pode vir string/objeto/bytes). */
@@ -229,7 +284,7 @@ export const motivoBaixaPagarComDetalhe = (
     diferenca === 0
       ? `Valor efetivamente pago: R$ ${fmtBRL(detalhe.valor_efetivo)}`
       : `Valor efetivamente pago: R$ ${fmtBRL(detalhe.valor_efetivo)} (emissão R$ ${fmtBRL(detalhe.valor_emissao)}; ${partes.join('; ')})`
-  return motivoOriginal ? `${motivoOriginal}. ${cauda}` : cauda
+  return comCentroCusto(motivoOriginal ? `${motivoOriginal}. ${cauda}` : cauda, detalhe)
 }
 
 /**
