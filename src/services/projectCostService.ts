@@ -270,18 +270,20 @@ export async function createProject(
   data: Partial<ProjectModel>,
   userId?: string,
 ): Promise<ProjectModel> {
-  const codigo = data.codigo || (await getNextSequence('projects', 'PRJ'))
-  const payload: Partial<ProjectModel> = {
+  const codigo = data.codigo?.trim() || (await getNextSequence('projects', 'PRJ'))
+  // Relações vazias devem ir como null — string "" gera 400 "Failed to create record".
+  const payload: Record<string, any> = {
     nome: data.nome?.trim() || 'Novo Projeto / Obra',
     codigo,
     descricao: data.descricao?.trim() || '',
-    cliente: data.cliente || '',
+    cliente: sanitizeRelation(data.cliente),
+    endereco_execucao: sanitizeRelation(data.endereco_execucao),
     status: data.status || 'planejamento',
     origem: data.origem || 'Manual',
-    data_inicio_prevista: data.data_inicio_prevista || undefined,
-    data_fim_prevista: data.data_fim_prevista || undefined,
-    data_inicio_real: data.data_inicio_real || undefined,
-    data_fim_real: data.data_fim_real || undefined,
+    data_inicio_prevista: sanitizeDate(data.data_inicio_prevista),
+    data_fim_prevista: sanitizeDate(data.data_fim_prevista),
+    data_inicio_real: sanitizeDate(data.data_inicio_real),
+    data_fim_real: sanitizeDate(data.data_fim_real),
     orcamento_previsto: Number(data.orcamento_previsto) || 0,
     orcamento_materiais_previsto:
       data.orcamento_materiais_previsto !== undefined
@@ -292,9 +294,9 @@ export async function createProject(
     prazo_dias_previsto:
       data.prazo_dias_previsto !== undefined ? Number(data.prazo_dias_previsto) : undefined,
     valor_contratado: Number(data.valor_contratado) || 0,
-    proposta: data.proposta || undefined,
-    ordem_servico: data.ordem_servico || undefined,
-    responsavel: data.responsavel || userId || undefined,
+    proposta: sanitizeRelation(data.proposta),
+    ordem_servico: sanitizeRelation(data.ordem_servico),
+    responsavel: sanitizeRelation(data.responsavel || userId),
     observacoes: data.observacoes?.trim() || '',
   }
   return await pb.collection('projects').create<ProjectModel>(payload)
@@ -304,13 +306,23 @@ export async function updateProject(
   id: string,
   data: Partial<ProjectModel>,
 ): Promise<ProjectModel> {
-  const payload: Partial<ProjectModel> = { ...data }
+  const payload: Record<string, any> = { ...data }
   if (payload.orcamento_previsto !== undefined) {
     payload.orcamento_previsto = Number(payload.orcamento_previsto) || 0
   }
   if (payload.valor_contratado !== undefined) {
     payload.valor_contratado = Number(payload.valor_contratado) || 0
   }
+  // Mesma sanitização do create: relações vazias viram null, datas parciais normalizadas.
+  payload.cliente = sanitizeRelation(payload.cliente)
+  payload.endereco_execucao = sanitizeRelation(payload.endereco_execucao)
+  payload.proposta = sanitizeRelation(payload.proposta)
+  payload.ordem_servico = sanitizeRelation(payload.ordem_servico)
+  payload.responsavel = sanitizeRelation(payload.responsavel)
+  payload.data_inicio_prevista = sanitizeDate(payload.data_inicio_prevista)
+  payload.data_fim_prevista = sanitizeDate(payload.data_fim_prevista)
+  payload.data_inicio_real = sanitizeDate(payload.data_inicio_real)
+  payload.data_fim_real = sanitizeDate(payload.data_fim_real)
   return await pb.collection('projects').update<ProjectModel>(id, payload)
 }
 

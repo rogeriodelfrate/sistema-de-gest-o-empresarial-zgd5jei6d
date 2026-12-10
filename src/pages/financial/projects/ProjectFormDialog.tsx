@@ -70,26 +70,38 @@ export function ProjectFormDialog({
     if (!open) return
 
     const loadOptions = async () => {
-      try {
-        const [custRes, propRes, osRes, userRes] = await Promise.all([
-          pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
-          pb.collection('proposals').getList<ProposalModel>(1, 50, {
-            sort: '-created',
-            filter: 'status != "Descartada"',
-          }),
-          pb.collection('service_orders').getList<ServiceOrderModel>(1, 50, {
-            sort: '-created',
-            filter: 'status != "Cancelada"',
-          }),
-          pb.collection('users').getFullList<UserModel>({ sort: 'name' }),
-        ])
-        setCustomers(custRes)
-        setProposals(propRes.items)
-        setServiceOrders(osRes.items)
-        setUsers(userRes)
-      } catch (err) {
-        console.warn('Erro ao carregar opções para o projeto:', err)
+      // Cada lista carrega de forma independente: um erro em proposta/OS/usuário
+      // NÃO pode deixar o dropdown de clientes vazio (defeito relatado pelo
+      // usuário — o combobox abria sem nenhuma opção).
+      const [custSettled, propSettled, osSettled, userSettled] = await Promise.allSettled([
+        pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
+        pb.collection('proposals').getList<ProposalModel>(1, 50, {
+          sort: '-created',
+          filter: 'status != "Descartada"',
+        }),
+        pb.collection('service_orders').getList<ServiceOrderModel>(1, 50, {
+          sort: '-created',
+          filter: 'status != "Cancelada"',
+        }),
+        pb.collection('users').getFullList<UserModel>({ sort: 'name' }),
+      ])
+
+      if (custSettled.status === 'fulfilled') {
+        setCustomers(custSettled.value)
+      } else {
+        console.warn('Erro ao carregar clientes do projeto:', custSettled.reason)
+        toast({
+          title: 'Erro ao carregar clientes',
+          description: 'A lista de clientes não carregou. Feche e reabra o formulário.',
+          variant: 'destructive',
+        })
       }
+      if (propSettled.status === 'fulfilled') setProposals(propSettled.value.items)
+      else console.warn('Erro ao carregar propostas do projeto:', propSettled.reason)
+      if (osSettled.status === 'fulfilled') setServiceOrders(osSettled.value.items)
+      else console.warn('Erro ao carregar OS do projeto:', osSettled.reason)
+      if (userSettled.status === 'fulfilled') setUsers(userSettled.value)
+      else console.warn('Erro ao carregar usuários do projeto:', userSettled.reason)
     }
     loadOptions()
 
