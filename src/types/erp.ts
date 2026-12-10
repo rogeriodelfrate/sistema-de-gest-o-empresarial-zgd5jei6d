@@ -2411,8 +2411,8 @@ export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
 export async function getNextSequence(collection: string, prefix: string): Promise<string> {
   try {
     const { default: pb } = await import('@/lib/pocketbase/client')
-    // Coleções que usam 'numero' em vez de 'codigo'
-    const codeField = collection === 'products' ? 'codigo' : 'numero'
+    // Coleções que usam 'codigo' em vez de 'numero' (products e projects gravam seus códigos em 'codigo')
+    const codeField = collection === 'products' || collection === 'projects' ? 'codigo' : 'numero'
     let records: any[] = []
     try {
       records = await pb.collection(collection).getFullList({
