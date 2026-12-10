@@ -372,21 +372,28 @@ routerAdd(
                 ' cancelada SEM substitutiva viva — nada a transferir.',
             )
           } else {
-            // 2. Idempotência: a substitutiva já possui lançamento ativo?
+            // 2. Idempotência (v0.0.990 — cancelado é estado final): a
+            // substitutiva já possui QUALQUER lançamento (ativo OU cancelado)?
+            // Antes a busca era só por 'ativo', e um lançamento que o usuário
+            // tinha cancelado gerava um NOVO lançamento a cada cancelamento da
+            // original — outra via de ressurreição de nota cancelada.
             const lancSubst = $app.findRecordsByFilter(
               'accounting_invoices',
-              'invoice_id = "' + substViva.id + '" && status_lancamento = "ativo"',
+              'invoice_id = "' + substViva.id + '"',
               '-created',
               1,
               0,
             )
             if (lancSubst && lancSubst.length > 0) {
+              const statusLancSubst = String(lancSubst[0].getString('status_lancamento') || '')
               console.log(
                 '[SUBSTITUTIVA][RECEITA_TRANSFERIDA] idempotente: substitutiva ' +
                   substViva.getString('numero') +
-                  ' já possui lançamento ativo (R$ ' +
+                  ' já possui lançamento ' +
+                  (statusLancSubst || 'ativo') +
+                  ' (R$ ' +
                   lancSubst[0].getFloat('valor_total') +
-                  ') — nada criado.',
+                  ') — cancelado é estado final, nada criado/reativado.',
               )
               receitaTransferidaInfo = { status: 'ja_existia', substitutiva_id: substViva.id }
             } else {

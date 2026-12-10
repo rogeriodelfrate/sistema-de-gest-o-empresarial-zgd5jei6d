@@ -254,13 +254,33 @@ onRecordAfterUpdateSuccess(function (e) {
     } catch (_) {}
 
     if (existente) {
-      // Reautorização da mesma nota → atualiza o lançamento existente
+      // REGRA PERMANENTE (v0.0.990 — bug "nota cancelada volta a aparecer"):
+      // CANCELADO = ESTADO FINAL. Se o usuário cancelou o lançamento contábil
+      // desta fatura, ele NUNCA volta a ficar ativo nem gera lançamento novo —
+      // qualquer re-save da fatura (consulta no provedor, baixa, edição,
+      // rotina run-routine) é ignorado pelo gatilho. Era exatamente aqui que o
+      // bug morava: status != 'ativo' era tratado como "precisa corrigir" e o
+      // lançamento cancelado era REATIVADO a cada novo save da fatura.
+      try {
+        if (String(existente.getString('status_lancamento') || '') === 'cancelado') {
+          console.log(
+            '[CONTAB_AUTO] fatura ' +
+              rec.id +
+              ' já possui lançamento CANCELADO (nota ' +
+              String(existente.getString('numero_nota') || '') +
+              ') — cancelado é estado final: nada é reativado nem recriado',
+          )
+          return
+        }
+      } catch (_) {}
+      // Reautorização da mesma nota → atualiza o lançamento existente.
+      // SEM tocar no status_lancamento: um lançamento ativo continua ativo —
+      // reativar aqui era o mecanismo da ressurreição.
       var precisa = false
       try {
         precisa =
           existente.getFloat('valor_total') !== dados.valor_total ||
-          String(existente.getString('competencia') || '') !== dados.competencia ||
-          String(existente.getString('status_lancamento') || '') !== 'ativo'
+          String(existente.getString('competencia') || '') !== dados.competencia
       } catch (_) {}
       if (precisa) {
         try {
@@ -270,7 +290,6 @@ onRecordAfterUpdateSuccess(function (e) {
           existente.set('tipo', dados.tipo)
           existente.set('numero_nota', dados.numero_nota)
           existente.set('cliente', dados.cliente)
-          existente.set('status_lancamento', 'ativo')
           $app.save(existente)
           console.log(
             '[CONTAB_AUTO] lançamento ATUALIZADO para nota reautorizada ' +
@@ -578,9 +597,15 @@ routerAdd('GET', '/backend/v1/contab/prova', function (e) {
       } catch (_) {}
 
       if (existente) {
+        // Mesma regra do gatilho real (v0.0.990): cancelado = estado final —
+        // a prova não pode reativar lançamento cancelado.
+        try {
+          if (String(existente.getString('status_lancamento') || '') === 'cancelado') {
+            return existente
+          }
+        } catch (_) {}
         existente.set('valor_total', valor)
         existente.set('competencia', competencia)
-        existente.set('status_lancamento', 'ativo')
         $app.save(existente)
         return existente
       }
