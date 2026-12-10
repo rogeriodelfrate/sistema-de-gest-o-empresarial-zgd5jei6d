@@ -20,10 +20,16 @@ import pb from '@/lib/pocketbase/client'
  * desdobramentos) no momento da criação da obra ou do vínculo da proposta,
  * e não muda depois se preços/markups mudarem.
  *
- * Decisão defensiva (documentada): item sem markup determinável (markup 0 e
- * sem custo/preço para derivar) NÃO é dividido — entra no custo pelo próprio
- * valor — e é contabilizado em itensSemMarkup. O salvamento nunca é travado
- * por falta de markup.
+ * Cadeia de fallback por item (ordem exigida pelo usuário):
+ *   1) markup do próprio item/produto (products.markup);
+ *   2) preço oficial pela precificação (calculateOfficialPrice sobre o custo
+ *      unitário; razão PV/PC quando só há os dois preços);
+ *   3) markup GERAL da cadeia do tipo do item em pricing_settings — serviços
+ *      usam a cadeia de serviços (54,5% → divisor 0,4550 → 2,1978x) e
+ *      produtos a de produtos (48% → divisor 0,52 → 1,9231x); lido da
+ *      configuração vigente, nunca hardcodado;
+ *   4) ÚLTIMO recurso: o próprio valor de venda, contabilizado em
+ *      itensSemMarkup. O salvamento nunca é travado por falta de markup.
  */
 
 export interface CustoEstimadoResult {
@@ -41,6 +47,22 @@ export interface ItemParaCustoEstimado {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * Markup GERAL da cadeia do tipo do item na aba de precificação: soma dos
+ * percentuais ativos → divisor (100 - %)/100 → markup 1/divisor. Lido da
+ * pricing_settings vigente; se a leitura falhar, usa os componentes padrão
+ * (serviços 54,5% → 2,1978x; produtos 48% → 1,9231x). Não é hardcode: são os
+ * mesmos defaults oficiais da aba.
+ */
+export function resolverMarkupGeralDaCadeia(
+  tipo: 'Produto' | 'Serviço',
+  settings: any | null | undefined,
+): number {
+  const comps = getComponentsForType(settings, tipo)
+  const calc = calculateOfficialPrice(100, comps)
+  return !calc.isBlocked && calc.markupResultante > 0 ? calc.markupResultante : 0
+}
 
 /**
  * Núcleo puro do cálculo (testável sem banco).
@@ -85,7 +107,9 @@ export function calcularCustoEstimadoPorItens(itens: ItemParaCustoEstimado[]): C
  * 1) products.markup (gravado pela aba de precificação);
  * 2) cadeia oficial de precificação (pricing_settings) aplicada ao custo unitário;
  * 3) razão preco_venda / custo_unitario;
- * 0 se nada for determinável (chamador trata sem divisão).
+ * 4) markup GERAL da cadeia do tipo do item (serviços 2,1978x / produtos 1,9231x
+ *    com os percentuais vigentes em pricing_settings);
+ * 0 se nada for determinável (chamador trata sem divisão — último recurso).
  */
 export async function resolverMarkupVigente(
   produto: { markup?: number; custo_unitario?: number; preco_venda?: number; tipo?: string } | null,
@@ -94,11 +118,11 @@ export async function resolverMarkupVigente(
   const mk = Number(produto.markup) || 0
   if (mk > 0) return mk
 
+  const tipo = (produto.tipo === 'Serviço' ? 'Serviço' : 'Produto') as 'Produto' | 'Serviço'
   const custo = Number(produto.custo_unitario) || 0
   if (custo > 0) {
     try {
       const settings = await getPricingSettings()
-      const tipo = produto.tipo === 'Serviço' ? 'Serviço' : 'Produto'
       const calc = calculateOfficialPrice(custo, getComponentsForType(settings, tipo))
       if (!calc.isBlocked && calc.markupResultante > 0) return calc.markupResultante
     } catch {
@@ -107,7 +131,9 @@ export async function resolverMarkupVigente(
     const pv = Number(produto.preco_venda) || 0
     if (pv > 0) return calculateResultingMarkup(pv, custo)
   }
-  return 0
+
+  const settings = await getPricingSettings().catch(() => null)
+  return resolverMarkupGeralDaCadeia(tipo, settings)
 }
 
 function fallbackComponentsFor(tipo: 'Produto' | 'Serviço') {
@@ -160,11 +186,13 @@ export async function calcularCustoEstimadoDeProposta(
       if (cached !== undefined) {
         markup = cached
       } else if (Number(prod.markup) > 0) {
+        // 1) markup próprio do item
         markup = Number(prod.markup)
         markupCache.set(prod.id, markup)
       } else {
         const custo = Number(prod.custo_unitario) || 0
         if (custo > 0) {
+          // 2) preço oficial pela cadeia de precificação aplicada ao custo
           try {
             const tipo = (prod.tipo === 'Serviço' ? 'Serviço' : 'Produto') as 'Produto' | 'Serviço'
             const comps = settings
@@ -180,6 +208,13 @@ export async function calcularCustoEstimadoDeProposta(
             if (pv > 0) markup = calculateResultingMarkup(pv, custo)
           }
         }
+        if (!(markup > 0)) {
+          // 3) markup GERAL da cadeia do tipo do item (serviços → 2,1978x;
+          //    produtos → 1,9231x com os percentuais vigentes)
+          const tipo = (prod.tipo === 'Serviço' ? 'Serviço' : 'Produto') as 'Produto' | 'Serviço'
+          markup = resolverMarkupGeralDaCadeia(tipo, settings)
+        }
+        // 4) markup 0 → chamador aplica o último recurso (próprio valor de venda)
         markupCache.set(prod.id, markup)
       }
     }
