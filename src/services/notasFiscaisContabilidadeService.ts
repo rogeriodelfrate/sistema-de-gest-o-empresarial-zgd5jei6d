@@ -40,6 +40,15 @@ export interface PastaMensalNotas {
   totalGeral: number // vivas apenas; canceladas não somam
 }
 
+export interface NotasDoPeriodo {
+  competenciaInicio: string // AAAA-MM
+  competenciaFim: string // AAAA-MM
+  /** Notas vivas (não canceladas) do intervalo, ordenadas pelo nº da nota */
+  vivas: NotaContabilRow[]
+  /** Notas canceladas do intervalo, ordenadas pelo nº da nota */
+  canceladas: NotaContabilRow[]
+}
+
 // Cancelamento provado (v0.0.991): status = 'Cancelada' na fatura + motivo
 // gravado em historico_status. Os blocos bipartidos (status_servico /
 // status_produto = 'Cancelado') são o mesmo evento refletido por bloco.
@@ -106,9 +115,6 @@ const mapRow = (inv: InvoiceModel): NotaContabilRow => ({
   substitutiva: Boolean(inv.substitutiva),
 })
 
-const pertenceAoMes = (row: NotaContabilRow, competencia: string): boolean =>
-  Boolean(row.data_emissao) && row.data_emissao.slice(0, 7) === competencia
-
 // Ordenação crescente pelo NÚMERO DA NOTA (001, 002, 010, 033...).
 const ordenar = (a: NotaContabilRow, b: NotaContabilRow): number => {
   const na = parseInt(a.numero_nota, 10)
@@ -118,29 +124,24 @@ const ordenar = (a: NotaContabilRow, b: NotaContabilRow): number => {
 }
 
 /**
- * Lê AO VIVO as notas emitidas da competência (mês de emissão) direto de
- * `invoices`. Chamado a cada abertura da pasta — nenhum cache intermediário.
+ * Lê AO VIVO as notas emitidas da JANELA de competências (mês de emissão)
+ * direto de `invoices`, numa única consulta — sem cache intermediário.
+ * Chamado a cada abertura da página/modal, troca de período ou Atualizar.
  */
-export async function carregarNotasDaCompetencia(competencia: string): Promise<PastaMensalNotas> {
-  const vazia: PastaMensalNotas = {
-    competencia,
-    servicosVivas: [],
-    produtosVivas: [],
-    canceladas: [],
-    totalServicos: 0,
-    totalProdutos: 0,
-    totalGeral: 0,
-  }
-  if (!competencia || !/^\d{4}-\d{2}$/.test(competencia)) return vazia
+const carregarPorJanela = async (
+  competenciaInicio: string,
+  competenciaFim: string,
+): Promise<NotaContabilRow[]> => {
+  if (!competenciaInicio || !competenciaFim) return []
+  if (!/^\d{4}-\d{2}$/.test(competenciaInicio) || !/^\d{4}-\d{2}$/.test(competenciaFim)) return []
+  if (competenciaFim < competenciaInicio) return []
 
-  const [anoStr, mesStr] = competencia.split('-')
-  const ano = parseInt(anoStr, 10)
-  const mes = parseInt(mesStr, 10)
-  const ultimoDia = new Date(ano, mes, 0).getDate()
+  const [anoStr, mesStr] = competenciaFim.split('-')
+  const ultimoDia = new Date(parseInt(anoStr, 10), parseInt(mesStr, 10), 0).getDate()
 
   // Janela do mês de EMISSÃO (competência = emissão, decisão do usuário).
-  const dataInicioIso = `${competencia}-01 00:00:00.000Z`
-  const dataFimIso = `${competencia}-${String(ultimoDia).padStart(2, '0')} 23:59:59.999Z`
+  const dataInicioIso = `${competenciaInicio}-01 00:00:00.000Z`
+  const dataFimIso = `${competenciaFim}-${String(ultimoDia).padStart(2, '0')} 23:59:59.999Z`
 
   let registros: InvoiceModel[] = []
   try {
@@ -155,20 +156,59 @@ export async function carregarNotasDaCompetencia(competencia: string): Promise<P
       })
       .catch(() => [])) as unknown as InvoiceModel[]
   } catch {
-    // Sem acesso/erro de rede: pasta abre vazia em vez de quebrar a tela.
-    return vazia
+    // Sem acesso/erro de rede: janela volta vazia em vez de quebrar a tela.
+    return []
   }
 
-  const doMes = registros
+  return registros
     .filter(notaExiste)
     .map(mapRow)
-    .filter((r) => pertenceAoMes(r, competencia))
+    .filter((r) => {
+      // Competência = mês de emissão (decisão do usuário), conferida na linha
+      // mapeada — nunca por um campo suspeito da fatura.
+      const mes = r.data_emissao.slice(0, 7)
+      return Boolean(r.data_emissao) && mes >= competenciaInicio && mes <= competenciaFim
+    })
     .sort(ordenar)
+}
 
-  const servicosVivas = doMes.filter((r) => !r.cancelada && r.tipo === 'servico')
-  const produtosVivas = doMes.filter((r) => !r.cancelada && r.tipo === 'produto')
-  const canceladas = doMes.filter((r) => r.cancelada)
+/**
+ * Notas (vivas e canceladas) de um intervalo de competências AAAA-MM,
+ * inclusive extremos. Fonte direta da página da pasta mensal.
+ */
+export async function carregarNotasDoPeriodo(
+  competenciaInicio: string,
+  competenciaFim: string,
+): Promise<NotasDoPeriodo> {
+  const doJanela = await carregarPorJanela(competenciaInicio, competenciaFim)
+  return {
+    competenciaInicio,
+    competenciaFim,
+    vivas: doJanela.filter((r) => !r.cancelada),
+    canceladas: doJanela.filter((r) => r.cancelada),
+  }
+}
 
+/**
+ * Lê AO VIVO as notas emitidas da competência (mês de emissão) direto de
+ * `invoices`. Chamado a cada abertura do modal — nenhum cache intermediário.
+ */
+export async function carregarNotasDaCompetencia(competencia: string): Promise<PastaMensalNotas> {
+  const vazia: PastaMensalNotas = {
+    competencia,
+    servicosVivas: [],
+    produtosVivas: [],
+    canceladas: [],
+    totalServicos: 0,
+    totalProdutos: 0,
+    totalGeral: 0,
+  }
+  if (!competencia || !/^\d{4}-\d{2}$/.test(competencia)) return vazia
+
+  const doMes = await carregarNotasDoPeriodo(competencia, competencia)
+
+  const servicosVivas = doMes.vivas.filter((r) => r.tipo === 'servico')
+  const produtosVivas = doMes.vivas.filter((r) => r.tipo === 'produto')
   const totalServicos = servicosVivas.reduce((acc, r) => acc + (r.valor_total || 0), 0)
   const totalProdutos = produtosVivas.reduce((acc, r) => acc + (r.valor_total || 0), 0)
 
@@ -176,7 +216,7 @@ export async function carregarNotasDaCompetencia(competencia: string): Promise<P
     competencia,
     servicosVivas,
     produtosVivas,
-    canceladas,
+    canceladas: doMes.canceladas,
     totalServicos,
     totalProdutos,
     totalGeral: totalServicos + totalProdutos,

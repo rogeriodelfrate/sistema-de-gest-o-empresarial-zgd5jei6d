@@ -2,21 +2,16 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   FileText,
   Plus,
-  Calendar,
-  Filter,
   DollarSign,
   Package,
   Wrench,
   Trash2,
   Edit2,
   AlertCircle,
-  HelpCircle,
   Search,
   Sparkles,
   TrendingUp,
   RefreshCw,
-  Building2,
-  ArrowUpRight,
   Receipt,
   FileCheck2,
 } from 'lucide-react'
@@ -45,17 +40,17 @@ import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { SearchCheck } from 'lucide-react'
 import { accountingService, type MonthSummary } from '@/services/accountingService'
-import {
-  contabCanceladasService,
-  buildContabBlocos,
-  compararPorNumeroNota,
-} from '@/services/contabCanceladasService'
 import { downloadContabXlsx } from '@/services/contabCanceladasXlsx'
-// CSV textual mantido como referência do formato validado (v0.0.668); a tela agora exporta .xlsx
+import type { ContabCsvLinha } from '@/services/contabCanceladasCsv'
 import { FileDown, Ban as BanIcon, CheckCircle2 as CheckCircleIcon } from 'lucide-react'
 import { ProcessedInvoicesModal } from '@/components/financial/ProcessedInvoicesModal'
 import { DriveAccountingImportModal } from '@/components/financial/DriveAccountingImportModal'
 import { FolderSearch } from 'lucide-react'
+import {
+  carregarNotasDoPeriodo,
+  type NotasDoPeriodo,
+  type NotaContabilRow,
+} from '@/services/notasFiscaisContabilidadeService'
 import type {
   AccountingInvoiceModel,
   AccountingInvoiceInput,
@@ -68,10 +63,16 @@ export default function AccountingPage() {
   const { toast } = useToast()
   const { isAdmin, isGestor } = useAuth()
 
-  // Lista de lançamentos e loading
+  // Lançamentos manuais (Card 2) e loading
   const [invoices, setInvoices] = useState<AccountingInvoiceModel[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+
+  // Notas fiscais lidas DIRETO da coleção `invoices` (fonte de verdade) — Card 1
+  const [notas, setNotas] = useState<NotasDoPeriodo>({
+    vivas: [],
+    canceladas: [],
+  } as NotasDoPeriodo)
 
   // Filtros de visualização da listagem
   const [filterTipo, setFilterTipo] = useState<string>('todos')
@@ -130,25 +131,20 @@ export default function AccountingPage() {
   // Estado do modal de importação do Google Drive
   const [driveImportModalOpen, setDriveImportModalOpen] = useState(false)
 
-  // Notas canceladas (lançamentos marcados pelo hook da regra automática v0.0.663)
-  const [cancelados, setCancelados] = useState<Array<AccountingInvoiceModel & { motivo?: string }>>(
-    [],
-  )
+  // Janela de competências do Resumo por Período (para a leitura direta das notas)
+  const [competenciaInicio, setCompetenciaInicio] = useState<string>(`${currentYear}-01`)
+  const [competenciaFim, setCompetenciaFim] = useState<string>(`${currentYear}-12`)
 
   // Carregar dados
   const loadData = useCallback(async () => {
     try {
+      // Card 2 — lançamentos manuais (accountingService como sempre: origem manual,
+      // drive_import e sistema-não-REC). As NOTAS FISCAIS do Card 1 vêm da leitura
+      // direta de `invoices` (bloco abaixo) — nunca mais da camada derivada.
       const records = await accountingService.listAll()
       setInvoices(records)
-      // Lançamentos cancelados não somam ao faturamento — vêm daqui
-      try {
-        const c = await contabCanceladasService.listCancelados()
-        setCancelados(c)
-      } catch {
-        setCancelados([])
-      }
     } catch (err: any) {
-      console.error('Erro ao carregar notas contábeis:', err)
+      console.error('Erro ao carregar lançamentos contábeis:', err)
       toast({
         title: 'Erro ao carregar dados',
         description: 'Não foi possível carregar os registros de notas da Contabilidade.',
@@ -160,13 +156,34 @@ export default function AccountingPage() {
     }
   }, [toast])
 
+  // Leitura DIRETA das notas fiscais (coleção invoices) da janela de competências
+  // do Resumo — viva a cada abertura/troca de período/Atualizar, sem cache.
+  const loadNotas = useCallback(async () => {
+    if (!competenciaInicio || !competenciaFim || competenciaFim < competenciaInicio) {
+      setNotas({ vivas: [], canceladas: [] } as NotasDoPeriodo)
+      return
+    }
+    try {
+      const resultado = await carregarNotasDoPeriodo(competenciaInicio, competenciaFim)
+      setNotas(resultado)
+    } catch (err) {
+      console.error('Erro ao ler notas fiscais (fonte direta):', err)
+      setNotas({ vivas: [], canceladas: [] } as NotasDoPeriodo)
+    }
+  }, [competenciaInicio, competenciaFim])
+
   useEffect(() => {
     loadData()
   }, [loadData])
 
+  // Cada abertura/troca de período/Atualizar refaz a leitura direta das notas
+  useEffect(() => {
+    loadNotas()
+  }, [loadNotas])
+
   const handleRefresh = async () => {
     setRefreshing(true)
-    await loadData()
+    await Promise.all([loadData(), loadNotas()])
   }
 
   // Abre o modal de consulta de notas processadas pelo sistema em um mês
@@ -310,7 +327,7 @@ export default function AccountingPage() {
       }
 
       setIsModalOpen(false)
-      await loadData()
+      await Promise.all([loadData(), loadNotas()])
     } catch (err: any) {
       console.error('Erro ao salvar lançamento:', err)
       toast({
@@ -335,7 +352,7 @@ export default function AccountingPage() {
       })
       setIsDeleteModalOpen(false)
       setDeletingInvoice(null)
-      await loadData()
+      await Promise.all([loadData(), loadNotas()])
     } catch (err: any) {
       console.error('Erro ao excluir lançamento:', err)
       toast({
@@ -348,41 +365,38 @@ export default function AccountingPage() {
     }
   }
 
-  // Competência do mês selecionado (usada nas seções autorizadas/canceladas e no CSV)
+  // Competência do mês selecionado (usada nas seções autorizadas/canceladas e no Excel)
   const competenciaSelecionada = `${resumoAno}-${String(resumoMes).padStart(2, '0')}`
   const labelMesSelecionado = `${accountingService.monthNames[resumoMes - 1]}/${resumoAno}`
 
-  // Cancelados da competência selecionada (seção separada, sem somar)
-  const canceladosDoMes = useMemo(() => {
-    return cancelados
-      .filter((l) => (l.competencia || '') === competenciaSelecionada)
-      .sort(compararPorNumeroNota)
-  }, [cancelados, competenciaSelecionada])
+  // Linhas da listagem direta da competência selecionada (competência = mês de EMISSÃO)
+  const notasDoMes = useMemo(() => {
+    const doMes = (lista: NotaContabilRow[]) =>
+      lista.filter((r) => (r.data_emissao || '').slice(0, 7) === competenciaSelecionada)
+    return {
+      vivas: doMes(notas.vivas || []),
+      canceladas: doMes(notas.canceladas || []),
+    }
+  }, [notas, competenciaSelecionada])
 
-  // Autorizados do mês (somam ao faturamento; exclui os marcados como cancelados
-  // e os lançamentos-sistema com número de fatura REC-xxxx — só notas fiscais)
-  const autorizadosDoMes = useMemo(() => {
-    return invoices
-      .filter(
-        (l) =>
-          (l.competencia || '') === competenciaSelecionada &&
-          (l as { status_lancamento?: string }).status_lancamento !== 'cancelado' &&
-          !(
-            (l.origem_lancamento || 'manual') === 'sistema' &&
-            /^REC/i.test((l.numero_nota || '').trim())
-          ),
-      )
-      .sort(compararPorNumeroNota)
-  }, [invoices, competenciaSelecionada])
-
-  // Gera e baixa o .xlsx (Excel de verdade, células reais) do mês selecionado
+  // Gera e baixa o .xlsx (Excel de verdade, células reais) do mês selecionado,
+  // agora com a LISTAGEM DIRETA das notas (número oficial, valor, destinatário, emissão).
   const handleGerarExcel = () => {
-    const blocos = buildContabBlocos(competenciaSelecionada, invoices, canceladosDoMes)
+    const paraLinha = (r: NotaContabilRow): ContabCsvLinha => ({
+      numero: r.numero_nota,
+      data: r.data_emissao,
+      cliente: r.cliente,
+      tipo: r.tipo,
+      bipartida: false, // uma nota = uma linha (fatura-mãe bipartida nem entra)
+      valor: r.valor_total,
+      situacao: r.cancelada ? 'Cancelada' : 'Autorizada',
+      motivo: r.motivo || '',
+    })
     downloadContabXlsx({
       competencia: competenciaSelecionada,
       label: labelMesSelecionado,
-      autorizadas: blocos.autorizadas,
-      canceladas: blocos.canceladas,
+      autorizadas: notasDoMes.vivas.map(paraLinha),
+      canceladas: notasDoMes.canceladas.map(paraLinha),
     })
   }
 
@@ -475,10 +489,53 @@ export default function AccountingPage() {
     dataFimPersonalizada,
   ])
 
-  // Resumo consolidado do período selecionado
+  // Janela de competências que alimenta a leitura direta das notas (estado efetivo)
+  useEffect(() => {
+    if (resumoMeses.length === 0) {
+      setCompetenciaInicio('')
+      setCompetenciaFim('')
+      return
+    }
+    const inicio = resumoMeses[0].competencia
+    const fim = resumoMeses[resumoMeses.length - 1].competencia
+    setCompetenciaInicio(inicio < fim ? inicio : fim)
+    setCompetenciaFim(inicio < fim ? fim : inicio)
+  }, [resumoMeses])
+
+  // Resumo consolidado do período selecionado — dos totais mensais recalculados
+  // da LISTAGEM DIRETA das notas (competência = mês de emissão; canceladas não somam)
   const monthlySummaries: MonthSummary[] = useMemo(() => {
-    return accountingService.buildMonthlySummaries(resumoMeses, invoices)
-  }, [resumoMeses, invoices])
+    const porCompetencia = new Map<string, { prod: number; serv: number; qtd: number }>()
+    const acumular = (lista: NotaContabilRow[]) => {
+      lista.forEach((r) => {
+        const comp = (r.data_emissao || '').slice(0, 7)
+        if (!comp) return
+        const atual = porCompetencia.get(comp) || { prod: 0, serv: 0, qtd: 0 }
+        if (r.tipo === 'produto') atual.prod += r.valor_total || 0
+        else atual.serv += r.valor_total || 0
+        atual.qtd += 1
+        porCompetencia.set(comp, atual)
+      })
+    }
+    acumular(notas.vivas || []) // canceladas NÃO acumulam — ficam fora por construction
+    // por construção
+
+    return resumoMeses.map((m) => {
+      const agg = porCompetencia.get(m.competencia) || { prod: 0, serv: 0, qtd: 0 }
+      const totalGeral = agg.prod + agg.serv
+      return {
+        competencia: m.competencia,
+        label: m.label,
+        mes: m.mes,
+        ano: m.ano,
+        totalProdutos: agg.prod,
+        totalServicos: agg.serv,
+        totalGeral,
+        quantidadeNotas: agg.qtd,
+        semLancamento: agg.qtd === 0,
+      }
+    })
+  }, [resumoMeses, notas])
 
   // Totais do período selecionado
   const totalPeriodoProdutos = useMemo(
@@ -498,7 +555,9 @@ export default function AccountingPage() {
     [monthlySummaries],
   )
 
-  // Resumo RBT12 (últimos 12 meses móveis a partir do mês atual)
+  // RBT12: últimos 12 meses móveis a partir do mês atual — continua dos
+  // LANÇAMENTOS (accountingService.buildMonthlySummaries), intocado (pedido:
+  // "RBT12, fechamento e demais telas intocadas").
   const rbt12Months = useMemo(() => {
     return accountingService.getLast12Months(currentYear, currentMonth)
   }, [currentYear, currentMonth])
@@ -533,18 +592,15 @@ export default function AccountingPage() {
     return Array.from(set).sort().reverse()
   }, [invoices])
 
-  // Lançamentos filtrados para a tabela/listagem — apenas NOTAS FISCAIS.
-  // Lançamentos-sistema cujo numero_nota é número de fatura (REC-xxxx, fallback
-  // antigo da regra automática) são faturas, não notas: ficam fora da listagem,
-  // do resumo e do Excel — o mesmo critério do contabCanceladasService.
+  // Card 2 — Lançamentos manuais (e drive_import), SEM as notas automáticas que
+  // agora a página inteira lê direto de `invoices` (nada de duplicar com Card 1).
+  // Lançamentos-sistema cujo numero_nota é o número da fatura (REC-xxxx) eram o
+  // fallback antigo — nunca foram nota fiscal, seguem fora.
   const filteredInvoices = useMemo(() => {
     const lista = invoices.filter((inv) => {
-      if (
-        (inv.origem_lancamento || 'manual') === 'sistema' &&
-        /^REC/i.test((inv.numero_nota || '').trim())
-      ) {
-        return false
-      }
+      // Notas automáticas (lançamento gerado pela emissão) vivem no Card 1,
+      // lido direto de `invoices` — não repetem no Card 2.
+      if ((inv.origem_lancamento || 'manual') === 'sistema') return false
       if (filterTipo !== 'todos' && inv.tipo !== filterTipo) return false
       if (filterCompetencia !== 'todas' && inv.competencia !== filterCompetencia) return false
       if (searchQuery.trim()) {
@@ -556,9 +612,11 @@ export default function AccountingPage() {
       }
       return true
     })
-    // Classificação ÚNICA pelo NÚMERO DA NOTA (pedido do usuário: nada de
-    // mistura com DPS/outra chave na sequência da listagem)
-    return lista.sort(compararPorNumeroNota)
+    return lista.sort(
+      (a, b) =>
+        (a.data_emissao || '').localeCompare(b.data_emissao || '') ||
+        a.numero_nota.localeCompare(b.numero_nota, 'pt-BR'),
+    )
   }, [invoices, filterTipo, filterCompetencia, searchQuery])
 
   // Formatar competência para exibição amigável
@@ -585,8 +643,7 @@ export default function AccountingPage() {
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">Contabilidade</h1>
               <p className="text-sm text-slate-500">
-                Registro manual das notas emitidas (produtos e serviços) e consolidação da RBT12
-                real
+                Notas fiscais emitidas (leitura direta da fonte), lançamentos manuais e RBT12
               </p>
             </div>
           </div>
@@ -639,9 +696,10 @@ export default function AccountingPage() {
               Base do Simples Nacional &amp; Composição da RBT12
             </h4>
             <p className="text-xs text-amber-900/80 mt-1 leading-relaxed">
-              Os lançamentos abaixo compõem a receita bruta real dos últimos 12 meses (RBT12).
-              Preencha à mão as notas de <strong>janeiro a outubro de 2026</strong> (ou anteriores)
-              para completar a base fiscal da empresa.
+              O faturamento abaixo é lido DIRETO das notas fiscais emitidas (coleção Fiscal) — uma
+              nota = uma linha, número oficial da nota, canceladas não somam. Preencha à mão as
+              notas de <strong>janeiro a outubro de 2026</strong> (ou anteriores) que não passaram
+              pelo sistema para completar a base fiscal da empresa.
               <span className="font-medium text-amber-950 ml-1">
                 Aviso: esta tela é estritamente para consulta e registro contábil e NÃO altera
                 alíquotas da Precificação.
@@ -663,7 +721,7 @@ export default function AccountingPage() {
         </div>
       </div>
 
-      {/* CARD 1: RESUMO POR PERÍODO (O CORAÇÃO DA TELA) */}
+      {/* CARD 1: RESUMO POR PERÍODO (fonte direta das notas fiscais) */}
       <Card className="border-slate-200 shadow-sm rounded-2xl overflow-hidden">
         <CardHeader className="bg-slate-50/70 border-b border-slate-100 pb-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -675,7 +733,8 @@ export default function AccountingPage() {
                 </CardTitle>
               </div>
               <CardDescription className="text-xs text-slate-500 mt-1">
-                Acompanhamento consolidado mês a mês com separação entre produtos e serviços
+                Lido direto das notas fiscais emitidas (competência = mês de emissão); canceladas em
+                seção própria, sem somar
               </CardDescription>
             </div>
 
@@ -821,7 +880,7 @@ export default function AccountingPage() {
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
                   <FileCheck2 className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>{totalPeriodoNotas} nota(s) lançada(s)</span>
+                  <span>{totalPeriodoNotas} nota(s) emitida(s)</span>
                 </div>
               </div>
             </div>
@@ -880,7 +939,7 @@ export default function AccountingPage() {
             </div>
           </div>
 
-          {/* SEÇÕES DO MÊS SELECIONADO: AUTORIZADAS x CANCELADAS (parte 2) */}
+          {/* SEÇÕES DO MÊS SELECIONADO: AUTORIZADAS x CANCELADAS (fonte direta) */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-bold text-slate-800">Detalhe do mês:</span>
@@ -921,7 +980,7 @@ export default function AccountingPage() {
               </Button>
             </div>
 
-            {/* SEÇÃO: NOTAS AUTORIZADAS (somam ao faturamento) */}
+            {/* SEÇÃO: NOTAS AUTORIZADAS (vivas da fonte direta, somam ao faturamento) */}
             <div className="rounded-xl border border-emerald-200 bg-white p-3">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
@@ -933,32 +992,32 @@ export default function AccountingPage() {
                     variant="outline"
                     className="text-[10px] text-emerald-700 border-emerald-300"
                   >
-                    {autorizadosDoMes.length} nota(s) — somam ao faturamento
+                    {notasDoMes.vivas.length} nota(s) — somam ao faturamento
                   </Badge>
                 </div>
                 <span className="text-sm font-bold text-emerald-800">
                   {accountingService.formatBRL(
-                    autorizadosDoMes.reduce((acc, l) => acc + (l.valor_total || 0), 0),
+                    notasDoMes.vivas.reduce((acc, r) => acc + (r.valor_total || 0), 0),
                   )}
                 </span>
               </div>
-              {autorizadosDoMes.length === 0 ? (
+              {notasDoMes.vivas.length === 0 ? (
                 <p className="text-xs text-slate-400">Nenhuma nota autorizada neste mês.</p>
               ) : (
                 <ul className="divide-y divide-slate-100">
-                  {autorizadosDoMes.slice(0, 50).map((l) => (
+                  {notasDoMes.vivas.slice(0, 50).map((r) => (
                     <li
-                      key={l.id}
+                      key={r.id}
                       className="py-1.5 text-xs text-slate-700 flex justify-between gap-2"
                     >
                       <span className="truncate">
-                        <span className="font-mono font-semibold">#{l.numero_nota}</span>
+                        <span className="font-mono font-semibold">#{r.numero_nota}</span>
                         {' — '}
-                        {l.cliente || 'Cliente não informado'}
-                        <span className="text-slate-400"> · {l.data_emissao?.split(' ')[0]}</span>
+                        {r.cliente || 'Cliente não informado'}
+                        <span className="text-slate-400"> · {r.data_emissao}</span>
                       </span>
                       <span className="font-mono font-semibold text-slate-900 shrink-0">
-                        {accountingService.formatBRL(l.valor_total || 0)}
+                        {accountingService.formatBRL(r.valor_total || 0)}
                       </span>
                     </li>
                   ))}
@@ -966,7 +1025,7 @@ export default function AccountingPage() {
               )}
             </div>
 
-            {/* SEÇÃO: NOTAS CANCELADAS (listadas à parte, NÃO somam) */}
+            {/* SEÇÃO: NOTAS CANCELADAS (fonte direta; listadas à parte, NÃO somam) */}
             <div className="rounded-xl border border-rose-200 bg-white p-3">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
@@ -975,30 +1034,30 @@ export default function AccountingPage() {
                     Notas canceladas — {labelMesSelecionado}
                   </span>
                   <Badge variant="outline" className="text-[10px] text-rose-700 border-rose-300">
-                    {canceladosDoMes.length} nota(s) — NÃO somam ao faturamento
+                    {notasDoMes.canceladas.length} nota(s) — NÃO somam ao faturamento
                   </Badge>
                 </div>
               </div>
-              {canceladosDoMes.length === 0 ? (
+              {notasDoMes.canceladas.length === 0 ? (
                 <p className="text-xs text-slate-400">Nenhuma nota cancelada neste mês.</p>
               ) : (
                 <ul className="divide-y divide-slate-100">
-                  {canceladosDoMes.slice(0, 50).map((l) => (
-                    <li key={l.id} className="py-1.5 text-xs text-slate-700">
+                  {notasDoMes.canceladas.slice(0, 50).map((r) => (
+                    <li key={r.id} className="py-1.5 text-xs text-slate-700">
                       <div className="flex justify-between gap-2">
-                        <span className="truncate">
-                          <span className="font-mono font-semibold">#{l.numero_nota}</span>
+                        <span className="truncate line-through">
+                          <span className="font-mono font-semibold">#{r.numero_nota}</span>
                           {' — '}
-                          {l.cliente || 'Cliente não informado'}
-                          <span className="text-slate-400"> · {l.data_emissao?.split(' ')[0]}</span>
+                          {r.cliente || 'Cliente não informado'}
+                          <span className="text-slate-400"> · {r.data_emissao}</span>
                         </span>
                         <span className="font-mono font-semibold text-slate-400 line-through shrink-0">
-                          {accountingService.formatBRL(l.valor_total || 0)}
+                          {accountingService.formatBRL(r.valor_total || 0)}
                         </span>
                       </div>
-                      {l.motivo && (
+                      {r.motivo && (
                         <div className="text-[11px] text-rose-600 mt-0.5">
-                          <span className="font-semibold">Motivo:</span> {l.motivo}
+                          <span className="font-semibold">Motivo:</span> {r.motivo}
                         </div>
                       )}
                     </li>
@@ -1008,7 +1067,7 @@ export default function AccountingPage() {
             </div>
           </div>
 
-          {/* VISÃO MÊS A MÊS DO PERÍODO ESCOLHIDO */}
+          {/* VISÃO MÊS A MÊS DO PERÍODO ESCOLHIDO (totais da fonte direta) */}
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
@@ -1080,7 +1139,7 @@ export default function AccountingPage() {
                         {m.semLancamento ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full">
                             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                            sem lançamento
+                            sem emissão
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full">
@@ -1157,7 +1216,7 @@ export default function AccountingPage() {
                     {m.semLancamento ? (
                       <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
                         <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                        sem lançamento
+                        sem emissão
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
@@ -1226,7 +1285,7 @@ export default function AccountingPage() {
         </CardContent>
       </Card>
 
-      {/* CARD 2: LISTAGEM E REGISTRO DE NOTAS EMITIDAS */}
+      {/* CARD 2: LISTAGEM E REGISTRO DE NOTAS EMITIDAS (lançamentos manuais — INTACTO) */}
       <Card className="border-slate-200 shadow-sm rounded-2xl">
         <CardHeader className="border-b border-slate-100 pb-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1236,7 +1295,8 @@ export default function AccountingPage() {
                 Notas Emitidas Registradas
               </CardTitle>
               <CardDescription className="text-xs text-slate-500 mt-1">
-                Lançamentos individuais de cada nota fiscal com histórico e ações de edição/exclusão
+                Lançamentos manuais (e importados do Drive) de notas que não passaram pela emissão
+                do sistema, com histórico e ações de edição/exclusão
               </CardDescription>
             </div>
 
@@ -1536,8 +1596,8 @@ export default function AccountingPage() {
               {editingInvoice ? 'Editar Nota Emitida' : 'Lançar Nota Emitida'}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Preencha os dados da nota emitida (produtos ou serviços) para compor a base do
-              faturamento contábil.
+              Preencha os dados da nota emitida (produtos ou serviços) que NÃO passou pela emissão
+              do sistema, para compor a base do faturamento contábil.
             </DialogDescription>
           </DialogHeader>
 
