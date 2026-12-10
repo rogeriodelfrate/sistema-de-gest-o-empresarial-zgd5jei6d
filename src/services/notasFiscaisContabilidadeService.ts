@@ -14,9 +14,11 @@
 //   acesso (quando existir) + dia do created do record; fallback created —
 //   NUNCA o data_emissao, que é PRÉ-GRAVADO antes da autorização no provedor
 //   (ex.: REC-103 gravou 30/11, mas a NFS-e 59 nasceu em 01/12, chave ...2612);
-// - Notas manuais (lançamentos origem_lancamento='manual' em
-//   accounting_invoices — 001, 002, ..., 35, 37...) voltam à pasta em seção
-//   PRÓPRIA (campo `manuais`), FORA da listagem de notas e sem somar ao total;
+// - Notas manuais (lançamentos NÃO-sistema em accounting_invoices —
+//   origem_lancamento='manual', 'drive_import' e os antigos com origem vazia:
+//   001–006, 35, 37, NFS-e 1571/1572..., importados do Drive) voltam à pasta em
+//   seção PRÓPRIA (campo `manuais`), FORA da listagem de notas, mas SOMAM ao
+//   faturamento (v0.0.996) — contados UMA única vez, nunca reentra na lista;
 // - Canceladas ficam em seção própria (riscadas, com motivo) e NÃO somam;
 // - Divisão por tipo mantida: servico (NFS-e) x produto (NF-e).
 
@@ -231,6 +233,16 @@ const carregarPorJanela = async (
     .sort(ordenar)
 }
 
+/**
+ * Lançamento AUTOMÁTICO de emissão (hook lib_accounting_rule.js) = único que
+ * NÃO é manual. Tudo o que não é 'sistema' — manual, drive_import e os
+ * lançamentos antigos criados antes do campo existir (origem vazia) — é
+ * lançamento manual do usuário e pertence à seção âmbar da pasta.
+ * Mesmo critério de isLancamentoNotaFiscal (contabCanceladasService).
+ */
+export const isLancamentoSistema = (l: { origem_lancamento?: string }): boolean =>
+  (l.origem_lancamento || 'manual') === 'sistema'
+
 const mapManualRow = (r: AccountingInvoiceModel): NotaContabilRow => ({
   id: `man-${r.id}`,
   numero_nota: String(r.numero_nota || 'S/N'),
@@ -246,9 +258,17 @@ const mapManualRow = (r: AccountingInvoiceModel): NotaContabilRow => ({
 })
 
 /**
- * Lê AO VIVO os lançamentos manuais (origem_lancamento='manual' em
- * accounting_invoices — 001, 002, ..., 35, 37...) da janela de competências.
- * Seção PRÓPRIA da pasta: fora da listagem de notas e sem somar ao total.
+ * Lê AO VIVO os lançamentos manuais da janela de competências em
+ * accounting_invoices — a seção âmbar da pasta (001–006, 35, 37 e também os
+ * importados do Google Drive: NFS-e 1571/1572..., NF-e 24679...).
+ *
+ * RAIZ do bug "manuais sumiram de outubro pra trás" (v0.0.996): o filtro
+ * antigo era origem_lancamento='manual' — mas as manuais das competências
+ * antigas foram criadas ANTES do campo existir (origem vazia) ou pelo botão
+ * "Importar do Drive" (origem='drive_import'). Excluí-las apagava lançamentos
+ * reais. Lançamento manual de verdade = TUDO que NÃO é lançamento automático
+ * de emissão (origem_lancamento='sistema'); cancelado segue fora (não soma).
+ * Idempotência/dedupe do sistema não se afeta: o hook grava 'sistema'.
  */
 const carregarManuaisDaJanela = async (
   competenciaInicio: string,
@@ -262,7 +282,7 @@ const carregarManuaisDaJanela = async (
     const registros = (await pb
       .collection('accounting_invoices')
       .getFullList({
-        filter: `competencia >= "${competenciaInicio}" && competencia <= "${competenciaFim}" && origem_lancamento = "manual" && status_lancamento != "cancelado"`,
+        filter: `competencia >= "${competenciaInicio}" && competencia <= "${competenciaFim}" && (origem_lancamento = "" || origem_lancamento != "sistema") && status_lancamento != "cancelado"`,
         sort: '-data_emissao,-created',
       })
       .catch(() => [])) as unknown as AccountingInvoiceModel[]

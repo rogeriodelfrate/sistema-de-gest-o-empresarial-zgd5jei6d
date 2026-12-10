@@ -29,6 +29,7 @@ import {
 import { accountingService } from '@/services/accountingService'
 import {
   carregarNotasDaCompetencia,
+  isLancamentoSistema,
   type NotaContabilRow,
 } from '@/services/notasFiscaisContabilidadeService'
 import type { AccountingInvoiceModel } from '@/types/erp'
@@ -100,10 +101,14 @@ export function ProcessedInvoicesModal({
     try {
       const [pasta, manuaisDoMes] = await Promise.all([
         carregarNotasDaCompetencia(competencia),
-        // Lançamentos manuais continuam na fonte que sempre estiveram.
+        // Lançamentos manuais continuam na fonte que sempre estiveram — MESMO
+        // critério do serviço da pasta (não-sistema: manual, drive_import e os
+        // antigos com origem vazia; cancelado não entra). Antes, o filtro aqui
+        // era origem_lancamento==='manual' e escondia as manuais de outubro e
+        // anteriores (drive_import e origem vazia) deste modal também.
         accountingService
           .listAll({ competencia, tipo: undefined })
-          .then((l) => l.filter((x) => x.origem_lancamento === 'manual')),
+          .then((lista) => lista.filter((l) => !isLancamentoSistema(l))),
       ])
       setNotas(pasta)
       setManuais(manuaisDoMes)
