@@ -1,33 +1,41 @@
 // Fonte de verdade: a pasta mensal da Contabilidade lê DIRETO das notas fiscais
-// emitidas (coleção `invoices` do módulo Fiscal), sem camada derivada
-// (accounting_invoices) e SEM cache armazenado: cada chamada refaz a leitura,
-// então emissões e cancelamentos novos aparecem ao reabrir a pasta.
+// emitidas (coleção `invoices` do módulo Fiscal), sem camada derivada e SEM
+// cache armazenado: cada chamada refaz a leitura, então emissões e
+// cancelamentos novos aparecem ao reabrir a pasta.
 //
-// Regras confirmadas pelo usuário:
+// Regras confirmadas pelo usuário (v0.0.995):
 // - Uma nota = uma linha (NADA de deduzir/agregar fatura-mãe bipartida);
-// - Competência = MÊS DE EMISSÃO da nota (data_emissao), mesmo que o
-//   processamento tenha ocorrido depois;
-// - Número oficial da nota = numero_nfse / numero_nfe_oficial (nunca REC-xxxx);
-// - Canceladas ficam em seção própria e NÃO somam ao total;
+// - Entra na listagem de notas SOMENTE quem tem número oficial de documento
+//   fiscal (numero_nfse OU numero_nfe_oficial). Registros sem número oficial —
+//   em especial tipo_documento_financeiro='recebivel' com provedor='manual'
+//   (parcelas de recebível financeiro, ex. REC-097/REC-103) — NÃO são notas e
+//   ficam FORA (eram as linhas "#S/N");
+// - Competência = MÊS DA DATA OFICIAL do documento fiscal: AAMM da chave de
+//   acesso (quando existir) + dia do created do record; fallback created —
+//   NUNCA o data_emissao, que é PRÉ-GRAVADO antes da autorização no provedor
+//   (ex.: REC-103 gravou 30/11, mas a NFS-e 59 nasceu em 01/12, chave ...2612);
+// - Notas manuais (lançamentos origem_lancamento='manual' em
+//   accounting_invoices — 001, 002, ..., 35, 37...) voltam à pasta em seção
+//   PRÓPRIA (campo `manuais`), FORA da listagem de notas e sem somar ao total;
+// - Canceladas ficam em seção própria (riscadas, com motivo) e NÃO somam;
 // - Divisão por tipo mantida: servico (NFS-e) x produto (NF-e).
-//
-// Lançamentos manuais (origem_lancamento manual/drive_import em
-// accounting_invoices) NÃO são notas e continuam lidos de onde sempre estiveram.
 
 import pb from '@/lib/pocketbase/client'
-import type { InvoiceModel, StatusChangeLog } from '@/types/erp'
+import type { AccountingInvoiceModel, InvoiceModel, StatusChangeLog } from '@/types/erp'
 
 export interface NotaContabilRow {
   id: string
   numero_nota: string
   valor_total: number
   cliente: string
-  data_emissao: string // AAAA-MM-DD (ou vazio)
+  data_emissao: string // AAAA-MM-DD (data OFICIAL do documento fiscal)
   tipo: 'servico' | 'produto'
   cancelada: boolean
   motivo: string
   numero_fatura: string // REC-xxxx, só para referência interna/tooltip
   substitutiva: boolean
+  /** 'sistema' = nota fiscal (coleção invoices); 'manual' = lançamento manual */
+  origem?: 'sistema' | 'manual'
 }
 
 export interface PastaMensalNotas {
@@ -35,9 +43,11 @@ export interface PastaMensalNotas {
   servicosVivas: NotaContabilRow[]
   produtosVivas: NotaContabilRow[]
   canceladas: NotaContabilRow[]
+  /** Lançamentos manuais da competência — seção própria, NÃO somam aos totais */
+  manuais: NotaContabilRow[]
   totalServicos: number
   totalProdutos: number
-  totalGeral: number // vivas apenas; canceladas não somam
+  totalGeral: number // vivas apenas; canceladas e manuais não somam
 }
 
 export interface NotasDoPeriodo {
@@ -47,6 +57,8 @@ export interface NotasDoPeriodo {
   vivas: NotaContabilRow[]
   /** Notas canceladas do intervalo, ordenadas pelo nº da nota */
   canceladas: NotaContabilRow[]
+  /** Lançamentos manuais do intervalo — seção própria, NÃO somam ao total */
+  manuais: NotaContabilRow[]
 }
 
 // Cancelamento provado (v0.0.991): status = 'Cancelada' na fatura + motivo
@@ -59,29 +71,27 @@ const notasCanceladas = (inv: InvoiceModel): boolean =>
   inv.status_servico === 'Cancelado' ||
   inv.status_produto === 'Cancelado'
 
-// Precedência do número OFICIAL da nota (nunca o nº da fatura REC):
-// numero_nfse → numero_nfe_oficial → numero_provedor → 'S/N'.
+// Precedência do número OFICIAL da nota (nunca o nº da fatura REC, nunca o
+// numero_provedor — que guarda referências internas do provedor tipo
+// "REC103_SRV_mx4krvdb", não o número do documento): numero_nfse →
+// numero_nfe_oficial. Sem nenhum dos dois = NÃO é nota.
 const numeroOficial = (inv: InvoiceModel): string =>
-  String(inv.numero_nfse || '').trim() ||
-  String(inv.numero_nfe_oficial || '').trim() ||
-  String(inv.numero_provedor || '').trim()
+  String(inv.numero_nfse || '').trim() || String(inv.numero_nfe_oficial || '').trim()
 
-// A nota só existe se foi de fato emitida: tem número oficial, foi autorizada
-// em um dos blocos (status_servico/status_produto) ou a fatura está
-// Emitida/Paga. Rascunhos, pré-gravações (ex.: substitutiva pendente) e a
-// fatura-MÃE bipartida (nota_divisao='mae', apenas agregadora da família — as
-// NOTAS são as filhas) NÃO entram.
+// A nota só existe se foi de fato AUTORIZADA com número oficial:
+// - fatura-mãe bipartida (nota_divisao='mae', agregadora da família) não entra —
+//   as NOTAS são as filhas;
+// - recebível financeiro (tipo_documento_financeiro='recebivel', parcela de
+//   fatura REC sem emissão própria) não entra — eram as linhas "#S/N";
+// - Rascunho/pré-gravação não entra;
+// - sem numero_nfse E sem numero_nfe_oficial não entra.
 const notaExiste = (inv: InvoiceModel): boolean => {
   if ((inv.nota_divisao || '') === 'mae') return false
-  if (notasCanceladas(inv)) return Boolean(numeroOficial(inv) || inv.status === 'Cancelada')
-  return (
-    Boolean(numeroOficial(inv)) ||
-    inv.status_servico === 'Autorizada' ||
-    inv.status_produto === 'Autorizada' ||
-    inv.status === 'Emitida' ||
-    inv.status === 'Parcialmente Paga' ||
-    inv.status === 'Paga'
-  )
+  const extra = inv as InvoiceModel & { tipo_documento_financeiro?: string }
+  if ((extra.tipo_documento_financeiro || '') === 'recebivel') return false
+  if (inv.status === 'Rascunho') return false
+  if (!numeroOficial(inv)) return false
+  return true
 }
 
 // Motivo do cancelamento: campo real do StatusChangeLog é `motivo`
@@ -102,17 +112,63 @@ const nomeCliente = (inv: InvoiceModel): string => {
   return c?.nome_razao_social || c?.nome_fantasia || c?.nome || inv.cliente || ''
 }
 
+// DATA OFICIAL do documento fiscal (v0.0.995): o campo data_emissao é
+// pré-gravado ANTES da autorização no provedor e não é a data do documento.
+// Ordem de prioridade:
+// (a) AAMM derivado da CHAVE DE ACESSO + dia do created do record —
+//     NFS-e Nacional (50 dígitos): AAMM nas posições 37–40;
+//     NF-e (44 dígitos): AAMM nas posições 3–6;
+//     a chave pode estar em chave_acesso_nfse ou embutida na url_provedor;
+// (b) fallback: created do record (data de criação/autorização);
+// (c) último recurso (record sem created): data_emissao.
+const aammDaChave = (chave: string, offset: number): string => {
+  const digitos = String(chave || '').replace(/\D/g, '')
+  if (digitos.length < offset + 4) return ''
+  const aamm = digitos.slice(offset, offset + 4)
+  if (!/^\d{4}$/.test(aamm)) return ''
+  const mm = parseInt(aamm.slice(2, 4), 10)
+  if (mm < 1 || mm > 12) return ''
+  return `${2000 + parseInt(aamm.slice(0, 2), 10)}-${String(mm).padStart(2, '0')}`
+}
+
+const chaveDeProvedor = (url: string): string => {
+  if (!url) return ''
+  const m = url.match(/(\d{44,50})/)
+  return m ? m[1] : ''
+}
+
+const dataOficial = (inv: InvoiceModel): string => {
+  const extra = inv as InvoiceModel & {
+    chave_acesso_nfse?: string
+    url_provedor?: string
+  }
+  const chave =
+    String(extra.chave_acesso_nfse || '').trim() ||
+    chaveDeProvedor(String(extra.url_provedor || ''))
+  const mesChave =
+    aammDaChave(chave, 36) || // NFS-e Nacional: AAMM nas posições 37–40 (1-based)
+    aammDaChave(chave, 2) // NF-e: AAMM nas posições 3–6 (1-based)
+  const base = String(inv.created || inv.updated || '').slice(0, 10)
+  if (!base) return String(inv.data_emissao || '').slice(0, 10)
+  // Mês/ano vêm da chave oficial; o dia, do created do record.
+  if (mesChave && mesChave !== base.slice(0, 7)) {
+    return `${mesChave}-${base.slice(8, 10)}`
+  }
+  return base
+}
+
 const mapRow = (inv: InvoiceModel): NotaContabilRow => ({
   id: inv.id,
-  numero_nota: numeroOficial(inv) || 'S/N',
+  numero_nota: numeroOficial(inv),
   valor_total: Number(inv.valor || 0),
   cliente: nomeCliente(inv) || 'Cliente não identificado',
-  data_emissao: String(inv.data_emissao || '').slice(0, 10),
+  data_emissao: dataOficial(inv),
   tipo: inv.tipo === 'produto' ? 'produto' : 'servico',
   cancelada: notasCanceladas(inv),
   motivo: motivoCancelamento(inv),
   numero_fatura: String(inv.numero || ''),
   substitutiva: Boolean(inv.substitutiva),
+  origem: 'sistema',
 })
 
 // Ordenação crescente pelo NÚMERO DA NOTA (001, 002, 010, 033...).
@@ -124,9 +180,12 @@ const ordenar = (a: NotaContabilRow, b: NotaContabilRow): number => {
 }
 
 /**
- * Lê AO VIVO as notas emitidas da JANELA de competências (mês de emissão)
+ * Lê AO VIVO as notas emitidas da JANELA de competências (mês da DATA OFICIAL)
  * direto de `invoices`, numa única consulta — sem cache intermediário.
- * Chamado a cada abertura da página/modal, troca de período ou Atualizar.
+ * A consulta cobre data_emissao E created (a data oficial pode divergir do
+ * data_emissao pré-gravado); a competência de cada linha é conferida na data
+ * OFICIAL mapeada. Chamado a cada abertura da página/modal, troca de período
+ * ou Atualizar.
  */
 const carregarPorJanela = async (
   competenciaInicio: string,
@@ -139,18 +198,18 @@ const carregarPorJanela = async (
   const [anoStr, mesStr] = competenciaFim.split('-')
   const ultimoDia = new Date(parseInt(anoStr, 10), parseInt(mesStr, 10), 0).getDate()
 
-  // Janela do mês de EMISSÃO (competência = emissão, decisão do usuário).
   const dataInicioIso = `${competenciaInicio}-01 00:00:00.000Z`
   const dataFimIso = `${competenciaFim}-${String(ultimoDia).padStart(2, '0')} 23:59:59.999Z`
 
   let registros: InvoiceModel[] = []
   try {
     // Sem filtro de status na query: canceladas também vêm, para a seção própria.
-    // Rascunhos/pré-gravações e a fatura-mãe bipartida são cortados no notaExiste.
+    // Rascunhos, recebíveis, sem-número-oficial e a fatura-mãe bipartida são
+    // cortados no notaExiste.
     registros = (await pb
       .collection('invoices')
       .getFullList({
-        filter: `data_emissao >= "${dataInicioIso}" && data_emissao <= "${dataFimIso}"`,
+        filter: `(data_emissao >= "${dataInicioIso}" && data_emissao <= "${dataFimIso}") || (created >= "${dataInicioIso}" && created <= "${dataFimIso}")`,
         sort: '-data_emissao,-created',
         expand: 'cliente',
       })
@@ -164,34 +223,81 @@ const carregarPorJanela = async (
     .filter(notaExiste)
     .map(mapRow)
     .filter((r) => {
-      // Competência = mês de emissão (decisão do usuário), conferida na linha
-      // mapeada — nunca por um campo suspeito da fatura.
+      // Competência = mês da DATA OFICIAL (decisão do usuário), conferida na
+      // linha mapeada — nunca pelo data_emissao pré-gravado.
       const mes = r.data_emissao.slice(0, 7)
       return Boolean(r.data_emissao) && mes >= competenciaInicio && mes <= competenciaFim
     })
     .sort(ordenar)
 }
 
+const mapManualRow = (r: AccountingInvoiceModel): NotaContabilRow => ({
+  id: `man-${r.id}`,
+  numero_nota: String(r.numero_nota || 'S/N'),
+  valor_total: Number(r.valor_total || 0),
+  cliente: r.cliente || 'Cliente não informado',
+  data_emissao: String(r.data_emissao || '').slice(0, 10),
+  tipo: r.tipo === 'produto' ? 'produto' : 'servico',
+  cancelada: false,
+  motivo: '',
+  numero_fatura: '',
+  substitutiva: false,
+  origem: 'manual',
+})
+
 /**
- * Notas (vivas e canceladas) de um intervalo de competências AAAA-MM,
- * inclusive extremos. Fonte direta da página da pasta mensal.
+ * Lê AO VIVO os lançamentos manuais (origem_lancamento='manual' em
+ * accounting_invoices — 001, 002, ..., 35, 37...) da janela de competências.
+ * Seção PRÓPRIA da pasta: fora da listagem de notas e sem somar ao total.
+ */
+const carregarManuaisDaJanela = async (
+  competenciaInicio: string,
+  competenciaFim: string,
+): Promise<NotaContabilRow[]> => {
+  if (!competenciaInicio || !competenciaFim) return []
+  if (!/^\d{4}-\d{2}$/.test(competenciaInicio) || !/^\d{4}-\d{2}$/.test(competenciaFim)) return []
+  if (competenciaFim < competenciaInicio) return []
+
+  try {
+    const registros = (await pb
+      .collection('accounting_invoices')
+      .getFullList({
+        filter: `competencia >= "${competenciaInicio}" && competencia <= "${competenciaFim}" && origem_lancamento = "manual" && status_lancamento != "cancelado"`,
+        sort: '-data_emissao,-created',
+      })
+      .catch(() => [])) as unknown as AccountingInvoiceModel[]
+    return registros.map(mapManualRow).sort(ordenar)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Notas (vivas e canceladas) e lançamentos manuais de um intervalo de
+ * competências AAAA-MM, inclusive extremos. Fonte direta da página da pasta.
+ * Manuais ficam no campo próprio `manuais` — nunca somam aos totais das notas.
  */
 export async function carregarNotasDoPeriodo(
   competenciaInicio: string,
   competenciaFim: string,
 ): Promise<NotasDoPeriodo> {
-  const doJanela = await carregarPorJanela(competenciaInicio, competenciaFim)
+  const [doJanela, manuais] = await Promise.all([
+    carregarPorJanela(competenciaInicio, competenciaFim),
+    carregarManuaisDaJanela(competenciaInicio, competenciaFim),
+  ])
   return {
     competenciaInicio,
     competenciaFim,
     vivas: doJanela.filter((r) => !r.cancelada),
     canceladas: doJanela.filter((r) => r.cancelada),
+    manuais,
   }
 }
 
 /**
- * Lê AO VIVO as notas emitidas da competência (mês de emissão) direto de
- * `invoices`. Chamado a cada abertura do modal — nenhum cache intermediário.
+ * Lê AO VIVO as notas emitidas da competência (mês da data oficial) direto de
+ * `invoices` + os lançamentos manuais daquele mês. Chamado a cada abertura do
+ * modal — nenhum cache intermediário.
  */
 export async function carregarNotasDaCompetencia(competencia: string): Promise<PastaMensalNotas> {
   const vazia: PastaMensalNotas = {
@@ -199,6 +305,7 @@ export async function carregarNotasDaCompetencia(competencia: string): Promise<P
     servicosVivas: [],
     produtosVivas: [],
     canceladas: [],
+    manuais: [],
     totalServicos: 0,
     totalProdutos: 0,
     totalGeral: 0,
@@ -217,6 +324,7 @@ export async function carregarNotasDaCompetencia(competencia: string): Promise<P
     servicosVivas,
     produtosVivas,
     canceladas: doMes.canceladas,
+    manuais: doMes.manuais,
     totalServicos,
     totalProdutos,
     totalGeral: totalServicos + totalProdutos,

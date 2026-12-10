@@ -42,7 +42,7 @@ import { SearchCheck } from 'lucide-react'
 import { accountingService, type MonthSummary } from '@/services/accountingService'
 import { downloadContabXlsx } from '@/services/contabCanceladasXlsx'
 import type { ContabCsvLinha } from '@/services/contabCanceladasCsv'
-import { FileDown, Ban as BanIcon, CheckCircle2 as CheckCircleIcon } from 'lucide-react'
+import { FileDown, Ban as BanIcon, CheckCircle2 as CheckCircleIcon, PencilLine } from 'lucide-react'
 import { ProcessedInvoicesModal } from '@/components/financial/ProcessedInvoicesModal'
 import { DriveAccountingImportModal } from '@/components/financial/DriveAccountingImportModal'
 import { FolderSearch } from 'lucide-react'
@@ -72,6 +72,7 @@ export default function AccountingPage() {
   const [notas, setNotas] = useState<NotasDoPeriodo>({
     vivas: [],
     canceladas: [],
+    manuais: [],
   } as NotasDoPeriodo)
 
   // Filtros de visualização da listagem
@@ -160,7 +161,7 @@ export default function AccountingPage() {
   // do Resumo — viva a cada abertura/troca de período/Atualizar, sem cache.
   const loadNotas = useCallback(async () => {
     if (!competenciaInicio || !competenciaFim || competenciaFim < competenciaInicio) {
-      setNotas({ vivas: [], canceladas: [] } as NotasDoPeriodo)
+      setNotas({ vivas: [], canceladas: [], manuais: [] } as NotasDoPeriodo)
       return
     }
     try {
@@ -168,7 +169,7 @@ export default function AccountingPage() {
       setNotas(resultado)
     } catch (err) {
       console.error('Erro ao ler notas fiscais (fonte direta):', err)
-      setNotas({ vivas: [], canceladas: [] } as NotasDoPeriodo)
+      setNotas({ vivas: [], canceladas: [], manuais: [] } as NotasDoPeriodo)
     }
   }, [competenciaInicio, competenciaFim])
 
@@ -376,6 +377,11 @@ export default function AccountingPage() {
     return {
       vivas: doMes(notas.vivas || []),
       canceladas: doMes(notas.canceladas || []),
+      // Lançamentos manuais da competência (campo data_emissao AAAA-MM-DD é a
+      // competência do lançamento) — seção própria, NÃO somam aos totais.
+      manuais: (notas.manuais || []).filter(
+        (r) => (r.data_emissao || '').slice(0, 7) === competenciaSelecionada,
+      ),
     }
   }, [notas, competenciaSelecionada])
 
@@ -1006,6 +1012,49 @@ export default function AccountingPage() {
               ) : (
                 <ul className="divide-y divide-slate-100">
                   {notasDoMes.vivas.slice(0, 50).map((r) => (
+                    <li
+                      key={r.id}
+                      className="py-1.5 text-xs text-slate-700 flex justify-between gap-2"
+                    >
+                      <span className="truncate">
+                        <span className="font-mono font-semibold">#{r.numero_nota}</span>
+                        {' — '}
+                        {r.cliente || 'Cliente não informado'}
+                        <span className="text-slate-400"> · {r.data_emissao}</span>
+                      </span>
+                      <span className="font-mono font-semibold text-slate-900 shrink-0">
+                        {accountingService.formatBRL(r.valor_total || 0)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* SEÇÃO: NOTAS MANUAIS (lançamentos origem_lancamento='manual' —
+                seção PRÓPRIA, fora da listagem de notas e sem somar) */}
+            <div className="rounded-xl border border-amber-200 bg-white p-3">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <PencilLine className="h-4 w-4 text-amber-600" />
+                  <span className="text-sm font-bold text-amber-900">
+                    Notas manuais — {labelMesSelecionado}
+                  </span>
+                  <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-300">
+                    {notasDoMes.manuais.length} lançamento(s) — NÃO somam ao faturamento
+                  </Badge>
+                </div>
+                <span className="text-sm font-bold text-amber-800">
+                  {accountingService.formatBRL(
+                    notasDoMes.manuais.reduce((acc, r) => acc + (r.valor_total || 0), 0),
+                  )}
+                </span>
+              </div>
+              {notasDoMes.manuais.length === 0 ? (
+                <p className="text-xs text-slate-400">Nenhum lançamento manual neste mês.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {notasDoMes.manuais.slice(0, 50).map((r) => (
                     <li
                       key={r.id}
                       className="py-1.5 text-xs text-slate-700 flex justify-between gap-2"
