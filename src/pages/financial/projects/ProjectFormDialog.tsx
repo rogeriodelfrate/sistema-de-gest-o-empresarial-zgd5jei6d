@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -20,6 +20,7 @@ import {
 } from '@/types/erp'
 import { createProject, updateProject } from '@/services/projectCostService'
 import pb from '@/lib/pocketbase/client'
+import { calcularCustoEstimadoDeProposta, CustoEstimadoResult } from '@/lib/custoEstimadoObra'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { Building2, Loader2, Calendar, DollarSign, UserCheck, FileText, Wrench } from 'lucide-react'
@@ -59,6 +60,13 @@ export function ProjectFormDialog({
   const [ordemServicoId, setOrdemServicoId] = useState('')
   const [responsavelId, setResponsavelId] = useState('')
   const [observacoes, setObservacoes] = useState('')
+
+  // Custo estimado automático (snapshot do markup vigente NO MOMENTO da criação).
+  // Preenchido ao vincular uma proposta com orçamento de origem; é SNAPSHOT:
+  // depois de criada a obra, mudar markup na precificação NÃO altera o custo.
+  const [custoEstimadoAuto, setCustoEstimadoAuto] = useState<CustoEstimadoResult | null>(null)
+  const orcamentoPrevistoManualRef = useRef(false)
+  const pedidoCustoEstimadoRef = useRef(0)
 
   // Listas para seleção
   const [customers, setCustomers] = useState<CustomerModel[]>([])
@@ -145,12 +153,16 @@ export function ProjectFormDialog({
       setOrdemServicoId('')
       setResponsavelId(user?.id || '')
       setObservacoes('')
+      setCustoEstimadoAuto(null)
+      orcamentoPrevistoManualRef.current = false
+      pedidoCustoEstimadoRef.current = 0
     }
   }, [open, projectToEdit, user])
 
   // Ao selecionar uma proposta, auto-preencher cliente e valor contratado se vazios
   const handleSelectProposal = (selectedId: string) => {
     setPropostaId(selectedId)
+    setCustoEstimadoAuto(null)
     if (!selectedId) return
     const matched = proposals.find((p) => p.id === selectedId)
     if (matched) {
@@ -161,6 +173,21 @@ export function ProjectFormDialog({
       if (valorContratado === '' && matched.valor) setValorContratado(matched.valor)
       if (!nome && matched.descricao) setNome(matched.descricao)
     }
+
+    // Custo estimado automático: Σ (total do item ÷ markup vigente da precificação).
+    // Nunca trava o salvamento; só pré-preenche quando o campo não foi digitado.
+    const pedido = ++pedidoCustoEstimadoRef.current
+    calcularCustoEstimadoDeProposta(selectedId)
+      .then((res) => {
+        if (pedido !== pedidoCustoEstimadoRef.current || !res) return
+        setCustoEstimadoAuto(res)
+        // Sobrescreve sem risco: só roda quando o campo NÃO foi digitado à mão
+        // (valor atual, se existir, é auto-preenchimento de proposta anterior).
+        if (!orcamentoPrevistoManualRef.current) {
+          setOrcamentoPrevisto(res.custoTotal)
+        }
+      })
+      .catch((err) => console.warn('Erro ao calcular custo estimado da proposta:', err))
   }
 
   // Ao selecionar OS, auto-preencher cliente
@@ -208,6 +235,15 @@ export function ProjectFormDialog({
         ordem_servico: ordemServicoId || undefined,
         responsavel: responsavelId || undefined,
         observacoes: observacoes.trim(),
+      }
+
+      // Snapshot do custo estimado no momento da CRIAÇÃO: desdobramento por
+      // produtos e serviços conforme markups vigentes. Só entra quando o valor
+      // não foi digitado manualmente. Em EDIÇÃO não recalcula (snapshot).
+      if (!projectToEdit && custoEstimadoAuto && !orcamentoPrevistoManualRef.current) {
+        payload.orcamento_materiais_previsto = custoEstimadoAuto.custoProdutos
+        payload.orcamento_mo_previsto = custoEstimadoAuto.custoServicos
+        payload.orcamento_previsto = custoEstimadoAuto.custoTotal
       }
 
       let saved: ProjectModel
@@ -385,14 +421,35 @@ export function ProjectFormDialog({
                 min="0"
                 placeholder="0,00"
                 value={orcamentoPrevisto}
-                onChange={(e) =>
+                onChange={(e) => {
+                  // Digitação manual vence: trava o auto-preenchimento e o
+                  // snapshot automático do custo estimado.
+                  orcamentoPrevistoManualRef.current = true
                   setOrcamentoPrevisto(e.target.value === '' ? '' : Number(e.target.value))
-                }
+                }}
                 className="h-9 text-xs font-mono font-bold"
               />
               <span className="text-[10px] text-slate-400">
                 Teto de gastos esperado para materiais, frete e mão de obra.
               </span>
+              {custoEstimadoAuto && (
+                <span className="block text-[10px] text-teal-700">
+                  Calculado da proposta vinculada: materiais{' '}
+                  {custoEstimadoAuto.custoProdutos.toLocaleString('pt-BR', {
+                    style: 'currency',
+                    currency: 'BRL',
+                  })}{' '}
+                  + mão de obra{' '}
+                  {custoEstimadoAuto.custoServicos.toLocaleString('pt-BR', {
+                    style: 'currency',
+                    currency: 'BRL',
+                  })}
+                  {custoEstimadoAuto.itensSemMarkup > 0
+                    ? ` (${custoEstimadoAuto.itensSemMarkup} sem markup entraram pelo próprio valor)`
+                    : ''}
+                  .
+                </span>
+              )}
             </div>
 
             <div className="space-y-1">

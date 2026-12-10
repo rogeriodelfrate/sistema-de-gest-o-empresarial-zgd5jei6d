@@ -5,6 +5,7 @@ import {
   calculateResultingMarkup,
 } from '@/services/pricingService'
 import { DEFAULT_PRODUTOS_COMPONENTS, DEFAULT_SERVICOS_COMPONENTS } from '@/services/pricingService'
+import pb from '@/lib/pocketbase/client'
 
 /**
  * AUTOMAÇÃO DO CONTROLE DE OBRAS — Custo estimado de execução.

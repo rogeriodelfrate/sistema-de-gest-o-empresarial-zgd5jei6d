@@ -15,6 +15,7 @@ import {
 } from '@/types/erp'
 import { calculateHaversineDistance } from './geolocationService'
 import { calculateVehiclesConsumption } from './vehicleFleetService'
+import { calcularCustoEstimadoDeProposta } from '@/lib/custoEstimadoObra'
 
 export interface ProjectSummary {
   projeto: ProjectModel
@@ -640,8 +641,25 @@ export async function generateProjectForAcceptedProposal(
       }
     }
 
-    // 2. Calcular custos estimados (materiais + mão de obra padrão)
-    const estimate = await calculateEstimatedCostForProposal(proposal)
+    // 2. Calcular custos estimados: Σ (total do item ÷ markup vigente da
+    //    precificação) — SNAPSHOT no momento do vínculo, produtos × serviços.
+    //    Fallback: estimativa pré-existente (custo unitário + equipe padrão)
+    //    quando a proposta não tem orçamento de origem com itens utilizáveis.
+    const baseEstimate = await calculateEstimatedCostForProposal(proposal)
+    let orcamentoPrevisto = baseEstimate.custoTotalEstimado
+    let orcamentoMateriais = baseEstimate.custoMateriaisPrevisto
+    let orcamentoMo = baseEstimate.custoMoPrevisto
+    try {
+      const custoMarkup = await calcularCustoEstimadoDeProposta(proposal.id)
+      if (custoMarkup && (custoMarkup.custoTotal > 0 || custoMarkup.itensAvaliados > 0)) {
+        orcamentoPrevisto = custoMarkup.custoTotal
+        orcamentoMateriais = custoMarkup.custoProdutos
+        orcamentoMo = custoMarkup.custoServicos
+      }
+    } catch (err) {
+      console.warn('Custo estimado por markup indisponível; usando estimativa padrão:', err)
+    }
+    const estimate = { ...baseEstimate }
 
     // 3. Datas previstas
     const today = new Date().toISOString().slice(0, 10)
@@ -666,14 +684,14 @@ export async function generateProjectForAcceptedProposal(
         origem: 'Proposta',
         proposta: proposal.id,
         valor_contratado: Number(proposal.valor) || 0,
-        orcamento_previsto: estimate.custoTotalEstimado,
-        orcamento_materiais_previsto: estimate.custoMateriaisPrevisto,
-        orcamento_mo_previsto: estimate.custoMoPrevisto,
+        orcamento_previsto: orcamentoPrevisto,
+        orcamento_materiais_previsto: orcamentoMateriais,
+        orcamento_mo_previsto: orcamentoMo,
         prazo_dias_previsto: estimate.prazoDias,
         data_inicio_prevista: dataInicioPrevista,
         data_fim_prevista: dataFimPrevista,
         responsavel: proposal.vendedor || userId || undefined,
-        observacoes: `Custo previsto: ${formatCurrency(estimate.custoTotalEstimado)} (Materiais: ${formatCurrency(estimate.custoMateriaisPrevisto)} + Equipe padrão: ${formatCurrency(estimate.custoMoPrevisto)} por ${estimate.prazoDias} dias).`,
+        observacoes: `Custo previsto: ${formatCurrency(orcamentoPrevisto)} (Materiais: ${formatCurrency(orcamentoMateriais)} + Equipe padrão: ${formatCurrency(orcamentoMo)} por ${estimate.prazoDias} dias).`,
       },
       userId,
     )
@@ -682,7 +700,7 @@ export async function generateProjectForAcceptedProposal(
       generated: true,
       alreadyExisted: false,
       project: createdProject,
-      message: `Projeto ${createdProject.codigo || ''} gerado automaticamente com orçamento previsto de ${formatCurrency(estimate.custoTotalEstimado)}.`,
+      message: `Projeto ${createdProject.codigo || ''} gerado automaticamente com orçamento previsto de ${formatCurrency(orcamentoPrevisto)}.`,
     }
   } catch (err: any) {
     console.error('Erro ao gerar projeto automático para proposta:', err)
