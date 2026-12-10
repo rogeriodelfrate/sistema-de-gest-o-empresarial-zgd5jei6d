@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Trash2 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import {
@@ -16,7 +16,6 @@ import {
   FileText,
   Package,
   Wrench,
-  ExternalLink,
   PlusCircle,
   Calendar,
   AlertCircle,
@@ -25,9 +24,13 @@ import {
   Building2,
   CheckCircle2,
   XCircle,
-  Clock,
+  Ban,
 } from 'lucide-react'
-import { accountingService, type ProcessedInvoiceItem } from '@/services/accountingService'
+import { accountingService } from '@/services/accountingService'
+import {
+  carregarNotasDaCompetencia,
+  type NotaContabilRow,
+} from '@/services/notasFiscaisContabilidadeService'
 import type { AccountingInvoiceModel } from '@/types/erp'
 
 interface ProcessedInvoicesModalProps {
@@ -36,7 +39,6 @@ interface ProcessedInvoicesModalProps {
   competencia: string // YYYY-MM
   labelMes: string // Ex: Outubro/2026
   existingManualEntries?: AccountingInvoiceModel[]
-  onLancamentoCriado?: () => void
   onRequestCreateManualFromProcessed?: (item: {
     tipo: 'produto' | 'servico'
     numeroNota: string
@@ -49,6 +51,16 @@ interface ProcessedInvoicesModalProps {
   onManualDeleted?: () => void
 }
 
+/**
+ * Modal "Notas do Mês" da pasta mensal da Contabilidade.
+ *
+ * FONTE DIRETA (decisão do usuário): as notas fiscais vêm ao vivo da coleção
+ * `invoices` (notasFiscaisContabilidadeService) — sem camada derivada e sem
+ * cache: a leitura é refeita A CADA ABERTURA do modal, então emissões e
+ * cancelamentos novos aparecem sem passos extras. Seções: NFS-e vivas,
+ * NF-e vivas, Canceladas (própria, riscadas, sem somar) e Manuais
+ * (lançamentos 001–006, 35, 37... — ainda lidos de accounting_invoices).
+ */
 export function ProcessedInvoicesModal({
   open,
   onOpenChange,
@@ -61,105 +73,122 @@ export function ProcessedInvoicesModal({
 }: ProcessedInvoicesModalProps) {
   const [loading, setLoading] = useState(false)
   const { toast } = useToast()
-  const [deletingInvoice, setDeletingInvoice] = useState<ProcessedInvoiceItem | null>(null)
+  const [deletingInvoice, setDeletingInvoice] = useState<
+    ((NotaContabilRow | AccountingInvoiceModel) & { origem: 'sistema' | 'manual' }) | null
+  >(null)
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [invoices, setInvoices] = useState<ProcessedInvoiceItem[]>([])
+  const [notas, setNotas] = useState<
+    ReturnType<typeof carregarNotasDaCompetencia> extends Promise<infer R> ? R : never
+  >({
+    competencia: '',
+    servicosVivas: [],
+    produtosVivas: [],
+    canceladas: [],
+    totalServicos: 0,
+    totalProdutos: 0,
+    totalGeral: 0,
+  })
+  const [manuais, setManuais] = useState<AccountingInvoiceModel[]>([])
   const [filtroTipo, setFiltroTipo] = useState<'todos' | 'produto' | 'servico'>('todos')
   const [buscaTexto, setBuscaTexto] = useState('')
 
+  const carregar = useCallback(async () => {
+    if (!competencia) return
+    setLoading(true)
+    try {
+      const [pasta, manuaisDoMes] = await Promise.all([
+        carregarNotasDaCompetencia(competencia),
+        // Lançamentos manuais continuam na fonte que sempre estiveram.
+        accountingService
+          .listAll({ competencia, tipo: undefined })
+          .then((l) => l.filter((x) => x.origem_lancamento === 'manual')),
+      ])
+      setNotas(pasta)
+      setManuais(manuaisDoMes)
+    } catch (err) {
+      console.error('Erro ao listar notas processadas do mês:', err)
+      setNotas({
+        competencia,
+        servicosVivas: [],
+        produtosVivas: [],
+        canceladas: [],
+        totalServicos: 0,
+        totalProdutos: 0,
+        totalGeral: 0,
+      })
+      setManuais([])
+    } finally {
+      setLoading(false)
+    }
+  }, [competencia])
+
+  // Leitura VIVA a cada abertura (e a cada troca de competência).
   useEffect(() => {
     if (!open || !competencia) return
+    carregar()
+  }, [open, competencia, carregar])
 
-    let isMounted = true
-    setLoading(true)
-
-    accountingService
-      .listProcessedInvoicesForMonth(competencia)
-      .then((data) => {
-        if (isMounted) {
-          setInvoices(data)
-        }
-      })
-      .catch((err) => {
-        console.error('Erro ao listar notas processadas do mês:', err)
-        if (isMounted) setInvoices([])
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false)
-      })
-
-    return () => {
-      isMounted = false
-    }
-  }, [open, competencia])
-
-  // Identifica se uma nota processada já tem lançamento manual equivalente
-  // (mesmo número ou mesma fatura mencionada nas observações/número)
-  const hasManualMatch = (inv: ProcessedInvoiceItem): boolean => {
-    // Se a nota já é de origem manual, ela já é o próprio lançamento manual
-    if (inv.origem === 'manual') return true
-
-    const numLimpo = inv.numero.trim().toLowerCase()
-    const numProvLimpo = (inv.numeroProvedor || '').trim().toLowerCase()
-    const numOficialLimpo = (inv.numeroOficial || '').trim().toLowerCase()
-    const numRpsLimpo = (inv.numeroRps || '').trim().toLowerCase()
-
-    return existingManualEntries.some((manual) => {
+  const hasManualMatch = (n: NotaContabilRow): boolean => {
+    const numLimpo = n.numero_nota.trim().toLowerCase()
+    if (!numLimpo) return false
+    return manuais.some((manual) => {
       const mNum = (manual.numero_nota || '').trim().toLowerCase()
       const mObs = (manual.observacao || '').trim().toLowerCase()
       if (!mNum && !mObs) return false
-
-      if (numLimpo && (mNum.includes(numLimpo) || mObs.includes(numLimpo))) return true
-      if (numProvLimpo && (mNum.includes(numProvLimpo) || mObs.includes(numProvLimpo))) return true
-      if (numOficialLimpo && (mNum.includes(numOficialLimpo) || mObs.includes(numOficialLimpo)))
-        return true
-      if (numRpsLimpo && (mNum.includes(numRpsLimpo) || mObs.includes(numRpsLimpo))) return true
-      return false
+      return mNum.includes(numLimpo) || mObs.includes(numLimpo)
     })
   }
 
-  const filteredInvoices = invoices.filter((inv) => {
-    if (filtroTipo !== 'todos' && inv.tipo !== filtroTipo) return false
+  const combinaBusca = (texto: string): boolean => {
     if (!buscaTexto.trim()) return true
     const term = buscaTexto.toLowerCase().trim()
-    const matchCliente = inv.clienteNome.toLowerCase().includes(term)
-    const matchNumero = inv.numero.toLowerCase().includes(term)
-    const matchOficial = (inv.numeroOficial || '').toLowerCase().includes(term)
-    const matchProvedor = (inv.numeroProvedor || '').toLowerCase().includes(term)
-    const matchRps = (inv.numeroRps || '').toLowerCase().includes(term)
-    const matchObs = (inv.observacoes || '').toLowerCase().includes(term)
-    return matchCliente || matchNumero || matchOficial || matchProvedor || matchRps || matchObs
+    return texto.toLowerCase().includes(term)
+  }
+
+  const servicos = notas.servicosVivas.filter(
+    (n) =>
+      filtroTipo !== 'produto' && combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura}`),
+  )
+  const produtos = notas.produtosVivas.filter(
+    (n) =>
+      filtroTipo !== 'servico' && combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura}`),
+  )
+  const canceladas = notas.canceladas.filter((n) =>
+    filtroTipo === 'todos' || filtroTipo === n.tipo
+      ? combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura} ${n.motivo}`)
+      : false,
+  )
+  const manuaisFiltrados = manuais.filter((m) => {
+    if (filtroTipo !== 'todos' && (m.tipo === 'produto' ? 'produto' : 'servico') !== filtroTipo)
+      return false
+    return combinaBusca(`${m.cliente} ${m.numero_nota} ${m.observacao}`)
   })
 
-  const totalGeral = filteredInvoices.reduce((acc, i) => acc + i.valor, 0)
-  const totalProdutos = filteredInvoices
-    .filter((i) => i.tipo === 'produto')
-    .reduce((acc, i) => acc + i.valor, 0)
-  const totalServicos = filteredInvoices
-    .filter((i) => i.tipo === 'servico')
-    .reduce((acc, i) => acc + i.valor, 0)
+  // TOTAIS DO MÊS: só as notas VIVAS (canceladas não somam — seção própria).
+  const totalGeral = notas.totalGeral
+  const totalServicos = notas.totalServicos
+  const totalProdutos = notas.totalProdutos
+  const totalManuais = manuais
+    .filter((m) => m.origem_lancamento === 'manual')
+    .reduce((acc, m) => acc + (Number(m.valor_total) || 0), 0)
 
-  const handleLancarNoResumo = (inv: ProcessedInvoiceItem) => {
+  const handleLancarNoResumo = (n: NotaContabilRow) => {
     if (!onRequestCreateManualFromProcessed) return
-
-    // Monta número representativo (oficial/RPS ou o número REC)
-    const numRef = inv.numeroOficial || inv.numeroRps || inv.numeroProvedor || inv.numero
-    const obsRef = `Importado da consulta do sistema (${inv.numero}${
-      inv.numeroProvedor ? ` - ref: ${inv.numeroProvedor}` : ''
-    }${inv.provedor ? ` - ${inv.provedor}` : ''})`
-
+    const obsRef = `Importado da consulta do sistema (${n.numero_nota}${
+      n.numero_fatura ? ` - ref: ${n.numero_fatura}` : ''
+    })`
     onRequestCreateManualFromProcessed({
-      tipo: inv.tipo,
-      numeroNota: numRef,
-      cliente: inv.clienteNome,
-      valor: inv.valor,
-      dataEmissao: inv.dataEmissao || `${competencia}-01`,
+      tipo: n.tipo,
+      numeroNota: n.numero_nota,
+      cliente: n.cliente,
+      valor: n.valor_total,
+      dataEmissao: n.data_emissao || `${competencia}-01`,
       observacao: obsRef,
     })
   }
 
-  // Exclui um lançamento manual da Contabilidade (nunca notas do sistema)
+  // Exclui um lançamento manual da Contabilidade (nunca notas do sistema).
   const handleDeleteManual = async () => {
     if (!deletingInvoice || deletingInvoice.origem !== 'manual') return
     setDeleting(true)
@@ -167,14 +196,12 @@ export function ProcessedInvoicesModal({
       await accountingService.delete(deletingInvoice.id)
       toast({
         title: 'Lançamento excluído',
-        description: `Nota nº ${deletingInvoice.numero.replace('NF ', '')} foi removida da base contábil.`,
+        description: `Nota nº ${String(deletingInvoice.numero_nota || '').replace('NF ', '')} foi removida da base contábil.`,
       })
       setIsDeleteConfirmOpen(false)
       setDeletingInvoice(null)
-      // Reconsulta a competência para atualizar a lista do modal
-      const data = await accountingService.listProcessedInvoicesForMonth(competencia)
-      setInvoices(data)
-      // Notifica a página para recalcular resumo mês a mês e RBT12 sem recarregar
+      // Reconsulta AO VIVO a competência para atualizar a lista do modal.
+      await carregar()
       onManualDeleted?.()
     } catch (err: any) {
       console.error('Erro ao excluir lançamento manual:', err)
@@ -188,25 +215,8 @@ export function ProcessedInvoicesModal({
     }
   }
 
-  const renderOrigemBadge = (origem: 'sistema' | 'manual') => {
-    if (origem === 'sistema') {
-      return (
-        <Badge className="bg-purple-100 text-purple-800 border-purple-200 text-[10px] sm:text-[11px] gap-1 font-semibold">
-          <FileCheck2 className="h-3 w-3 text-purple-600" />
-          Emitida pelo sistema
-        </Badge>
-      )
-    }
-    return (
-      <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] sm:text-[11px] gap-1 font-semibold">
-        <FileText className="h-3 w-3 text-amber-700" />
-        Lançamento manual
-      </Badge>
-    )
-  }
-
-  const renderStatusBadge = (status: string, origem: 'sistema' | 'manual') => {
-    if (origem === 'manual') {
+  const renderStatusBadge = (n: NotaContabilRow, manual = false) => {
+    if (manual) {
       return (
         <Badge
           variant="outline"
@@ -217,17 +227,7 @@ export function ProcessedInvoicesModal({
         </Badge>
       )
     }
-
-    const s = (status || '').toLowerCase()
-    if (s === 'emitida' || s === 'autorizada' || s === 'autorizado') {
-      return (
-        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[11px] gap-1 font-semibold">
-          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-          Emitida
-        </Badge>
-      )
-    }
-    if (s === 'cancelada' || s === 'cancelado') {
+    if (n.cancelada) {
       return (
         <Badge
           variant="outline"
@@ -238,21 +238,16 @@ export function ProcessedInvoicesModal({
         </Badge>
       )
     }
-    if (s === 'paga' || s === 'pago') {
-      return (
-        <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-[11px] gap-1 font-semibold">
-          <CheckCircle2 className="h-3 w-3 text-blue-600" />
-          Paga
-        </Badge>
-      )
-    }
     return (
-      <Badge variant="outline" className="text-slate-600 text-[11px] gap-1">
-        <Clock className="h-3 w-3 text-slate-400" />
-        {status || 'Pendente'}
+      <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[11px] gap-1 font-semibold">
+        <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+        Emitida
       </Badge>
     )
   }
+
+  const totalFiltrado =
+    servicos.length + produtos.length + canceladas.length + manuaisFiltrados.length
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -266,12 +261,12 @@ export function ProcessedInvoicesModal({
                 </div>
                 <div>
                   <DialogTitle className="text-lg sm:text-xl font-bold text-slate-900">
-                    Notas Processadas e Lançamentos
+                    Notas do Mês
                   </DialogTitle>
                   <DialogDescription className="text-xs text-slate-500 mt-0.5">
                     Competência:{' '}
                     <strong className="text-slate-800 font-semibold">{labelMes}</strong> (
-                    {competencia}) — Notas emitidas pelo sistema e lançamentos manuais do mês
+                    {competencia}) — leitura direta das notas fiscais emitidas, atualizada ao vivo
                   </DialogDescription>
                 </div>
               </div>
@@ -284,17 +279,18 @@ export function ProcessedInvoicesModal({
           </div>
         </DialogHeader>
 
-        {/* RESUMO RÁPIDO DO MÊS */}
+        {/* RESUMO RÁPIDO DO MÊS — vivas apenas; canceladas não somam */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-2">
           <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3">
             <span className="text-[11px] uppercase font-semibold text-slate-500">
-              Total Emitido
+              Total do Mês (vivas)
             </span>
             <div className="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">
               {accountingService.formatBRL(totalGeral)}
             </div>
             <span className="text-[10px] text-slate-500">
-              {filteredInvoices.length} nota(s) encontrada(s)
+              {servicos.length + produtos.length} nota(s) viva(s)
+              {canceladas.length > 0 && ` · ${canceladas.length} cancelada(s) fora do total`}
             </span>
           </div>
 
@@ -306,7 +302,7 @@ export function ProcessedInvoicesModal({
               {accountingService.formatBRL(totalServicos)}
             </div>
             <span className="text-[10px] text-blue-600/80">
-              {filteredInvoices.filter((i) => i.tipo === 'servico').length} nota(s)
+              {notas.servicosVivas.length} nota(s)
             </span>
           </div>
 
@@ -318,10 +314,18 @@ export function ProcessedInvoicesModal({
               {accountingService.formatBRL(totalProdutos)}
             </div>
             <span className="text-[10px] text-emerald-600/80">
-              {filteredInvoices.filter((i) => i.tipo === 'produto').length} nota(s)
+              {notas.produtosVivas.length} nota(s)
             </span>
           </div>
         </div>
+
+        {manuais.length > 0 && (
+          <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            {manuais.length} lançamento(s) manual(is) deste mês somam{' '}
+            <strong>{accountingService.formatBRL(totalManuais)}</strong> no resumo contábil (Card 2)
+            — listados na seção própria abaixo.
+          </div>
+        )}
 
         {/* FILTROS E BUSCA */}
         <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between pt-1">
@@ -329,10 +333,11 @@ export function ProcessedInvoicesModal({
             <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"
-              placeholder="Buscar por cliente, número ou ref..."
+              placeholder="Buscar por cliente, número ou motivo..."
               value={buscaTexto}
               onChange={(e) => setBuscaTexto(e.target.value)}
               className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              aria-label="Buscar notas por cliente, número ou motivo"
             />
           </div>
           <div className="flex items-center gap-1 border border-slate-200 p-0.5 rounded-lg bg-slate-50 shrink-0">
@@ -345,7 +350,7 @@ export function ProcessedInvoicesModal({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Todas ({invoices.length})
+              Todas
             </button>
             <button
               type="button"
@@ -356,7 +361,7 @@ export function ProcessedInvoicesModal({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Serviços ({invoices.filter((i) => i.tipo === 'servico').length})
+              Serviços
             </button>
             <button
               type="button"
@@ -367,7 +372,7 @@ export function ProcessedInvoicesModal({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Produtos ({invoices.filter((i) => i.tipo === 'produto').length})
+              Produtos
             </button>
           </div>
         </div>
@@ -377,212 +382,186 @@ export function ProcessedInvoicesModal({
           {loading ? (
             <div className="py-12 flex flex-col items-center justify-center text-slate-500 gap-2">
               <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
-              <span className="text-xs">Consultando notas processadas no faturamento...</span>
+              <span className="text-xs">Consultando notas fiscais do mês...</span>
             </div>
-          ) : invoices.length === 0 ? (
+          ) : totalFiltrado === 0 ? (
             <div className="py-12 px-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 flex flex-col items-center justify-center text-center">
               <div className="p-3 bg-slate-100 rounded-full text-slate-400 mb-2">
                 <FileText className="h-6 w-6" />
               </div>
               <h4 className="font-semibold text-slate-800 text-sm">
-                Nenhuma nota fiscal ou lançamento manual neste mês
+                Nenhuma nota fiscal neste mês
               </h4>
               <p className="text-xs text-slate-500 mt-1 max-w-md">
-                Não constam notas fiscais emitidas no sistema nem lançamentos manuais registrados
-                para a competência <strong className="text-slate-700">{labelMes}</strong>.
+                Não constam notas fiscais emitidas nem lançamentos manuais registrados para a
+                competência <strong className="text-slate-700">{labelMes}</strong>.
               </p>
             </div>
-          ) : filteredInvoices.length === 0 ? (
-            <div className="py-8 px-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
-              Nenhuma nota corresponde aos filtros selecionados.
-            </div>
           ) : (
-            <div className="space-y-2.5">
-              {filteredInvoices.map((inv) => {
-                const isManual = inv.origem === 'manual'
-                const lancadaNoResumo = hasManualMatch(inv)
-                const isServico = inv.tipo === 'servico'
-
-                return (
-                  <div
-                    key={`${inv.origem}-${inv.id}`}
-                    className="p-3.5 bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl transition-all shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3"
-                  >
-                    {/* ESQUERDA: IDENTIFICAÇÃO E CLIENTE */}
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-sm text-slate-900 tracking-tight">
-                          {inv.numero}
-                        </span>
-
-                        {inv.semNumeroNfse && (
-                          <Badge
-                            variant="outline"
-                            className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] font-semibold"
-                          >
-                            Sem número oficial da NFS-e
-                          </Badge>
-                        )}
-
-                        {renderOrigemBadge(inv.origem)}
-
-                        <Badge
-                          variant="outline"
-                          className={
-                            isServico
-                              ? 'border-blue-300 bg-blue-50 text-blue-700 text-[11px] font-semibold'
-                              : 'border-emerald-300 bg-emerald-50 text-emerald-700 text-[11px] font-semibold'
-                          }
-                        >
-                          {isServico ? (
-                            <Wrench className="h-3 w-3 mr-1" />
-                          ) : (
-                            <Package className="h-3 w-3 mr-1" />
-                          )}
-                          {inv.tipoLabel}
-                        </Badge>
-
-                        {renderStatusBadge(inv.status, inv.origem)}
-
-                        {!isManual && lancadaNoResumo && (
-                          <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] gap-1 font-medium">
-                            <CheckCircle2 className="h-3 w-3 text-amber-700" />
-                            Já consta no resumo manual
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium truncate">
-                        <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">{inv.clienteNome}</span>
-                        {inv.clienteCnpjCpf && (
-                          <span className="text-slate-400 font-normal text-[11px]">
-                            ({inv.clienteCnpjCpf})
-                          </span>
-                        )}
-                      </div>
-
-                      {/* DETALHES DE NÚMERO / PROVEDOR / DATA / OBS */}
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                        {inv.dataEmissao && (
-                          <span className="flex items-center gap-1">
-                            <Calendar className="h-3 w-3 text-slate-400" />
-                            Emissão: {inv.dataEmissao.split('-').reverse().join('/')}
-                          </span>
-                        )}
-                        {inv.numeroOficial && (
-                          <span>
-                            NF Oficial:{' '}
-                            <strong className="text-slate-700 font-semibold">
-                              {inv.numeroOficial}
-                            </strong>
-                          </span>
-                        )}
-                        {inv.numeroRps && (
-                          <span>
-                            RPS:{' '}
-                            <strong className="text-slate-700 font-semibold">
-                              {inv.numeroRps}
-                            </strong>
-                          </span>
-                        )}
-                        {inv.numeroProvedor && (
-                          <span className="truncate max-w-[220px]" title={inv.numeroProvedor}>
-                            Ref Provedor: {inv.numeroProvedor}
-                          </span>
-                        )}
-                        {inv.provedor && inv.provedor !== 'manual' && (
-                          <span className="uppercase text-[10px] font-semibold text-slate-400">
-                            [{inv.provedor.replace('_', ' ')}]
-                          </span>
-                        )}
-                        {inv.observacoes && (
-                          <span
-                            className="text-slate-500 truncate max-w-md italic"
-                            title={inv.observacoes}
-                          >
-                            Obs: {inv.observacoes}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* DIREITA: VALOR E AÇÕES */}
-                    <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 shrink-0">
-                      <div className="text-left md:text-right">
-                        <span className="text-[10px] text-slate-400 block uppercase font-medium">
-                          Valor da Nota
-                        </span>
-                        <span className="text-base sm:text-lg font-bold text-slate-900">
-                          {accountingService.formatBRL(inv.valor)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        {inv.urlProvedor && (
-                          <a
-                            href={inv.urlProvedor}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors"
-                            title="Abrir DANFE / Espelho da nota"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                            <span className="hidden sm:inline">Ver DANFE</span>
-                          </a>
-                        )}
-
-                        {/* Atalho 'Lançar no Resumo' é exibido apenas para notas originadas do sistema */}
-                        {!isManual && onRequestCreateManualFromProcessed && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={lancadaNoResumo ? 'outline' : 'default'}
-                            onClick={() => handleLancarNoResumo(inv)}
-                            className={
-                              lancadaNoResumo
-                                ? 'h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-50'
-                                : 'h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-2xs'
-                            }
-                            title={
-                              lancadaNoResumo
-                                ? 'Esta nota já parece ter sido lançada, mas você pode lançar novamente se desejar'
-                                : 'Pré-preenche um lançamento no resumo da contabilidade a partir desta nota emitida'
-                            }
-                          >
-                            <PlusCircle className="h-3.5 w-3.5 mr-1" />
-                            {lancadaNoResumo ? 'Lançar Novamente' : 'Lançar no Resumo'}
-                          </Button>
-                        )}
-
-                        {isManual && canDelete && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setDeletingInvoice(inv)
-                              setIsDeleteConfirmOpen(true)
-                            }}
-                            disabled={deleting}
-                            className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
-                            title="Excluir este lançamento manual da Contabilidade"
-                          >
-                            <Trash2 className="h-3.5 w-3.5 mr-1" />
-                            Excluir
-                          </Button>
-                        )}
-
-                        {isManual && !canDelete && (
-                          <span className="text-[11px] font-medium text-slate-400 italic px-2 py-1">
-                            Já no resumo
-                          </span>
-                        )}
-                      </div>
-                    </div>
+            <div className="space-y-5">
+              {/* SEÇÃO: NFS-e VIVAS */}
+              {servicos.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-blue-700 mb-2 flex items-center gap-1.5">
+                    <Wrench className="h-3.5 w-3.5" /> NFS-e de Serviços ({servicos.length})
+                  </h4>
+                  <div className="space-y-2">
+                    {servicos.map((n) => (
+                      <LinhaNota
+                        key={n.id}
+                        nota={n}
+                        lancadaNoResumo={hasManualMatch(n)}
+                        onLancarNoResumo={handleLancarNoResumo}
+                        statusBadge={renderStatusBadge(n)}
+                      />
+                    ))}
                   </div>
-                )
-              })}
+                </div>
+              )}
+
+              {/* SEÇÃO: NF-e VIVAS */}
+              {produtos.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-emerald-700 mb-2 flex items-center gap-1.5">
+                    <Package className="h-3.5 w-3.5" /> NF-e de Materiais ({produtos.length})
+                  </h4>
+                  <div className="space-y-2">
+                    {produtos.map((n) => (
+                      <LinhaNota
+                        key={n.id}
+                        nota={n}
+                        lancadaNoResumo={hasManualMatch(n)}
+                        onLancarNoResumo={handleLancarNoResumo}
+                        statusBadge={renderStatusBadge(n)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* SEÇÃO PRÓPRIA: CANCELADAS — riscadas, NÃO somam ao total */}
+              {canceladas.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-red-700 mb-2 flex items-center gap-1.5">
+                    <Ban className="h-3.5 w-3.5" /> Notas Canceladas ({canceladas.length}) — fora
+                    dos totais
+                  </h4>
+                  <div className="space-y-2">
+                    {canceladas.map((n) => (
+                      <LinhaNota
+                        key={n.id}
+                        nota={n}
+                        lancadaNoResumo={false}
+                        onLancarNoResumo={undefined}
+                        statusBadge={renderStatusBadge(n)}
+                        riscada
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* SEÇÃO: MANUAIS (001–006, 35, 37...) — lidos de accounting_invoices */}
+              {manuaisFiltrados.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-amber-700 mb-2 flex items-center gap-1.5">
+                    <FileText className="h-3.5 w-3.5" /> Lançamentos Manuais (
+                    {manuaisFiltrados.length})
+                  </h4>
+                  <div className="space-y-2">
+                    {manuaisFiltrados.map((m) => {
+                      const numeroExib = m.numero_nota ? `NF ${m.numero_nota}` : 'S/N'
+                      return (
+                        <div
+                          key={m.id}
+                          className="p-3.5 bg-amber-50/40 border border-amber-200/70 hover:border-amber-300 rounded-xl transition-all shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1.5 flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-sm text-slate-900 tracking-tight">
+                                {numeroExib}
+                              </span>
+                              {renderStatusBadge(null, true)}
+                              <Badge
+                                variant="outline"
+                                className={
+                                  m.tipo === 'servico'
+                                    ? 'border-blue-300 bg-blue-50 text-blue-700 text-[11px] font-semibold'
+                                    : 'border-emerald-300 bg-emerald-50 text-emerald-700 text-[11px] font-semibold'
+                                }
+                              >
+                                {m.tipo === 'servico' ? (
+                                  <Wrench className="h-3 w-3 mr-1" />
+                                ) : (
+                                  <Package className="h-3 w-3 mr-1" />
+                                )}
+                                {m.tipo === 'servico' ? 'NFS-e Serviços' : 'NF-e Materiais'}
+                              </Badge>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium truncate">
+                              <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                              <span className="truncate">
+                                {m.cliente || 'Cliente não informado'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                              {m.data_emissao && (
+                                <span className="flex items-center gap-1">
+                                  <Calendar className="h-3 w-3 text-slate-400" />
+                                  Emissão:{' '}
+                                  {m.data_emissao
+                                    .split(' ')[0]
+                                    .split('T')[0]
+                                    .split('-')
+                                    .reverse()
+                                    .join('/')}
+                                </span>
+                              )}
+                              {m.observacao && (
+                                <span
+                                  className="text-slate-500 truncate max-w-md italic"
+                                  title={m.observacao}
+                                >
+                                  Obs: {m.observacao}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 shrink-0">
+                            <div className="text-left md:text-right">
+                              <span className="text-[10px] text-slate-400 block uppercase font-medium">
+                                Valor da Nota
+                              </span>
+                              <span className="text-base sm:text-lg font-bold text-slate-900">
+                                {accountingService.formatBRL(Number(m.valor_total) || 0)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {canDelete && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setDeletingInvoice({ ...m, origem: 'manual' })
+                                    setIsDeleteConfirmOpen(true)
+                                  }}
+                                  disabled={deleting}
+                                  className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
+                                  title="Excluir este lançamento manual da Contabilidade"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 mr-1" />
+                                  Excluir
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -592,8 +571,8 @@ export function ProcessedInvoicesModal({
           <div className="flex items-center gap-1.5">
             <AlertCircle className="h-3.5 w-3.5 text-slate-400 shrink-0" />
             <span>
-              Notas emitidas pelo sistema são somente leitura — nada é alterado nelas. Itens{' '}
-              <em>Lançamento manual</em> podem ser excluídos individualmente pelo botão "Excluir".
+              Leitura direta das notas fiscais (sempre atualizada ao vivo) — nada é alterado nelas.
+              Itens <em>Lançamento manual</em> podem ser excluídos pelo botão "Excluir".
             </span>
           </div>
           <Button
@@ -608,7 +587,7 @@ export function ProcessedInvoicesModal({
         </div>
       </DialogContent>
 
-      {/* MODAL: CONFIRMAÇÃO DE EXCLUSÃO DE LANÇAMENTO MANUAL (mesmo padrão da listagem da Contabilidade) */}
+      {/* MODAL: CONFIRMAÇÃO DE EXCLUSÃO DE LANÇAMENTO MANUAL */}
       <Dialog
         open={isDeleteConfirmOpen}
         onOpenChange={(next) => {
@@ -623,10 +602,12 @@ export function ProcessedInvoicesModal({
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-600 pt-2">
               Tem certeza que deseja remover o lançamento manual da nota fiscal nº{' '}
-              <strong>{deletingInvoice?.numero.replace('NF ', '')}</strong> (
-              {deletingInvoice?.tipoLabel}) no valor de{' '}
+              <strong>{String(deletingInvoice?.numero_nota || '').replace('NF ', '')}</strong> no
+              valor de{' '}
               <strong>
-                {deletingInvoice ? accountingService.formatBRL(deletingInvoice.valor) : ''}
+                {deletingInvoice
+                  ? accountingService.formatBRL(Number(deletingInvoice.valor_total) || 0)
+                  : ''}
               </strong>
               ?
               <br />
@@ -658,5 +639,111 @@ export function ProcessedInvoicesModal({
         </DialogContent>
       </Dialog>
     </Dialog>
+  )
+}
+
+function LinhaNota({
+  nota,
+  lancadaNoResumo,
+  onLancarNoResumo,
+  statusBadge,
+  riscada = false,
+}: {
+  nota: NotaContabilRow
+  lancadaNoResumo: boolean
+  onLancarNoResumo?: ((n: NotaContabilRow) => void) | undefined
+  statusBadge: React.ReactNode
+  riscada?: boolean
+}) {
+  return (
+    <div
+      className={`p-3.5 bg-white border rounded-xl transition-all shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+        riscada ? 'border-red-200 bg-red-50/40' : 'border-slate-200/90 hover:border-slate-300'
+      }`}
+    >
+      <div className="space-y-1.5 flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`font-bold text-sm tracking-tight ${
+              riscada ? 'text-red-700 line-through decoration-red-400' : 'text-slate-900'
+            }`}
+          >
+            {nota.numero_nota}
+          </span>
+          {statusBadge}
+          {nota.substitutiva && (
+            <Badge
+              variant="outline"
+              className="border-violet-300 bg-violet-50 text-violet-700 text-[10px] font-semibold"
+            >
+              Substitutiva
+            </Badge>
+          )}
+          {!riscada && lancadaNoResumo && (
+            <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] gap-1 font-medium">
+              <CheckCircle2 className="h-3 w-3 text-amber-700" />
+              Já consta no resumo manual
+            </Badge>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium truncate">
+          <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          <span className="truncate">{nota.cliente}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+          {nota.data_emissao && (
+            <span className="flex items-center gap-1">
+              <Calendar className="h-3 w-3 text-slate-400" />
+              Emissão: {nota.data_emissao.split('-').reverse().join('/')}
+            </span>
+          )}
+          {nota.numero_fatura && (
+            <span title={`Fatura comercial: ${nota.numero_fatura}`}>Ref: {nota.numero_fatura}</span>
+          )}
+          {riscada && nota.motivo && (
+            <span className="text-red-600 italic" title={nota.motivo}>
+              Motivo: {nota.motivo}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 shrink-0">
+        <div className="text-left md:text-right">
+          <span className="text-[10px] text-slate-400 block uppercase font-medium">
+            Valor da Nota
+          </span>
+          <span
+            className={`text-base sm:text-lg font-bold ${
+              riscada ? 'text-red-700 line-through decoration-red-400' : 'text-slate-900'
+            }`}
+          >
+            {accountingService.formatBRL(nota.valor_total)}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {!riscada && onLancarNoResumo && (
+            <Button
+              type="button"
+              size="sm"
+              variant={lancadaNoResumo ? 'outline' : 'default'}
+              onClick={() => onLancarNoResumo(nota)}
+              className={
+                lancadaNoResumo
+                  ? 'h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-50'
+                  : 'h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-2xs'
+              }
+              title={
+                lancadaNoResumo
+                  ? 'Esta nota já parece ter sido lançada, mas você pode lançar novamente se desejar'
+                  : 'Pré-preenche um lançamento no resumo da contabilidade a partir desta nota emitida'
+              }
+            >
+              <PlusCircle className="h-3.5 w-3.5 mr-1" />
+              {lancadaNoResumo ? 'Lançar Novamente' : 'Lançar no Resumo'}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }
