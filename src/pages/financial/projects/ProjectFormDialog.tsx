@@ -23,7 +23,7 @@ import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { Building2, Loader2, Calendar, DollarSign, UserCheck, FileText, Wrench } from 'lucide-react'
-import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import { CustomerPickerInline } from '@/components/customers/CustomerPickerInline'
 import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 
 interface ProjectFormDialogProps {
@@ -279,7 +279,15 @@ export function ProjectFormDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="font-semibold text-slate-700">Cliente</label>
-              <CustomerCombobox
+              {/* CustomerPickerInline DIRETO (sem portal): o caminho desktop do
+                  CustomerCombobox abre a lista via createPortal fora do DialogContent,
+                  e o RemoveScroll + FocusScope do Dialog Radix congelam rolagem e
+                  digitação da modal inteira (print do usuário: dropdown com 57
+                  clientes capturando o toque da tela). O picker inline vive no fluxo
+                  DOM do formulário, sem portal e sem conflito de foco, e funciona
+                  igual em celular e desktop dentro desta modal. O CustomerCombobox
+                  compartilhado fica INTOCADO para as outras telas. */}
+              <CustomerPickerInline
                 customers={customers}
                 value={cliente}
                 onChange={(val) => {
