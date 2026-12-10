@@ -378,7 +378,8 @@ export default function AccountingPage() {
       vivas: doMes(notas.vivas || []),
       canceladas: doMes(notas.canceladas || []),
       // Lançamentos manuais da competência (campo data_emissao AAAA-MM-DD é a
-      // competência do lançamento) — seção própria, NÃO somam aos totais.
+      // competência do lançamento) — seção própria destacada, mas SOMAM ao
+      // faturamento (nota emitida fora do sistema por indisponibilidade).
       manuais: (notas.manuais || []).filter(
         (r) => (r.data_emissao || '').slice(0, 7) === competenciaSelecionada,
       ),
@@ -387,6 +388,7 @@ export default function AccountingPage() {
 
   // Gera e baixa o .xlsx (Excel de verdade, células reais) do mês selecionado,
   // agora com a LISTAGEM DIRETA das notas (número oficial, valor, destinatário, emissão).
+  // Manuais entram em seção própria e SOMAM ao total geral uma única vez.
   const handleGerarExcel = () => {
     const paraLinha = (r: NotaContabilRow): ContabCsvLinha => ({
       numero: r.numero_nota,
@@ -402,6 +404,10 @@ export default function AccountingPage() {
       competencia: competenciaSelecionada,
       label: labelMesSelecionado,
       autorizadas: notasDoMes.vivas.map(paraLinha),
+      manuais: notasDoMes.manuais.map((r) => ({
+        ...paraLinha(r),
+        situacao: 'Lançamento manual',
+      })),
       canceladas: notasDoMes.canceladas.map(paraLinha),
     })
   }
@@ -523,22 +529,35 @@ export default function AccountingPage() {
         porCompetencia.set(comp, atual)
       })
     }
-    acumular(notas.vivas || []) // canceladas NÃO acumulam — ficam fora por construction
-    // por construção
+    acumular(notas.vivas || []) // canceladas NÃO acumulam — ficam fora por construção
+
+    // Lançamentos manuais SOMAM ao faturamento (emissão feita fora do sistema por
+    // indisponibilidade — decisão do usuário), mas contam UMA ÚNICA vez: entram
+    // na soma do mês via manuaisPorComp, nunca na lista de vivas da listagem.
+    const manuaisPorComp = new Map<string, { prod: number; serv: number; qtd: number }>()
+    ;(notas.manuais || []).forEach((r) => {
+      const comp = (r.data_emissao || '').slice(0, 7)
+      if (!comp) return
+      const atual = manuaisPorComp.get(comp) || { prod: 0, serv: 0, qtd: 0 }
+      if (r.tipo === 'produto') atual.prod += r.valor_total || 0
+      else atual.serv += r.valor_total || 0
+      atual.qtd += 1
+      manuaisPorComp.set(comp, atual)
+    })
 
     return resumoMeses.map((m) => {
       const agg = porCompetencia.get(m.competencia) || { prod: 0, serv: 0, qtd: 0 }
-      const totalGeral = agg.prod + agg.serv
+      const manuais = manuaisPorComp.get(m.competencia) || { prod: 0, serv: 0, qtd: 0 }
       return {
         competencia: m.competencia,
         label: m.label,
         mes: m.mes,
         ano: m.ano,
-        totalProdutos: agg.prod,
-        totalServicos: agg.serv,
-        totalGeral,
-        quantidadeNotas: agg.qtd,
-        semLancamento: agg.qtd === 0,
+        totalProdutos: agg.prod + manuais.prod,
+        totalServicos: agg.serv + manuais.serv,
+        totalGeral: agg.prod + agg.serv + manuais.prod + manuais.serv,
+        quantidadeNotas: agg.qtd + manuais.qtd,
+        semLancamento: agg.qtd === 0 && manuais.qtd === 0,
       }
     })
   }, [resumoMeses, notas])
@@ -1032,7 +1051,8 @@ export default function AccountingPage() {
             </div>
 
             {/* SEÇÃO: NOTAS MANUAIS (lançamentos origem_lancamento='manual' —
-                seção PRÓPRIA, fora da listagem de notas e sem somar) */}
+                seção PRÓPRIA destacada, fora da listagem de notas automáticas,
+                mas SOMAM ao faturamento — nota emitida fora do sistema) */}
             <div className="rounded-xl border border-amber-200 bg-white p-3">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
@@ -1041,7 +1061,7 @@ export default function AccountingPage() {
                     Notas manuais — {labelMesSelecionado}
                   </span>
                   <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-300">
-                    {notasDoMes.manuais.length} lançamento(s) — NÃO somam ao faturamento
+                    {notasDoMes.manuais.length} lançamento(s) — somam ao faturamento
                   </Badge>
                 </div>
                 <span className="text-sm font-bold text-amber-800">

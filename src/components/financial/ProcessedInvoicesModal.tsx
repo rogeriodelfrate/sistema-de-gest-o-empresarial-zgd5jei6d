@@ -167,13 +167,21 @@ export function ProcessedInvoicesModal({
     return combinaBusca(`${m.cliente} ${m.numero_nota} ${m.observacao}`)
   })
 
-  // TOTAIS DO MÊS: só as notas VIVAS (canceladas não somam — seção própria).
-  const totalGeral = notas.totalGeral
-  const totalServicos = notas.totalServicos
-  const totalProdutos = notas.totalProdutos
-  const totalManuais = manuais
-    .filter((m) => m.origem_lancamento === 'manual')
-    .reduce((acc, m) => acc + (Number(m.valor_total) || 0), 0)
+  // TOTAIS DO MÊS: notas VIVAS + lançamentos manuais (somam ao faturamento uma
+  // única vez, decisão do usuário); canceladas não somam — seção própria.
+  const manuaisPorTipo = manuais.reduce(
+    (acc, m) => {
+      const valor = Number(m.valor_total) || 0
+      if (m.tipo === 'produto') acc.prod += valor
+      else acc.serv += valor
+      return acc
+    },
+    { prod: 0, serv: 0 },
+  )
+  const totalManuais = manuaisPorTipo.prod + manuaisPorTipo.serv
+  const totalGeral = notas.totalGeral + totalManuais
+  const totalServicos = notas.totalServicos + manuaisPorTipo.serv
+  const totalProdutos = notas.totalProdutos + manuaisPorTipo.prod
 
   const handleLancarNoResumo = (n: NotaContabilRow) => {
     if (!onRequestCreateManualFromProcessed) return
@@ -281,17 +289,16 @@ export function ProcessedInvoicesModal({
           </div>
         </DialogHeader>
 
-        {/* RESUMO RÁPIDO DO MÊS — vivas apenas; canceladas não somam */}
+        {/* RESUMO RÁPIDO DO MÊS — vivas + manuais (somam); canceladas não somam */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-2">
           <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3">
-            <span className="text-[11px] uppercase font-semibold text-slate-500">
-              Total do Mês (vivas)
-            </span>
+            <span className="text-[11px] uppercase font-semibold text-slate-500">Total do Mês</span>
             <div className="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">
               {accountingService.formatBRL(totalGeral)}
             </div>
             <span className="text-[10px] text-slate-500">
-              {servicos.length + produtos.length} nota(s) viva(s)
+              {servicos.length + produtos.length} nota(s) emitida(s)
+              {manuais.length > 0 && ` · ${manuais.length} manual(is) inclusa(s)`}
               {canceladas.length > 0 && ` · ${canceladas.length} cancelada(s) fora do total`}
             </span>
           </div>
@@ -324,8 +331,8 @@ export function ProcessedInvoicesModal({
         {manuais.length > 0 && (
           <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
             {manuais.length} lançamento(s) manual(is) deste mês somam{' '}
-            <strong>{accountingService.formatBRL(totalManuais)}</strong> no resumo contábil (Card 2)
-            — listados na seção própria abaixo.
+            <strong>{accountingService.formatBRL(totalManuais)}</strong> no faturamento (já incluído
+            no Total do Mês acima e no Card 2 da pasta) — listados na seção própria abaixo.
           </div>
         )}
 

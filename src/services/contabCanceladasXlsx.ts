@@ -7,12 +7,14 @@
  *
  * Estrutura de conteúdo (v0.0.672 — grupos por tipo dentro de autorizadas):
  *   - linha 1: título com a competência;
- *   - linha 2: totais do período (autorizadas somam; canceladas NÃO somam);
+ *   - linha 2: totais do período (autorizadas + manuais somam; canceladas NÃO somam);
  *   - seção "NOTAS AUTORIZADAS (somam ao faturamento)" com cabeçalho próprio,
  *     agora em DOIS grupos com subtítulos e TOTAL cada:
  *       • "NOTAS DE SERVIÇO"  — autorizadas tipo=servico + TOTAL DO GRUPO;
  *       • "NOTAS DE PRODUTO"  — autorizadas tipo=produto + TOTAL DO GRUPO;
  *     e linha TOTAL AUTORIZADAS (serviço + produto) fechando a seção;
+ *   - seção "NOTAS MANUAIS (somam ao faturamento)" — lançamentos emitidos fora
+ *     do sistema (origem manual); entram no total geral UMA ÚNICA vez;
  *   - seção "NOTAS CANCELADAS (não somam)" com coluna extra de motivo,
  *     SEM linha de soma (canceladas nunca somam);
  *   - coluna Tipo sempre por extenso: Serviço / Produto / Serviço + Produto;
@@ -93,20 +95,26 @@ const fmtValor = (v: number): string => {
 }
 
 /**
- * Monta a worksheet "Contabilidade" com as duas seções — cada informação
- * em uma célula real (colunas A..G de verdade).
+ * Monta a worksheet "Contabilidade" com as seções — cada informação em uma
+ * célula real (colunas A..G de verdade).
  */
 export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
   const rows: CelulaPlanilha[][] = []
+  const manuais = mes.manuais ?? []
 
   // Linha 1 — título com a competência do seletor
   rows.push([negrito(`Contabilidade — Competência ${mes.label}`)])
 
-  // Linha 2 — totais do período (canceladas NÃO somam)
+  // Linha 2 — totais do período (manuais somam UMA vez; canceladas NÃO somam)
   const totalAut = somar(mes.autorizadas)
+  const totalManuais = somar(manuais)
   rows.push([
     negrito(
       `Total autorizadas: R$ ${fmtValor(totalAut)} | Qtde autorizadas: ${mes.autorizadas.length}` +
+        (manuais.length > 0
+          ? ` | Total manuais: R$ ${fmtValor(totalManuais)} | Qtde manuais: ${manuais.length}`
+          : '') +
+        ` | TOTAL DO MÊS (autorizadas + manuais): R$ ${fmtValor(totalAut + totalManuais)}` +
         ` | Total canceladas: R$ ${fmtValor(somar(mes.canceladas))} | Qtde canceladas: ${mes.canceladas.length}`,
     ),
   ])
@@ -165,7 +173,29 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
   }
   rows.push([])
 
-  // Seção 2 — canceladas (não somam)
+  // Seção 2 — manuais (somam ao faturamento UMA única vez, junto das autorizadas)
+  if (manuais.length > 0) {
+    rows.push([negrito('=== NOTAS MANUAIS (somam ao faturamento) ===')])
+    rows.push(HEAD_AUTORIZADAS)
+    for (const l of manuais) rows.push(celulasNota(l, false))
+    rows.push([
+      negrito('TOTAL NOTAS MANUAIS'),
+      texto(''),
+      texto(''),
+      texto(''),
+      { ...numero(totalManuais), negrito: true },
+    ])
+    rows.push([
+      negrito('TOTAL GERAL DO MÊS (autorizadas + manuais)'),
+      texto(''),
+      texto(''),
+      texto(''),
+      { ...numero(totalAut + totalManuais), negrito: true },
+    ])
+    rows.push([])
+  }
+
+  // Seção 3 — canceladas (não somam)
   rows.push([negrito('=== NOTAS CANCELADAS (não somam) ===')])
   rows.push(HEAD_CANCELADAS)
   if (mes.canceladas.length === 0) {

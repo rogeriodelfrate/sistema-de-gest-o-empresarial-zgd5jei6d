@@ -28,6 +28,8 @@ export interface ContabCsvMes {
   label: string // "Novembro/2026"
   autorizadas: ContabCsvLinha[]
   canceladas: ContabCsvLinha[]
+  /** Lançamentos manuais (emitidas fora do sistema) — SOMAM ao faturamento uma única vez */
+  manuais?: ContabCsvLinha[]
 }
 
 const escapeCell = (v: string): string => {
