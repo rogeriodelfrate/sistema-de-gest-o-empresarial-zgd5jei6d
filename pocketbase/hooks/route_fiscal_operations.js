@@ -249,6 +249,38 @@ routerAdd(
               .map((er) => (typeof er === 'string' ? er : er.mensagem || JSON.stringify(er)))
               .join('; ')
         }
+        // v0.0.1006: a RECUSA do órgão também fica registrada no histórico da nota
+        // (antes o 400 voltava ao front sem rastro na fatura — impossível auditar
+        // tentativas de cancelamento extemporâneo/recusadas pela SEFAZ/Prefeitura).
+        if (invoice) {
+          try {
+            let histRecusa = []
+            const rawHist = invoice.getString('historico_status')
+            if (rawHist) histRecusa = JSON.parse(rawHist)
+            if (!Array.isArray(histRecusa)) histRecusa = []
+            histRecusa.unshift({
+              data: new Date().toISOString(),
+              usuario: e.auth ? e.auth.id : 'sistema',
+              usuario_nome: e.auth
+                ? e.auth.getString('name') || e.auth.getString('email')
+                : 'Tentativa de cancelamento',
+              status_anterior: invoice.getString('status') || 'Emitida',
+              novo_status: invoice.getString('status') || 'Emitida',
+              situacao_provedor: 'recusado',
+              motivo:
+                'Tentativa de cancelamento RECUSADA pelo órgão (HTTP ' +
+                statusCode +
+                ', ref/chave ' +
+                targetCancelRef +
+                '): ' +
+                erroMsg,
+            })
+            invoice.set('historico_status', JSON.stringify(histRecusa.slice(0, 30)))
+            $app.save(invoice)
+          } catch (histErr) {
+            console.log('[CANCELAMENTO][RECUSA] falha ao registrar histórico: ' + String(histErr))
+          }
+        }
         return e.json(400, {
           ok: false,
           error: 'Focus NFe/SEFAZ recusou o cancelamento (HTTP ' + statusCode + '): ' + erroMsg,

@@ -349,6 +349,19 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
           if (entry?.data) dataTentativa = entry.data
         }
 
+        // v0.0.1006: registros RESGATADOS (v0.0.1002) têm a CHAVE de acesso de 44
+        // dígitos como referência. A Focus não conhece esses documentos (nota emitida
+        // por emissor externo), a consulta não devolve número e a linha ficava como
+        // "Sem nº emitido" — o fallback honesto é o número do próprio registro local
+        // (numero_nfe_oficial/numero), sem inventar dado.
+        const isChaveResgatada =
+          String(invoice.status || '') === 'Emitida' &&
+          !!String(invoice.provedor || '').trim() &&
+          /^\d{44}$/.test(ref)
+        const numeroLocalResgatada = isChaveResgatada
+          ? invoice.numero_nfe_oficial || invoice.numero || undefined
+          : undefined
+
         try {
           const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/consultar`, {
             method: 'GET',
@@ -368,16 +381,10 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             focusStatus === 'erro'
           const isCanc = focusStatus === 'cancelado' || focusStatus === 'cancelada'
 
-          // Nota RESGATADA (v0.0.1005): registro recriado por migration com status
-          // 'Emitida' + provedor + chave de acesso de 44 dígitos em numero_provedor.
-          // A consulta na Focus pode não devolver um status de autorização para ela,
-          // mas a chave de acesso é o identificador suficiente para o cancelamento
-          // (é exatamente o que a rota /cancelar envia ao provedor). Exceção: se a
-          // própria SEFAZ já reporta 'cancelado', a nota segue não-cancelável.
-          const isChaveResgatada =
-            String(invoice.status || '') === 'Emitida' &&
-            !!String(invoice.provedor || '').trim() &&
-            /^\d{44}$/.test(ref)
+          // Nota RESGATADA (v0.0.1005): ver isChaveResgatada calculado antes da
+          // consulta — a chave de 44 dígitos em numero_provedor é o identificador
+          // que a rota /cancelar envia ao provedor. Exceção: se a própria SEFAZ já
+          // reporta 'cancelado', a nota segue não-cancelável.
           const isAutFinal = isAut && !isCanc
           const isCancelavelFinal = (isAut || isChaveResgatada) && !isCanc
 
@@ -415,9 +422,11 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             tipo,
             tipoLabel,
             numeroNota:
-              res?.numero_provedor && !res?.numero_provedor.includes(ref)
+              (res?.numero_provedor && !res?.numero_provedor.includes(ref)
                 ? res.numero_provedor
-                : rawData?.numero || rawData?.numero_nfe || rawData?.numero_nfse || undefined,
+                : rawData?.numero || rawData?.numero_nfe || rawData?.numero_nfse) ||
+              numeroLocalResgatada ||
+              undefined,
             statusFocus: focusStatus || 'desconhecido',
             statusLabel,
             statusColor,
@@ -439,7 +448,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             ref,
             tipo,
             tipoLabel,
-            numeroNota: undefined,
+            numeroNota: numeroLocalResgatada,
             statusFocus: 'local',
             statusLabel: isLocalAut ? 'Registrada (Local)' : localStatus,
             statusColor: isLocalAut ? 'sky' : 'slate',
@@ -687,7 +696,15 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
     } catch (err: any) {
       toast({
         title: 'Erro ao cancelar',
-        description: err?.data?.error || err?.message || 'Falha na comunicação com Focus NFe.',
+        // v0.0.1006: o ClientResponseError do SDK traz o body em .response — antes o
+        // toast mostrava erro genérico porque lia err?.data?.error (sempre vazio),
+        // escondendo a recusa real da Focus/SEFAZ (ex.: 404 nota não encontrada).
+        description:
+          err?.response?.error ||
+          err?.response?.data?.error ||
+          err?.data?.error ||
+          err?.message ||
+          'Falha na comunicação com Focus NFe.',
         variant: 'destructive',
       })
     } finally {
@@ -1638,6 +1655,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             <DialogDescription className="text-xs text-slate-500">
               O cancelamento desta nota <strong>NÃO</strong> afetará a outra nota parceira da
               fatura. A Focus NFe transmitirá a solicitação à Prefeitura/SEFAZ.
+              {cancelModalRef?.numeroNota ? ` Nota nº ${cancelModalRef.numeroNota}.` : ''}
             </DialogDescription>
           </DialogHeader>
 
