@@ -123,7 +123,7 @@ const motivoCancelamento = (inv: InvoiceModel): string => {
 
 // 'Operação Não Realizada' (v0.0.1010): as 3 notas MEDCOF (24694/24696/24699 —
 // NF-e de produto, competência 11/2026) com manifestação ONR do destinatário e
-// cancelamento pendente na SEFAZ/SIPET-SP. v0.0.1012: no banco as TRÊS estão
+// cancelamento pendente na SEFAZ/SIPET-SP. v0.0.1012/1013: no banco as TRÊS estão
 // provedor='focus_nfe' (resgate/consulta v0.0.1003 pelo Focus) — o filtro antigo
 // exigia provedor='manual' e não pegava NENHUMA (as três somavam como vivas).
 // Critério ÚNICO que cobre as três de forma idêntica: o NÚMERO da nota em
@@ -176,9 +176,16 @@ const dataOficial = (inv: InvoiceModel): string => {
   const chave =
     String(extra.chave_acesso_nfse || '').trim() ||
     chaveDeProvedor(String(extra.url_provedor || ''))
+  // O offset depende do COMPRIMENTO da chave: NFS-e Nacional (50 dígitos) tem o
+  // AAMM nas posições 37–40; NF-e (44 dígitos), nas posições 3–6. Testar o
+  // offset 36 NUMA CHAVE DE 44 lê dígitos do campo cNF e pode devolver um AAMM
+  // FALSO com mês válido (ex.: MEDCOF 24699 lida como 2026-02 e cortada da
+  // pasta de novembro — bug v0.0.1012). Por isso a ordem é escolhida pelo
+  // tamanho, com fallback à outra posição só se a primeira não casar.
   const mesChave =
-    aammDaChave(chave, 36) || // NFS-e Nacional: AAMM nas posições 37–40 (1-based)
-    aammDaChave(chave, 2) // NF-e: AAMM nas posições 3–6 (1-based)
+    chave.replace(/\D/g, '').length >= 50
+      ? aammDaChave(chave, 36) || aammDaChave(chave, 2) // NFS-e Nacional
+      : aammDaChave(chave, 2) || aammDaChave(chave, 36) // NF-e 44 dígitos
   const base = String(inv.created || inv.updated || '').slice(0, 10)
   if (!base) return String(inv.data_emissao || '').slice(0, 10)
   // Mês/ano vêm da chave oficial; o dia, do created do record.
