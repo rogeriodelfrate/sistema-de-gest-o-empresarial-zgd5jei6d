@@ -66,6 +66,10 @@ interface NoteAttempt {
   urlDanfe?: string
   rawFocus?: any
   isAutorizada: boolean
+  /** Nota cancelável mesmo sem status 'autorizado' na Focus: registro resgatado
+   *  (migration) com chave de acesso de 44 dígitos — a chave é identificadora
+   *  suficiente para o cancelamento, que é o que a rota /cancelar envia. */
+  isCancelavel: boolean
   isRejeitada: boolean
   isCancelada: boolean
 }
@@ -364,6 +368,19 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             focusStatus === 'erro'
           const isCanc = focusStatus === 'cancelado' || focusStatus === 'cancelada'
 
+          // Nota RESGATADA (v0.0.1005): registro recriado por migration com status
+          // 'Emitida' + provedor + chave de acesso de 44 dígitos em numero_provedor.
+          // A consulta na Focus pode não devolver um status de autorização para ela,
+          // mas a chave de acesso é o identificador suficiente para o cancelamento
+          // (é exatamente o que a rota /cancelar envia ao provedor). Exceção: se a
+          // própria SEFAZ já reporta 'cancelado', a nota segue não-cancelável.
+          const isChaveResgatada =
+            String(invoice.status || '') === 'Emitida' &&
+            !!String(invoice.provedor || '').trim() &&
+            /^\d{44}$/.test(ref)
+          const isAutFinal = isAut && !isCanc
+          const isCancelavelFinal = (isAut || isChaveResgatada) && !isCanc
+
           let statusLabel = 'Desconhecido'
           let statusColor: NoteAttempt['statusColor'] = 'slate'
 
@@ -409,7 +426,8 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             urlDanfe:
               res?.url_provedor || `/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/danfe`,
             rawFocus: rawData,
-            isAutorizada: isAut,
+            isAutorizada: isAutFinal,
+            isCancelavel: isCancelavelFinal,
             isRejeitada: isRej,
             isCancelada: isCanc,
           })
@@ -429,6 +447,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             mensagemErro: 'Não foi possível consultar Focus em tempo real',
             urlDanfe: `/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/danfe`,
             isAutorizada: isLocalAut,
+            isCancelavel: isLocalAut,
             isRejeitada: false,
             isCancelada: localStatus === 'Cancelada',
           })
@@ -1548,8 +1567,9 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                                   </Button>
                                 )}
 
-                                {/* Botão Cancelar Linha */}
-                                {att.isAutorizada && (
+                                {/* Botão Cancelar Linha (v0.0.1005: também para notas
+                                    resgatadas por migration com chave de 44 dígitos) */}
+                                {att.isCancelavel && (
                                   <Button
                                     size="sm"
                                     variant="outline"
