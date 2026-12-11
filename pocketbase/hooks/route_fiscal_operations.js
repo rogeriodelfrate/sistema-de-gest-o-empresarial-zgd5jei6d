@@ -67,7 +67,9 @@ routerAdd(
       // Detectar se está cancelando apenas uma ref específica
       const isIndividualPart =
         numProvedorParam.includes('_PRD_') || numProvedorParam.includes('_SRV_')
-      const targetCancelRef = isIndividualPart ? numProvedorParam : invoiceNumProvedor
+      // v0.0.1008: 'let' — quando o identificador é CHAVE DE ACESSO (nota resgatada),
+      // o resolver abaixo substitui pelo ref de emissão real antes da chamada à Focus.
+      let targetCancelRef = isIndividualPart ? numProvedorParam : invoiceNumProvedor
       const isServico =
         targetCancelRef.indexOf('_SRV_') >= 0 ||
         targetCancelRef.indexOf('NFS') >= 0 ||
@@ -125,6 +127,68 @@ routerAdd(
         }
       }
       const authHeader = 'Basic ' + basicCredentials
+
+      // ==========================================================================
+      // v0.0.1008 — RESOLUÇÃO DE REF (ADITIVA, raiz do bug Medcof).
+      // Notas resgatadas guardam em numero_provedor a CHAVE DE ACESSO de 44
+      // dígitos; a Focus NFe indexa NF-e somente pela ref de emissão
+      // (DELETE /v2/nfe/{chave} → 404 "nota não localizada", cancelamento
+      // nunca chegava à SEFAZ). Se o identificador É chave, resolve a ref de
+      // emissão real ANTES de montar os candidatos. Ref comum NÃO entra aqui:
+      // cancelamento segue exatamente como antes. JSVM: require INLINE no
+      // callback com fallback globalThis (padrão provado v0.0.942).
+      // ==========================================================================
+      let cancelRefResolvida = null
+      try {
+        var __focusRefResolver =
+          typeof require === 'function'
+            ? require(`${__hooks}/lib_focus_ref_resolver.js`)
+            : globalThis.__lib_focus_ref_resolver || null
+      } catch (_) {
+        __focusRefResolver = globalThis.__lib_focus_ref_resolver || null
+      }
+      if (__focusRefResolver && __focusRefResolver.isChaveAcesso(targetCancelRef)) {
+        const rImport = __focusRefResolver.importarPorChave(targetCancelRef, {
+          baseUrl: baseUrl,
+          authHeader: authHeader,
+        })
+        console.log(
+          '[FOCUS_REF_RESOLVER][CANCELAMENTO] chave=' +
+            targetCancelRef +
+            ' ok=' +
+            rImport.ok +
+            ' http=' +
+            rImport.http +
+            ' ref_resolvida="' +
+            (rImport.ref || '') +
+            '" msg="' +
+            (rImport.mensagem || '') +
+            '" erro="' +
+            (rImport.erro || '') +
+            '"',
+        )
+        if (rImport.ok && rImport.ref) {
+          cancelRefResolvida = rImport.ref
+          targetCancelRef = rImport.ref
+        } else {
+          console.warn(
+            '[FOCUS_REF_RESOLVER][CANCELAMENTO] NAO resolveu ref para a chave ' +
+              numProvedorParam +
+              ' — cancelamento interrompido para não disparar 404 contra a SEFAZ.',
+          )
+          return e.json(422, {
+            ok: false,
+            error:
+              'Não foi possível localizar esta nota na Focus NFe pela chave de acesso ' +
+              numProvedorParam +
+              (rImport.mensagem ? ' — ' + rImport.mensagem : '') +
+              (rImport.erro ? ' (' + rImport.erro + ')' : '') +
+              '. O cancelamento não foi enviado ao órgão; verifique a nota no portal da Focus NFe.',
+            chave: numProvedorParam,
+            resolucao: rImport,
+          })
+        }
+      }
 
       // Endpoint Focus:
       // NF-e:               DELETE /v2/nfe/{ref}   com body { justificativa }

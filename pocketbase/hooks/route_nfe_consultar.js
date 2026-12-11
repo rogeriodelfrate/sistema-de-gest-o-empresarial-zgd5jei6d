@@ -1028,17 +1028,68 @@ routerAdd(
           invoiceNumProvedor.indexOf('NFS') >= 0 ||
           (invoice.getString('tipo') === 'servico' && invoiceNumProvedor.indexOf('_PRD_') < 0)
 
+        // ==========================================================================
+        // v0.0.1008 — LIGAÇÃO DO RESOLVER DE REF (ADITIVA, raiz do bug Medcof).
+        // Notas resgatadas (migration 1787100000004, Medcof 24694/24696/24699) guardam
+        // em numero_provedor a CHAVE DE ACESSO de 44 dígitos. A Focus NFe indexa NF-e
+        // somente pela ref de emissão: GET /v2/nfe/{chave} → 404 "não localizada".
+        // Se o identificador É chave, resolve a ref de emissão real na Focus ANTES de
+        // montar os candidatos. Ref comum (não-chave) NÃO entra aqui: comporta-se
+        // exatamente como antes. JSVM: require INLINE no callback com fallback
+        // globalThis (padrão provado v0.0.942).
+        // ==========================================================================
+        let resolvedFocusRef = invoiceNumProvedor
+        try {
+          var __focusRefResolver =
+            typeof require === 'function'
+              ? require(`${__hooks}/lib_focus_ref_resolver.js`)
+              : globalThis.__lib_focus_ref_resolver || null
+        } catch (_) {
+          __focusRefResolver = globalThis.__lib_focus_ref_resolver || null
+        }
+        if (__focusRefResolver && __focusRefResolver.isChaveAcesso(invoiceNumProvedor)) {
+          const rImport = __focusRefResolver.importarPorChave(invoiceNumProvedor, {
+            baseUrl: baseUrl,
+            authHeader: authHeader,
+          })
+          console.log(
+            '[FOCUS_REF_RESOLVER][CONSULTA] chave=' +
+              invoiceNumProvedor +
+              ' ok=' +
+              rImport.ok +
+              ' http=' +
+              rImport.http +
+              ' ref_resolvida="' +
+              (rImport.ref || '') +
+              '" msg="' +
+              (rImport.mensagem || '') +
+              '" erro="' +
+              (rImport.erro || '') +
+              '"',
+          )
+          if (rImport.ok && rImport.ref) {
+            resolvedFocusRef = rImport.ref
+          } else {
+            console.warn(
+              '[FOCUS_REF_RESOLVER][CONSULTA] NAO resolveu ref para a chave ' +
+                invoiceNumProvedor +
+                ' — seguindo com candidatos padrão (404 da Focus é esperado nesse caso).',
+            )
+          }
+        }
+
         // Priorizar endpoint NFS-e Nacional /v2/nfsen, com fallback para /v2/nfse
+        // v0.0.1008: candidatos usam ref RESOLVIDA (chave → ref de emissão)
         const consultCandidates = isServico
           ? [
-              '/v2/nfsen/' + encodeURIComponent(invoiceNumProvedor),
-              '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor),
+              '/v2/nfsen/' + encodeURIComponent(resolvedFocusRef),
+              '/v2/nfse/' + encodeURIComponent(resolvedFocusRef),
             ]
           : [
-              '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
-              '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
-              '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor),
-              '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor),
+              '/v2/nfe/' + encodeURIComponent(resolvedFocusRef) + '?completa=1',
+              '/v2/nfes/' + encodeURIComponent(resolvedFocusRef) + '?completa=1',
+              '/v2/nfe/' + encodeURIComponent(resolvedFocusRef),
+              '/v2/nfes/' + encodeURIComponent(resolvedFocusRef),
             ]
 
         let lastStatusCode = 0
@@ -2137,5 +2188,120 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
   } catch (errConc2) {
     console.error('[REC0034_CONCILIA] ERRO:', errConc2)
     return e.json(500, { ok: false, error: String(errConc2) })
+  }
+})
+
+// ============================================================================
+// v0.0.1008 — DIAGNÓSTICO DA RESOLUÇÃO DE REF FOCUS (SOMENTE LEITURA).
+// GET /backend/v1/fiscal/diag-focus-ref?key={segredo}&chave={44 dígitos}
+// Reproduz EXATAMENTE o mecanismo da rota de consulta: resolve a ref de
+// emissão na Focus a partir da chave e consulta o status da nota. NÃO grava
+// nada na fatura e NÃO cancela — é a prova segura de que a chamada sai com o
+// identificador correto e sem 404. Protegida por chave, padrão das rotas
+// exec-rec005-reemit / nfse-conciliar.
+// ============================================================================
+routerAdd('GET', '/backend/v1/fiscal/diag-focus-ref', (e) => {
+  const secret = (e.request.url.query().get('key') || '').trim()
+  if (secret !== 'focus_ref_resolver_2026') {
+    return e.json(403, { ok: false, error: 'Acesso negado.' })
+  }
+  try {
+    const chave = (e.request.url.query().get('chave') || '').trim()
+    if (!chave) {
+      return e.json(400, { ok: false, error: 'Parâmetro chave é obrigatório.' })
+    }
+
+    let fs = null
+    try {
+      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (_) {}
+    if (!fs) return e.json(400, { ok: false, error: 'fiscal_settings ausente.' })
+
+    const isProducao = String(fs.getString('ambiente') || '').toLowerCase() === 'producao'
+    const baseUrl = isProducao
+      ? 'https://api.focusnfe.com.br'
+      : 'https://homologacao.focusnfe.com.br'
+    const token = isProducao
+      ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+      : (fs.getString('token_homologacao_focus') || '').trim()
+    if (!token) return e.json(400, { ok: false, error: 'Token Focus não configurado.' })
+
+    const authHeader =
+      'Basic ' +
+      (typeof btoa === 'function' ? btoa(token + ':') : Buffer.from(token + ':').toString('base64'))
+
+    let resolver = null
+    try {
+      resolver =
+        typeof require === 'function'
+          ? require(`${__hooks}/lib_focus_ref_resolver.js`)
+          : globalThis.__lib_focus_ref_resolver || null
+    } catch (_) {
+      resolver = globalThis.__lib_focus_ref_resolver || null
+    }
+    if (!resolver) return e.json(500, { ok: false, error: 'resolver indisponível.' })
+
+    const isChave = resolver.isChaveAcesso(chave)
+    let refUsada = chave
+    let resolucao = null
+    if (isChave) {
+      resolucao = resolver.importarPorChave(chave, { baseUrl: baseUrl, authHeader: authHeader })
+      console.log(
+        '[FOCUS_REF_RESOLVER][DIAG] chave=' +
+          chave +
+          ' ok=' +
+          resolucao.ok +
+          ' http=' +
+          resolucao.http +
+          ' ref_resolvida="' +
+          (resolucao.ref || '') +
+          '" erro="' +
+          (resolucao.erro || '') +
+          '"',
+      )
+      if (resolucao.ok && resolucao.ref) refUsada = resolucao.ref
+    }
+
+    // Consulta de status na Focus com o identificador RESOLVIDO (leitura)
+    let consultaHttp = 0
+    let consultaBody = ''
+    try {
+      const res = $http.send({
+        url: baseUrl + '/v2/nfe/' + encodeURIComponent(refUsada) + '?completa=1',
+        method: 'GET',
+        headers: {
+          Authorization: authHeader,
+          Accept: 'application/json',
+          'User-Agent': 'RD-Gestao-ERP/1.0 (Diag RefResolver)',
+        },
+        timeout: 20,
+      })
+      consultaHttp = res.statusCode
+      consultaBody = String(res.raw || '').substring(0, 2500)
+      console.log(
+        '[FOCUS_REF_RESOLVER][DIAG][CONSULTA] ref=' +
+          refUsada +
+          ' http=' +
+          consultaHttp +
+          ' body=' +
+          consultaBody,
+      )
+    } catch (errC) {
+      consultaBody = 'excecao: ' + String(errC)
+      console.error('[FOCUS_REF_RESOLVER][DIAG][CONSULTA] falha: ' + consultaBody)
+    }
+
+    return e.json(200, {
+      ok: true,
+      ambiente: isProducao ? 'producao' : 'homologacao',
+      is_chave: isChave,
+      chave_informada: chave,
+      ref_usada: refUsada,
+      resolucao: resolucao,
+      consulta_http: consultaHttp,
+      consulta_body: consultaBody,
+    })
+  } catch (errDiag) {
+    return e.json(500, { ok: false, error: String(errDiag) })
   }
 })
