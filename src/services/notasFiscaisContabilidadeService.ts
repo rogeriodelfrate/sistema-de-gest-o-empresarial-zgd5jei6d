@@ -121,16 +121,17 @@ const motivoCancelamento = (inv: InvoiceModel): string => {
   return String(ultimo?.motivo || '').trim()
 }
 
-// 'Operação Não Realizada' (v0.0.1010): as 3 notas MEDCOF resgatadas
-// (24694/24696/24699 — NF-e de produto, registro manual v0.0.880, resgate
-// v0.0.1003) com manifestação ONR do destinatário e cancelamento pendente na
-// SEFAZ/SIPET-SP. Identificação pelo NÚMERO da nota em numero_nfe_oficial +
-// provedor manual (registro fora do sistema), NÃO por texto livre em campo de
-// observação: são sempre AS MESMAS 3 notas de competência 11/2026.
+// 'Operação Não Realizada' (v0.0.1010): as 3 notas MEDCOF (24694/24696/24699 —
+// NF-e de produto, competência 11/2026) com manifestação ONR do destinatário e
+// cancelamento pendente na SEFAZ/SIPET-SP. v0.0.1012: no banco as TRÊS estão
+// provedor='focus_nfe' (resgate/consulta v0.0.1003 pelo Focus) — o filtro antigo
+// exigia provedor='manual' e não pegava NENHUMA (as três somavam como vivas).
+// Critério ÚNICO que cobre as três de forma idêntica: o NÚMERO da nota em
+// numero_nfe_oficial, presente nos 3 registros (o mesmo número é também o
+// final da chave de 44 dígitos em numero_provedor).
 const NUMEROS_ONR = ['24694', '24696', '24699']
 const isOperacaoNaoRealizada = (inv: InvoiceModel): boolean =>
-  NUMEROS_ONR.includes(String(inv.numero_nfe_oficial || '').trim()) &&
-  String(inv.provedor || '').trim() === 'manual'
+  NUMEROS_ONR.includes(String(inv.numero_nfe_oficial || '').trim())
 
 const OBS_ONR =
   'Operação Não Realizada — manifestação do destinatário; cancelamento extemporâneo pendente na SEFAZ/SIPET-SP.'
@@ -325,23 +326,73 @@ const carregarManuaisDaJanela = async (
 }
 
 /**
+ * Lançamentos CANCELADOS da janela (status_lancamento='cancelado') em
+ * accounting_invoices — v0.0.1012, apontamento do usuário: "as demais notas
+ * canceladas de novembro voltam a aparecer". A seção de canceladas escondia
+ * esses registros: o carregador de manuais os excluía do campo `manuais` e
+ * nada mais os exibia. Qualquer origem entra (sistema, manual, drive_import,
+ * vazia) — cancelado não soma em nenhuma hipótese; é exibido riscado, em
+ * campo próprio, sem sair do banco.
+ */
+const carregarCanceladosDaJanela = async (
+  competenciaInicio: string,
+  competenciaFim: string,
+): Promise<NotaContabilRow[]> => {
+  if (!competenciaInicio || !competenciaFim) return []
+  if (!/^\d{4}-\d{2}$/.test(competenciaInicio) || !/^\d{4}-\d{2}$/.test(competenciaFim)) return []
+  if (competenciaFim < competenciaInicio) return []
+
+  try {
+    const registros = (await pb
+      .collection('accounting_invoices')
+      .getFullList({
+        filter: `competencia >= "${competenciaInicio}" && competencia <= "${competenciaFim}" && status_lancamento = "cancelado"`,
+        sort: '-data_emissao,-created',
+      })
+      .catch(() => [])) as unknown as AccountingInvoiceModel[]
+    return registros
+      .map((r) => ({
+        ...mapManualRow(r),
+        cancelada: true,
+        motivo: String(r.observacao || '').trim() || 'Lançamento cancelado',
+      }))
+      .sort(ordenar)
+  } catch {
+    return []
+  }
+}
+
+/**
  * Notas (vivas e canceladas) e lançamentos manuais de um intervalo de
  * competências AAAA-MM, inclusive extremos. Fonte direta da página da pasta.
  * Manuais ficam no campo próprio `manuais` — nunca somam aos totais das notas.
+ * Canceladas = notas canceladas (coleção invoices) + lançamentos cancelados
+ * (accounting_invoices, status_lancamento='cancelado', v0.0.1012); dedupe por
+ * nº da nota — quando o mesmo número vem das duas fontes, fica só a linha da
+ * nota fiscal. ONR não repete aqui (campo próprio).
  */
 export async function carregarNotasDoPeriodo(
   competenciaInicio: string,
   competenciaFim: string,
 ): Promise<NotasDoPeriodo> {
-  const [doJanela, manuais] = await Promise.all([
+  const [doJanela, manuais, canceladosLanc] = await Promise.all([
     carregarPorJanela(competenciaInicio, competenciaFim),
     carregarManuaisDaJanela(competenciaInicio, competenciaFim),
+    carregarCanceladosDaJanela(competenciaInicio, competenciaFim),
   ])
+  const canceladas = [
+    ...doJanela.filter((r) => r.cancelada && !r.operacaoNaoRealizada),
+    ...canceladosLanc,
+  ]
+    .filter(
+      (r, i, arr) => !r.numero_nota || arr.findIndex((x) => x.numero_nota === r.numero_nota) === i,
+    )
+    .sort(ordenar)
   return {
     competenciaInicio,
     competenciaFim,
     vivas: doJanela.filter((r) => !r.cancelada && !r.operacaoNaoRealizada),
-    canceladas: doJanela.filter((r) => r.cancelada),
+    canceladas,
     operacaoNaoRealizada: doJanela.filter((r) => r.operacaoNaoRealizada),
     manuais,
   }
