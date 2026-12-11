@@ -140,9 +140,11 @@ routerAdd(
       // ==========================================================================
       let cancelRefResolvida = null
       try {
+        // JSVM (prova v0.0.1009): require com TEMPLATE LITERAL não resolve o módulo;
+        // concatenação com __hooks é o padrão provado em produção (cron_invoices.js).
         var __focusRefResolver =
           typeof require === 'function'
-            ? require(`${__hooks}/lib_focus_ref_resolver.js`)
+            ? require(__hooks + '/lib_focus_ref_resolver.js')
             : globalThis.__lib_focus_ref_resolver || null
       } catch (_) {
         __focusRefResolver = globalThis.__lib_focus_ref_resolver || null

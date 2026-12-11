@@ -1040,9 +1040,12 @@ routerAdd(
         // ==========================================================================
         let resolvedFocusRef = invoiceNumProvedor
         try {
+          // JSVM (prova v0.0.1009): require com TEMPLATE LITERAL não resolve o
+          // módulo ("resolver indisponível"); concatenação com __hooks é o
+          // padrão provado em produção (cron_invoices.js, lib_emissao_contratos_rec).
           var __focusRefResolver =
             typeof require === 'function'
-              ? require(`${__hooks}/lib_focus_ref_resolver.js`)
+              ? require(__hooks + '/lib_focus_ref_resolver.js')
               : globalThis.__lib_focus_ref_resolver || null
         } catch (_) {
           __focusRefResolver = globalThis.__lib_focus_ref_resolver || null
@@ -2230,16 +2233,72 @@ routerAdd('GET', '/backend/v1/fiscal/diag-focus-ref', (e) => {
       'Basic ' +
       (typeof btoa === 'function' ? btoa(token + ':') : Buffer.from(token + ':').toString('base64'))
 
-    let resolver = null
-    try {
-      resolver =
-        typeof require === 'function'
-          ? require(`${__hooks}/lib_focus_ref_resolver.js`)
-          : globalThis.__lib_focus_ref_resolver || null
-    } catch (_) {
-      resolver = globalThis.__lib_focus_ref_resolver || null
+    // JSVM (prova v0.0.1009): require de OUTRO arquivo é recusado pela plataforma
+    // (GoError: Invalid module — mesma lição v0.0.583). lib_focus_ref_resolver.js
+    // é a FONTE CANÔNICA; o mecanismo provado (precedente route_simulacao_emissao.js)
+    // é a cópia INLINE 1:1 dentro do callback.
+    const resolver = {
+      isChaveAcesso: function (ident) {
+        return /^\d{44}$/.test(String(ident || '').trim())
+      },
+      importarPorChave: function (chave, deps) {
+        var saida = { ok: false, ref: '', http: 0, mensagem: '', erro: '' }
+        if (!this.isChaveAcesso(chave)) {
+          saida.erro = 'identificador nao é chave de 44 dígitos'
+          return saida
+        }
+        var body = JSON.stringify({ chave_acesso: String(chave).trim() })
+        var candidatos = [
+          { method: 'POST', path: '/v2/nfe_importacao' },
+          { method: 'POST', path: '/v2/nfes_importacao' },
+        ]
+        for (var i = 0; i < candidatos.length; i++) {
+          var c = candidatos[i]
+          try {
+            var res = $http.send({
+              url: deps.baseUrl + c.path,
+              method: c.method,
+              body: body,
+              headers: {
+                Authorization: deps.authHeader,
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'User-Agent': 'RD-Gestao-ERP/1.0 (RefResolver)',
+              },
+              timeout: 30,
+            })
+            saida.http = res.statusCode
+            var data = null
+            try {
+              data = JSON.parse(res.raw)
+            } catch (_) {
+              data = res.json || null
+            }
+            if (res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202) {
+              saida.ok = true
+              saida.ref = String((data && (data.ref || data.reference)) || '')
+              saida.mensagem = String((data && (data.mensagem || data.status)) || '')
+              return saida
+            }
+            var msgBruta = String(res.raw || '')
+            if (
+              msgBruta.indexOf('já importada') >= 0 ||
+              msgBruta.indexOf('ja importada') >= 0 ||
+              msgBruta.indexOf('already') >= 0
+            ) {
+              saida.ok = true
+              saida.mensagem = 'nota já importada anteriormente'
+              if (data && data.ref) saida.ref = String(data.ref)
+              return saida
+            }
+            saida.erro = msgBruta.substring(0, 300)
+          } catch (err) {
+            saida.erro = 'excecao: ' + String(err)
+          }
+        }
+        return saida
+      },
     }
-    if (!resolver) return e.json(500, { ok: false, error: 'resolver indisponível.' })
 
     const isChave = resolver.isChaveAcesso(chave)
     let refUsada = chave
