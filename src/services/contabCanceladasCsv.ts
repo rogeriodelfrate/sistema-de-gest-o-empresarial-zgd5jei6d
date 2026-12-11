@@ -28,6 +28,11 @@ export interface ContabCsvMes {
   label: string // "Novembro/2026"
   autorizadas: ContabCsvLinha[]
   canceladas: ContabCsvLinha[]
+  /**
+   * 'Operação Não Realizada' (MEDCOF 24694/24696/24699) — seção própria,
+   * FORA de todos os totais (v0.0.1010).
+   */
+  operacaoNaoRealizada?: ContabCsvLinha[]
   /** Lançamentos manuais (emitidas fora do sistema) — SOMAM ao faturamento uma única vez */
   manuais?: ContabCsvLinha[]
 }
@@ -113,6 +118,17 @@ export const buildContabCsv = (mes: ContabCsvMes): string => {
     lines.push(`TOTAL AUTORIZADAS; ; ; ;${fmtValorPtBr(totalAut)}; `)
   }
   lines.push('')
+
+  // Seção 2 — Operação Não Realizada (não somam)
+  if ((mes.operacaoNaoRealizada?.length ?? 0) > 0) {
+    lines.push('=== OPERAÇÃO NÃO REALIZADA (não somam) ===')
+    lines.push(HEAD_CANCELADAS)
+    for (const l of mes.operacaoNaoRealizada ?? []) lines.push(linhaCancelada(l))
+    lines.push(
+      `TOTAL OPERAÇÃO NÃO REALIZADA (não somam); ; ; ;${fmtValorPtBr(somar(mes.operacaoNaoRealizada ?? []))}; ; `,
+    )
+    lines.push('')
+  }
 
   // Seção 2 — canceladas (não somam)
   lines.push('=== NOTAS CANCELADAS (não somam) ===')

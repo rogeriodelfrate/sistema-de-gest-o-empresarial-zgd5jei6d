@@ -101,6 +101,7 @@ const fmtValor = (v: number): string => {
 export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
   const rows: CelulaPlanilha[][] = []
   const manuais = mes.manuais ?? []
+  const onr = mes.operacaoNaoRealizada ?? []
 
   // Linha 1 — título com a competência do seletor
   rows.push([negrito(`Contabilidade — Competência ${mes.label}`)])
@@ -191,6 +192,23 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
       texto(''),
       texto(''),
       { ...numero(totalAut + totalManuais), negrito: true },
+    ])
+    rows.push([])
+  }
+
+  // Seção 2b — Operação Não Realizada (não somam; com motivo)
+  if (onr.length > 0) {
+    rows.push([negrito('=== OPERAÇÃO NÃO REALIZADA (não somam) ===')])
+    rows.push(HEAD_CANCELADAS)
+    for (const l of onr) rows.push(celulasNota(l, true))
+    rows.push([
+      negrito('TOTAL OPERAÇÃO NÃO REALIZADA (não somam)'),
+      texto(''),
+      texto(''),
+      texto(''),
+      { ...numero(somar(onr)), negrito: true },
+      texto(''),
+      texto(''),
     ])
     rows.push([])
   }

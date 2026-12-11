@@ -20,6 +20,8 @@
 //   seção PRÓPRIA (campo `manuais`), FORA da listagem de notas, mas SOMAM ao
 //   faturamento (v0.0.996) — contados UMA única vez, nunca reentra na lista;
 // - Canceladas ficam em seção própria (riscadas, com motivo) e NÃO somam;
+// - 'Operação Não Realizada' (MEDCOF 24694/24696/24699, v0.0.1010): seção
+//   PRÓPRIA, riscadas, com o motivo, FORA de TODOS os totais;
 // - Divisão por tipo mantida: servico (NFS-e) x produto (NF-e).
 
 import pb from '@/lib/pocketbase/client'
@@ -36,8 +38,9 @@ export interface NotaContabilRow {
   motivo: string
   numero_fatura: string // REC-xxxx, só para referência interna/tooltip
   substitutiva: boolean
-  /** 'sistema' = nota fiscal (coleção invoices); 'manual' = lançamento manual */
   origem?: 'sistema' | 'manual'
+  /** true = seção 'Operação Não Realizada' (v0.0.1010) — fora dos totais */
+  operacaoNaoRealizada?: boolean
 }
 
 export interface PastaMensalNotas {
@@ -45,20 +48,31 @@ export interface PastaMensalNotas {
   servicosVivas: NotaContabilRow[]
   produtosVivas: NotaContabilRow[]
   canceladas: NotaContabilRow[]
+  /**
+   * 'Operação Não Realizada' (MEDCOF 24694/24696/24699) — seção própria,
+   * riscadas, FORA de todos os totais (v0.0.1010). Canceladas comuns
+   * continuam no campo `canceladas`.
+   */
+  operacaoNaoRealizada: NotaContabilRow[]
   /** Lançamentos manuais da competência — seção própria, NÃO somam aos totais */
   manuais: NotaContabilRow[]
   totalServicos: number
   totalProdutos: number
-  totalGeral: number // vivas apenas; canceladas e manuais não somam
+  totalGeral: number // vivas apenas; ONR, canceladas e manuais não somam
 }
 
 export interface NotasDoPeriodo {
   competenciaInicio: string // AAAA-MM
   competenciaFim: string // AAAA-MM
-  /** Notas vivas (não canceladas) do intervalo, ordenadas pelo nº da nota */
+  /**
+   * Notas vivas (não canceladas) do intervalo, ordenadas pelo nº da nota —
+   * exclui as 'Operação Não Realizada' (campo próprio abaixo).
+   */
   vivas: NotaContabilRow[]
   /** Notas canceladas do intervalo, ordenadas pelo nº da nota */
   canceladas: NotaContabilRow[]
+  /** 'Operação Não Realizada' — seção própria, FORA de todos os totais */
+  operacaoNaoRealizada: NotaContabilRow[]
   /** Lançamentos manuais do intervalo — seção própria, NÃO somam ao total */
   manuais: NotaContabilRow[]
 }
@@ -106,6 +120,20 @@ const motivoCancelamento = (inv: InvoiceModel): string => {
   const ultimo = doCancelamento[doCancelamento.length - 1]
   return String(ultimo?.motivo || '').trim()
 }
+
+// 'Operação Não Realizada' (v0.0.1010): as 3 notas MEDCOF resgatadas
+// (24694/24696/24699 — NF-e de produto, registro manual v0.0.880, resgate
+// v0.0.1003) com manifestação ONR do destinatário e cancelamento pendente na
+// SEFAZ/SIPET-SP. Identificação pelo NÚMERO da nota em numero_nfe_oficial +
+// provedor manual (registro fora do sistema), NÃO por texto livre em campo de
+// observação: são sempre AS MESMAS 3 notas de competência 11/2026.
+const NUMEROS_ONR = ['24694', '24696', '24699']
+const isOperacaoNaoRealizada = (inv: InvoiceModel): boolean =>
+  NUMEROS_ONR.includes(String(inv.numero_nfe_oficial || '').trim()) &&
+  String(inv.provedor || '').trim() === 'manual'
+
+const OBS_ONR =
+  'Operação Não Realizada — manifestação do destinatário; cancelamento extemporâneo pendente na SEFAZ/SIPET-SP.'
 
 const nomeCliente = (inv: InvoiceModel): string => {
   const c = inv.expand?.cliente as
@@ -159,19 +187,23 @@ const dataOficial = (inv: InvoiceModel): string => {
   return base
 }
 
-const mapRow = (inv: InvoiceModel): NotaContabilRow => ({
-  id: inv.id,
-  numero_nota: numeroOficial(inv),
-  valor_total: Number(inv.valor || 0),
-  cliente: nomeCliente(inv) || 'Cliente não identificado',
-  data_emissao: dataOficial(inv),
-  tipo: inv.tipo === 'produto' ? 'produto' : 'servico',
-  cancelada: notasCanceladas(inv),
-  motivo: motivoCancelamento(inv),
-  numero_fatura: String(inv.numero || ''),
-  substitutiva: Boolean(inv.substitutiva),
-  origem: 'sistema',
-})
+const mapRow = (inv: InvoiceModel): NotaContabilRow => {
+  const onr = isOperacaoNaoRealizada(inv)
+  return {
+    id: inv.id,
+    numero_nota: numeroOficial(inv),
+    valor_total: Number(inv.valor || 0),
+    cliente: nomeCliente(inv) || 'Cliente não identificado',
+    data_emissao: dataOficial(inv),
+    tipo: inv.tipo === 'produto' ? 'produto' : 'servico',
+    cancelada: notasCanceladas(inv),
+    motivo: onr ? OBS_ONR : motivoCancelamento(inv),
+    numero_fatura: String(inv.numero || ''),
+    substitutiva: Boolean(inv.substitutiva),
+    origem: 'sistema',
+    operacaoNaoRealizada: onr,
+  }
+}
 
 // Ordenação crescente pelo NÚMERO DA NOTA (001, 002, 010, 033...).
 const ordenar = (a: NotaContabilRow, b: NotaContabilRow): number => {
@@ -308,8 +340,9 @@ export async function carregarNotasDoPeriodo(
   return {
     competenciaInicio,
     competenciaFim,
-    vivas: doJanela.filter((r) => !r.cancelada),
+    vivas: doJanela.filter((r) => !r.cancelada && !r.operacaoNaoRealizada),
     canceladas: doJanela.filter((r) => r.cancelada),
+    operacaoNaoRealizada: doJanela.filter((r) => r.operacaoNaoRealizada),
     manuais,
   }
 }
@@ -325,6 +358,7 @@ export async function carregarNotasDaCompetencia(competencia: string): Promise<P
     servicosVivas: [],
     produtosVivas: [],
     canceladas: [],
+    operacaoNaoRealizada: [],
     manuais: [],
     totalServicos: 0,
     totalProdutos: 0,
@@ -344,6 +378,7 @@ export async function carregarNotasDaCompetencia(competencia: string): Promise<P
     servicosVivas,
     produtosVivas,
     canceladas: doMes.canceladas,
+    operacaoNaoRealizada: doMes.operacaoNaoRealizada,
     manuais: doMes.manuais,
     totalServicos,
     totalProdutos,

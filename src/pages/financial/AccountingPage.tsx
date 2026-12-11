@@ -72,6 +72,7 @@ export default function AccountingPage() {
   const [notas, setNotas] = useState<NotasDoPeriodo>({
     vivas: [],
     canceladas: [],
+    operacaoNaoRealizada: [],
     manuais: [],
   } as NotasDoPeriodo)
 
@@ -161,7 +162,12 @@ export default function AccountingPage() {
   // do Resumo — viva a cada abertura/troca de período/Atualizar, sem cache.
   const loadNotas = useCallback(async () => {
     if (!competenciaInicio || !competenciaFim || competenciaFim < competenciaInicio) {
-      setNotas({ vivas: [], canceladas: [], manuais: [] } as NotasDoPeriodo)
+      setNotas({
+        vivas: [],
+        canceladas: [],
+        operacaoNaoRealizada: [],
+        manuais: [],
+      } as NotasDoPeriodo)
       return
     }
     try {
@@ -169,7 +175,12 @@ export default function AccountingPage() {
       setNotas(resultado)
     } catch (err) {
       console.error('Erro ao ler notas fiscais (fonte direta):', err)
-      setNotas({ vivas: [], canceladas: [], manuais: [] } as NotasDoPeriodo)
+      setNotas({
+        vivas: [],
+        canceladas: [],
+        operacaoNaoRealizada: [],
+        manuais: [],
+      } as NotasDoPeriodo)
     }
   }, [competenciaInicio, competenciaFim])
 
@@ -377,6 +388,9 @@ export default function AccountingPage() {
     return {
       vivas: doMes(notas.vivas || []),
       canceladas: doMes(notas.canceladas || []),
+      // 'Operação Não Realizada' (MEDCOF 24694/24696/24699) — seção própria,
+      // riscadas, com motivo, FORA de todos os totais (v0.0.1010).
+      operacaoNaoRealizada: doMes(notas.operacaoNaoRealizada || []),
       // Lançamentos manuais da competência (campo data_emissao AAAA-MM-DD é a
       // competência do lançamento) — seção própria destacada, mas SOMAM ao
       // faturamento (nota emitida fora do sistema por indisponibilidade).
@@ -407,6 +421,10 @@ export default function AccountingPage() {
       manuais: notasDoMes.manuais.map((r) => ({
         ...paraLinha(r),
         situacao: 'Lançamento manual',
+      })),
+      operacaoNaoRealizada: notasDoMes.operacaoNaoRealizada.map((r) => ({
+        ...paraLinha(r),
+        situacao: 'Operação Não Realizada',
       })),
       canceladas: notasDoMes.canceladas.map(paraLinha),
     })
@@ -1088,6 +1106,54 @@ export default function AccountingPage() {
                       <span className="font-mono font-semibold text-slate-900 shrink-0">
                         {accountingService.formatBRL(r.valor_total || 0)}
                       </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* SEÇÃO: OPERAÇÃO NÃO REALIZADA (MEDCOF 24694/24696/24699 —
+                seção PRÓPRIA, riscadas, com o motivo, FORA de todos os totais;
+                cancelamento extemporâneo pendente na SEFAZ/SIPET-SP) */}
+            <div className="rounded-xl border border-orange-300 bg-white p-3">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <BanIcon className="h-4 w-4 text-orange-600" />
+                  <span className="text-sm font-bold text-orange-900">
+                    Operação Não Realizada — {labelMesSelecionado}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] text-orange-700 border-orange-400"
+                  >
+                    {notasDoMes.operacaoNaoRealizada.length} nota(s) — NÃO somam ao faturamento
+                  </Badge>
+                </div>
+              </div>
+              {notasDoMes.operacaoNaoRealizada.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Nenhuma nota de Operação Não Realizada neste mês.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {notasDoMes.operacaoNaoRealizada.slice(0, 50).map((r) => (
+                    <li key={r.id} className="py-1.5 text-xs text-slate-700">
+                      <div className="flex justify-between gap-2">
+                        <span className="truncate line-through">
+                          <span className="font-mono font-semibold">#{r.numero_nota}</span>
+                          {' — '}
+                          {r.cliente || 'Cliente não informado'}
+                          <span className="text-slate-400"> · {r.data_emissao}</span>
+                        </span>
+                        <span className="font-mono font-semibold text-slate-400 line-through shrink-0">
+                          {accountingService.formatBRL(r.valor_total || 0)}
+                        </span>
+                      </div>
+                      {r.motivo && (
+                        <div className="text-[11px] text-orange-700 mt-0.5">
+                          <span className="font-semibold">Motivo:</span> {r.motivo}
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>

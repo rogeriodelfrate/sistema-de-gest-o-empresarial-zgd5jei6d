@@ -86,6 +86,7 @@ export function ProcessedInvoicesModal({
     servicosVivas: [],
     produtosVivas: [],
     canceladas: [],
+    operacaoNaoRealizada: [],
     manuais: [],
     totalServicos: 0,
     totalProdutos: 0,
@@ -119,6 +120,7 @@ export function ProcessedInvoicesModal({
         servicosVivas: [],
         produtosVivas: [],
         canceladas: [],
+        operacaoNaoRealizada: [],
         manuais: [],
         totalServicos: 0,
         totalProdutos: 0,
@@ -162,6 +164,11 @@ export function ProcessedInvoicesModal({
       filtroTipo !== 'servico' && combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura}`),
   )
   const canceladas = notas.canceladas.filter((n) =>
+    filtroTipo === 'todos' || filtroTipo === n.tipo
+      ? combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura} ${n.motivo}`)
+      : false,
+  )
+  const operacaoNaoRealizada = (notas.operacaoNaoRealizada ?? []).filter((n) =>
     filtroTipo === 'todos' || filtroTipo === n.tipo
       ? combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura} ${n.motivo}`)
       : false,
@@ -230,6 +237,16 @@ export function ProcessedInvoicesModal({
     }
   }
 
+  const renderStatusBadgeOnr = (n: NotaContabilRow) => (
+    <Badge
+      variant="outline"
+      className="bg-orange-50 text-orange-700 border-orange-200 text-[11px] gap-1 font-semibold"
+    >
+      <Ban className="h-3 w-3 text-orange-500" />
+      Operação Não Realizada
+    </Badge>
+  )
+
   const renderStatusBadge = (n: NotaContabilRow, manual = false) => {
     if (manual) {
       return (
@@ -262,7 +279,11 @@ export function ProcessedInvoicesModal({
   }
 
   const totalFiltrado =
-    servicos.length + produtos.length + canceladas.length + manuaisFiltrados.length
+    servicos.length +
+    produtos.length +
+    canceladas.length +
+    operacaoNaoRealizada.length +
+    manuaisFiltrados.length
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -447,6 +468,28 @@ export function ProcessedInvoicesModal({
                         lancadaNoResumo={hasManualMatch(n)}
                         onLancarNoResumo={handleLancarNoResumo}
                         statusBadge={renderStatusBadge(n)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* SEÇÃO PRÓPRIA: OPERAÇÃO NÃO REALIZADA (MEDCOF ONR) — riscadas, NÃO somam */}
+              {operacaoNaoRealizada.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-orange-700 mb-2 flex items-center gap-1.5">
+                    <Ban className="h-3.5 w-3.5" /> Operação Não Realizada (
+                    {operacaoNaoRealizada.length}) — fora dos totais
+                  </h4>
+                  <div className="space-y-2">
+                    {operacaoNaoRealizada.map((n) => (
+                      <LinhaNota
+                        key={n.id}
+                        nota={n}
+                        lancadaNoResumo={false}
+                        onLancarNoResumo={undefined}
+                        statusBadge={renderStatusBadgeOnr(n)}
+                        riscada
                       />
                     ))}
                   </div>
