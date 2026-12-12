@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T16:52:52.629Z",
+  "generatedAt": "2026-12-12T21:16:22.146Z",
   "collections": [
     {
       "name": "users",
@@ -8044,6 +8044,19 @@
         {
           "name": "distancia_km_total",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["ativo", "anulado"]
+        },
+        {
+          "name": "consumo_direto",
+          "type": "bool",
           "required": false,
           "system": false
         }
