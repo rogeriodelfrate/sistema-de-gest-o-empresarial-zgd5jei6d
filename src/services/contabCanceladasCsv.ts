@@ -6,6 +6,8 @@
  *   - linha 1: título com a competência;
  *   - linha 2: totais do período (autorizadas somam; canceladas NÃO somam);
  *   - seção "NOTAS AUTORIZADAS (somam ao faturamento)" com cabeçalho próprio;
+ *   - seção "NOTAS MANUAIS (somam ao faturamento)" — lançamentos emitidos fora
+ *     do sistema, na MESMA ordem numérica única do Card 2 e do Excel;
  *   - seção "NOTAS CANCELADAS (não somam)" com coluna extra de motivo;
  *   - coluna Tipo sempre por extenso: Serviço / Produto / Serviço + Produto.
  */
@@ -118,6 +120,17 @@ export const buildContabCsv = (mes: ContabCsvMes): string => {
     lines.push(`TOTAL AUTORIZADAS; ; ; ;${fmtValorPtBr(totalAut)}; `)
   }
   lines.push('')
+
+  // Seção 1b — manuais (somam ao faturamento UMA única vez, na MESMA ordem
+  // numérica única em que chegam — v0.0.1014)
+  const manuais = mes.manuais ?? []
+  if (manuais.length > 0) {
+    lines.push('=== NOTAS MANUAIS (somam ao faturamento) ===')
+    lines.push(HEAD_AUTORIZADAS)
+    for (const l of manuais) lines.push(linhaAutorizada(l))
+    lines.push(`TOTAL NOTAS MANUAIS; ; ; ;${fmtValorPtBr(somar(manuais))}; `)
+    lines.push('')
+  }
 
   // Seção 2 — Operação Não Realizada (não somam)
   if ((mes.operacaoNaoRealizada?.length ?? 0) > 0) {

@@ -120,9 +120,21 @@ export const accountingService = {
 
     const filter = filters.length > 0 ? filters.join(' && ') : ''
 
-    return await pb.collection(COLLECTION_NAME).getFullList<AccountingInvoiceModel>({
+    const registros = await pb.collection(COLLECTION_NAME).getFullList<AccountingInvoiceModel>({
       filter,
       sort: '-data_emissao,-created',
+    })
+    // Ordenação ÚNICA e NUMÉRICA pelo nº da nota (001, 002, ..., 35, 37 —
+    // pedido do usuário, v0.0.1014): sem fatiamento por data/tipo. A lista do
+    // PocketBase vem por data desc; quem consome (modal mensal da pasta,
+    // Card 2) recebe aqui a sequência única das manuais.
+    return registros.sort((a, b) => {
+      const na = chaveNumericaNota(a.numero_nota)
+      const nb = chaveNumericaNota(b.numero_nota)
+      if (na !== nb) return na - nb
+      return String(a.numero_nota || '').localeCompare(String(b.numero_nota || ''), 'pt-BR', {
+        numeric: true,
+      })
     })
   },
 

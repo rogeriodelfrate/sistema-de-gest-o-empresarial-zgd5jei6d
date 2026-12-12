@@ -655,11 +655,16 @@ export default function AccountingPage() {
       }
       return true
     })
-    return lista.sort(
-      (a, b) =>
-        (a.data_emissao || '').localeCompare(b.data_emissao || '') ||
-        a.numero_nota.localeCompare(b.numero_nota, 'pt-BR'),
-    )
+    // Ordenação ÚNICA e NUMÉRICA pelo nº da nota (001, 002, ..., 35, 37):
+    // sem fatiamento por data/tipo (bug apontado pelo usuário — v0.0.1014).
+    return lista.sort((a, b) => {
+      const na = parseInt(String(a.numero_nota || ''), 10)
+      const nb = parseInt(String(b.numero_nota || ''), 10)
+      if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb
+      return String(a.numero_nota || '').localeCompare(String(b.numero_nota || ''), 'pt-BR', {
+        numeric: true,
+      })
+    })
   }, [invoices, filterTipo, filterCompetencia, searchQuery])
 
   // Formatar competência para exibição amigável
