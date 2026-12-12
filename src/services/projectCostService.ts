@@ -337,8 +337,10 @@ export async function deleteProject(id: string): Promise<boolean> {
 
 export async function listProjectCostEntries(projectId: string): Promise<ProjectCostEntryModel[]> {
   try {
+    // Custos do projeto = alocações ATIVAS de notas recebidas (anti-dupla-contagem:
+    // a nota de entrada já gerou despesa no Financeiro — aqui é só atribuição de custo)
     return await pb.collection('project_cost_entries').getFullList<ProjectCostEntryModel>({
-      filter: `projeto = "${projectId}"`,
+      filter: `projeto = "${projectId}" && (status = "" || status != "anulado")`,
       sort: '-data,-created',
       expand: 'nota_fiscal,funcionario,registrado_por',
     })
@@ -445,13 +447,15 @@ export async function deleteCostEntry(id: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 /**
- * Consulta todos os apontamentos já feitos para uma nota fiscal específica,
+ * Consulta todas as alocações ativas já feitas para uma nota fiscal específica,
  * permitindo saber quanto de cada item já foi alocado em quaisquer projetos.
  */
 export async function getInvoiceAllocations(invoiceId: string): Promise<ProjectCostEntryModel[]> {
   try {
+    // Apenas alocações ATIVAS — anuladas (nota cancelada) não contam (PocketBase
+    // "!=" não casa select vazio: linhas antigas sem status entram pelo (status = "" || status != "anulado"))
     return await pb.collection('project_cost_entries').getFullList<ProjectCostEntryModel>({
-      filter: `nota_fiscal = "${invoiceId}"`,
+      filter: `nota_fiscal = "${invoiceId}" && (status = "" || status != "anulado")`,
       sort: '-data',
       expand: 'projeto',
     })
@@ -462,7 +466,7 @@ export async function getInvoiceAllocations(invoiceId: string): Promise<ProjectC
 }
 
 /**
- * Calcula o saldo alocado vs restante de um item específico de uma nota fiscal.
+ * Calcula o saldo alocado (apenas alocações ativas) vs restante de um item da nota.
  */
 export function calculateItemAllocationStatus(params: {
   invoiceId: string
