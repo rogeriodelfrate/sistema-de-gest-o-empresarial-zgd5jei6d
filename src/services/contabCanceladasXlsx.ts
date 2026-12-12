@@ -18,13 +18,16 @@
  *   - seção "NOTAS CANCELADAS (não somam)" com coluna extra de motivo,
  *     SEM linha de soma (canceladas nunca somam);
  *   - coluna Tipo sempre por extenso: Serviço / Produto / Serviço + Produto;
+ *   - coluna "Situação" (v0.0.1017) ENTRE Tipo (D) e Valor (E) — valores
+ *     normalizados: autorizada / manual / cancelada — deslocando Valor (R$)
+ *     para F e as demais uma coluna à direita, inclusive nas linhas TOTAL;
  *   - valores como número real formatado em R$ pt-BR (vírgula decimal);
  *   - cabeçalhos de seção/grupo e linhas TOTAL em negrito.
  */
 
 import * as XLSX from 'xlsx'
 import type { ContabCsvLinha, ContabCsvMes } from '@/services/contabCanceladasCsv'
-import { tipoLegivel } from '@/services/contabCanceladasCsv'
+import { situacaoLegivel, tipoLegivel } from '@/services/contabCanceladasCsv'
 
 /** Célula intermediária: valor + tipo + formato e marcação de negrito. */
 interface CelulaPlanilha {
@@ -59,13 +62,14 @@ const numero = (v: number): CelulaPlanilha => ({
   formato: '"R$" #,##0.00',
 })
 
-/** Linha de dados de nota — colunas A..G na ordem validada. */
+/** Linha de dados de nota — colunas A..H na ordem validada (Situação em E). */
 const celulasNota = (l: ContabCsvLinha, cancelada: boolean): CelulaPlanilha[] => {
   const base: CelulaPlanilha[] = [
     texto(l.numero || '(sem número)'),
     texto(dataValor(l.data)),
     texto(l.cliente),
     texto(tipoLegivel(l)),
+    texto(situacaoLegivel(l, cancelada)),
     numero(l.valor),
     texto(l.situacao || (cancelada ? 'Cancelada' : 'Autorizada')),
   ]
@@ -80,6 +84,7 @@ const HEAD_AUTORIZADAS: CelulaPlanilha[] = [
   negrito('Data emissão'),
   negrito('Cliente'),
   negrito('Tipo'),
+  negrito('Situação'),
   negrito('Valor (R$)'),
   negrito('Status'),
 ]
@@ -142,6 +147,7 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
         texto(''),
         texto(''),
         texto(''),
+        texto(''),
         { ...numero(somar(deServico)), negrito: true },
       ])
     }
@@ -159,6 +165,7 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
         texto(''),
         texto(''),
         texto(''),
+        texto(''),
         { ...numero(somar(deProduto)), negrito: true },
       ])
     }
@@ -166,6 +173,7 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
     // Total geral das autorizadas (serviço + produto)
     rows.push([
       negrito('TOTAL AUTORIZADAS (serviço + produto)'),
+      texto(''),
       texto(''),
       texto(''),
       texto(''),
@@ -184,10 +192,12 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
       texto(''),
       texto(''),
       texto(''),
+      texto(''),
       { ...numero(totalManuais), negrito: true },
     ])
     rows.push([
       negrito('TOTAL GERAL DO MÊS (autorizadas + manuais)'),
+      texto(''),
       texto(''),
       texto(''),
       texto(''),
@@ -203,6 +213,7 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
     for (const l of onr) rows.push(celulasNota(l, true))
     rows.push([
       negrito('TOTAL OPERAÇÃO NÃO REALIZADA (não somam)'),
+      texto(''),
       texto(''),
       texto(''),
       texto(''),
@@ -222,6 +233,7 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
     for (const l of mes.canceladas) rows.push(celulasNota(l, true))
     rows.push([
       negrito('TOTAL CANCELADAS (não somam)'),
+      texto(''),
       texto(''),
       texto(''),
       texto(''),
@@ -258,9 +270,10 @@ export const buildContabWorksheet = (mes: ContabCsvMes): XLSX.WorkSheet => {
     { wch: 14 }, // B — Data emissão
     { wch: 38 }, // C — Cliente
     { wch: 18 }, // D — Tipo
-    { wch: 16 }, // E — Valor (R$)
-    { wch: 12 }, // F — Status
-    { wch: 42 }, // G — Motivo do cancelamento
+    { wch: 12 }, // E — Situação
+    { wch: 16 }, // F — Valor (R$)
+    { wch: 12 }, // G — Status
+    { wch: 42 }, // H — Motivo do cancelamento
   ]
 
   return ws

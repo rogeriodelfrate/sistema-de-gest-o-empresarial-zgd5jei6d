@@ -5,6 +5,8 @@
  *   - separador ";" e decimais com vírgula (4116,00), abre direto no Excel;
  *   - linha 1: título com a competência;
  *   - linha 2: totais do período (autorizadas somam; canceladas NÃO somam);
+ *   - coluna "Situação" ENTRE Tipo (D) e Valor (E): autorizada / manual /
+ *     cancelada (v0.0.1017) — mesma posição no .xlsx;
  *   - seção "NOTAS AUTORIZADAS (somam ao faturamento)" com cabeçalho próprio;
  *   - seção "NOTAS MANUAIS (somam ao faturamento)" — lançamentos emitidos fora
  *     do sistema, na MESMA ordem numérica única do Card 2 e do Excel;
@@ -69,8 +71,25 @@ export const tipoLegivel = (linha: Pick<ContabCsvLinha, 'tipo' | 'bipartida'>): 
   return 'Não informado'
 }
 
-const HEAD_AUTORIZADAS = 'Número;Data emissão;Cliente;Tipo;Valor (R$);Status'
-const HEAD_CANCELADAS = 'Número;Data emissão;Cliente;Tipo;Valor (R$);Status;Motivo do cancelamento'
+/**
+ * Situação NORMALIZADA da linha para a coluna "Situação" (v0.0.1017): sempre
+ * um dos três valores — autorizada / manual / cancelada — independente do
+ * texto livre que o chamador gravou em `situacao` ("Lançamento manual",
+ * "Operação Não Realizada" etc.). ONR entra como cancelada (não soma).
+ */
+export const situacaoLegivel = (
+  linha: Pick<ContabCsvLinha, 'situacao'>,
+  cancelada: boolean,
+): string => {
+  const s = (linha.situacao || '').toLowerCase()
+  if (s.includes('manual')) return 'manual'
+  if (cancelada || s.includes('cancel') || s.includes('não realizada')) return 'cancelada'
+  return 'autorizada'
+}
+
+const HEAD_AUTORIZADAS = 'Número;Data emissão;Cliente;Tipo;Situação;Valor (R$);Status'
+const HEAD_CANCELADAS =
+  'Número;Data emissão;Cliente;Tipo;Situação;Valor (R$);Status;Motivo do cancelamento'
 
 const linhaAutorizada = (l: ContabCsvLinha): string =>
   [
@@ -78,6 +97,7 @@ const linhaAutorizada = (l: ContabCsvLinha): string =>
     fmtData(l.data),
     escapeCell(l.cliente),
     tipoLegivel(l),
+    situacaoLegivel(l, false),
     fmtValorPtBr(l.valor),
     escapeCell(l.situacao || 'Autorizada'),
   ].join(';')
@@ -88,6 +108,7 @@ const linhaCancelada = (l: ContabCsvLinha): string =>
     fmtData(l.data),
     escapeCell(l.cliente),
     tipoLegivel(l),
+    situacaoLegivel(l, true),
     fmtValorPtBr(l.valor),
     escapeCell(l.situacao || 'Cancelada'),
     escapeCell(l.motivo || '(sem motivo registrado)'),
@@ -117,7 +138,7 @@ export const buildContabCsv = (mes: ContabCsvMes): string => {
     lines.push('(nenhuma nota no período)')
   } else {
     for (const l of mes.autorizadas) lines.push(linhaAutorizada(l))
-    lines.push(`TOTAL AUTORIZADAS; ; ; ;${fmtValorPtBr(totalAut)}; `)
+    lines.push(`TOTAL AUTORIZADAS; ; ; ; ;${fmtValorPtBr(totalAut)}; `)
   }
   lines.push('')
 
@@ -128,7 +149,7 @@ export const buildContabCsv = (mes: ContabCsvMes): string => {
     lines.push('=== NOTAS MANUAIS (somam ao faturamento) ===')
     lines.push(HEAD_AUTORIZADAS)
     for (const l of manuais) lines.push(linhaAutorizada(l))
-    lines.push(`TOTAL NOTAS MANUAIS; ; ; ;${fmtValorPtBr(somar(manuais))}; `)
+    lines.push(`TOTAL NOTAS MANUAIS; ; ; ; ;${fmtValorPtBr(somar(manuais))}; `)
     lines.push('')
   }
 
@@ -138,7 +159,7 @@ export const buildContabCsv = (mes: ContabCsvMes): string => {
     lines.push(HEAD_CANCELADAS)
     for (const l of mes.operacaoNaoRealizada ?? []) lines.push(linhaCancelada(l))
     lines.push(
-      `TOTAL OPERAÇÃO NÃO REALIZADA (não somam); ; ; ;${fmtValorPtBr(somar(mes.operacaoNaoRealizada ?? []))}; ; `,
+      `TOTAL OPERAÇÃO NÃO REALIZADA (não somam); ; ; ; ;${fmtValorPtBr(somar(mes.operacaoNaoRealizada ?? []))}; ; `,
     )
     lines.push('')
   }
@@ -150,7 +171,7 @@ export const buildContabCsv = (mes: ContabCsvMes): string => {
     lines.push('(nenhuma nota no período)')
   } else {
     for (const l of mes.canceladas) lines.push(linhaCancelada(l))
-    lines.push(`TOTAL CANCELADAS (não somam); ; ; ;${fmtValorPtBr(somar(mes.canceladas))}; ; `)
+    lines.push(`TOTAL CANCELADAS (não somam); ; ; ; ;${fmtValorPtBr(somar(mes.canceladas))}; ; `)
   }
 
   return lines.join('\r\n')

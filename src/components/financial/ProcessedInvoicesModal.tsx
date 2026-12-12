@@ -25,11 +25,12 @@ import {
   CheckCircle2,
   XCircle,
   Ban,
+  PencilLine,
 } from 'lucide-react'
 import { accountingService } from '@/services/accountingService'
 import {
   carregarNotasDaCompetencia,
-  isLancamentoSistema,
+  situacaoDaNota,
   type NotaContabilRow,
 } from '@/services/notasFiscaisContabilidadeService'
 import type { AccountingInvoiceModel } from '@/types/erp'
@@ -58,9 +59,13 @@ interface ProcessedInvoicesModalProps {
  * FONTE DIRETA (decisão do usuário): as notas fiscais vêm ao vivo da coleção
  * `invoices` (notasFiscaisContabilidadeService) — sem camada derivada e sem
  * cache: a leitura é refeita A CADA ABERTURA do modal, então emissões e
- * cancelamentos novos aparecem sem passos extras. Seções: NFS-e vivas,
- * NF-e vivas, Canceladas (própria, riscadas, sem somar) e Manuais
- * (lançamentos 001–006, 35, 37... — ainda lidos de accounting_invoices).
+ * cancelamentos novos aparecem sem passos extras.
+ *
+ * LISTA ÚNICA (v0.0.1016): notas "Autorizadas" + lançamentos "Manuais" juntas
+ * em UMA sequência numérica crescente pelo nº da nota (parseInt) — todas somam
+ * ao Total do Mês; manuais destacados em ÂMBAR (badge "Manual"). Canceladas
+ * ficam na seção própria riscada, NÃO somam; ONR idem; rejeitadas não aparecem
+ * (o serviço v0.0.1014/1015 já as corta).
  */
 export function ProcessedInvoicesModal({
   open,
@@ -104,12 +109,10 @@ export function ProcessedInvoicesModal({
         carregarNotasDaCompetencia(competencia),
         // Lançamentos manuais continuam na fonte que sempre estiveram — MESMO
         // critério do serviço da pasta (não-sistema: manual, drive_import e os
-        // antigos com origem vazia; cancelado não entra). Antes, o filtro aqui
-        // era origem_lancamento==='manual' e escondia as manuais de outubro e
-        // anteriores (drive_import e origem vazia) deste modal também.
+        // antigos com origem vazia; cancelado não entra).
         accountingService
           .listAll({ competencia, tipo: undefined })
-          .then((lista) => lista.filter((l) => !isLancamentoSistema(l))),
+          .then((lista) => lista.filter((l) => !isLancamentoSistemaLocal(l))),
       ])
       setNotas(pasta)
       setManuais(manuaisDoMes)
@@ -138,77 +141,10 @@ export function ProcessedInvoicesModal({
     carregar()
   }, [open, competencia, carregar])
 
-  const hasManualMatch = (n: NotaContabilRow): boolean => {
-    const numLimpo = n.numero_nota.trim().toLowerCase()
-    if (!numLimpo) return false
-    return manuais.some((manual) => {
-      const mNum = (manual.numero_nota || '').trim().toLowerCase()
-      const mObs = (manual.observacao || '').trim().toLowerCase()
-      if (!mNum && !mObs) return false
-      return mNum.includes(numLimpo) || mObs.includes(numLimpo)
-    })
-  }
-
-  const combinaBusca = (texto: string): boolean => {
-    if (!buscaTexto.trim()) return true
-    const term = buscaTexto.toLowerCase().trim()
-    return texto.toLowerCase().includes(term)
-  }
-
-  const servicos = notas.servicosVivas.filter(
-    (n) =>
-      filtroTipo !== 'produto' && combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura}`),
-  )
-  const produtos = notas.produtosVivas.filter(
-    (n) =>
-      filtroTipo !== 'servico' && combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura}`),
-  )
-  const canceladas = notas.canceladas.filter((n) =>
-    filtroTipo === 'todos' || filtroTipo === n.tipo
-      ? combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura} ${n.motivo}`)
-      : false,
-  )
-  const operacaoNaoRealizada = (notas.operacaoNaoRealizada ?? []).filter((n) =>
-    filtroTipo === 'todos' || filtroTipo === n.tipo
-      ? combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura} ${n.motivo}`)
-      : false,
-  )
-  const manuaisFiltrados = manuais.filter((m) => {
-    if (filtroTipo !== 'todos' && (m.tipo === 'produto' ? 'produto' : 'servico') !== filtroTipo)
-      return false
-    return combinaBusca(`${m.cliente} ${m.numero_nota} ${m.observacao}`)
-  })
-
-  // TOTAIS DO MÊS: notas VIVAS + lançamentos manuais (somam ao faturamento uma
-  // única vez, decisão do usuário); canceladas não somam — seção própria.
-  const manuaisPorTipo = manuais.reduce(
-    (acc, m) => {
-      const valor = Number(m.valor_total) || 0
-      if (m.tipo === 'produto') acc.prod += valor
-      else acc.serv += valor
-      return acc
-    },
-    { prod: 0, serv: 0 },
-  )
-  const totalManuais = manuaisPorTipo.prod + manuaisPorTipo.serv
-  const totalGeral = notas.totalGeral + totalManuais
-  const totalServicos = notas.totalServicos + manuaisPorTipo.serv
-  const totalProdutos = notas.totalProdutos + manuaisPorTipo.prod
-
-  const handleLancarNoResumo = (n: NotaContabilRow) => {
-    if (!onRequestCreateManualFromProcessed) return
-    const obsRef = `Importado da consulta do sistema (${n.numero_nota}${
-      n.numero_fatura ? ` - ref: ${n.numero_fatura}` : ''
-    })`
-    onRequestCreateManualFromProcessed({
-      tipo: n.tipo,
-      numeroNota: n.numero_nota,
-      cliente: n.cliente,
-      valor: n.valor_total,
-      dataEmissao: n.data_emissao || `${competencia}-01`,
-      observacao: obsRef,
-    })
-  }
+  // Lançamento manual de verdade = TUDO que NÃO é lançamento automático de
+  // emissão (mesmo critério de isLancamentoSistema do serviço da pasta).
+  const isLancamentoSistemaLocal = (l: { origem_lancamento?: string }): boolean =>
+    (l.origem_lancamento || 'manual') === 'sistema'
 
   // Exclui um lançamento manual da Contabilidade (nunca notas do sistema).
   const handleDeleteManual = async () => {
@@ -237,6 +173,81 @@ export function ProcessedInvoicesModal({
     }
   }
 
+  const combinaBusca = (texto: string): boolean => {
+    if (!buscaTexto.trim()) return true
+    const term = buscaTexto.toLowerCase().trim()
+    return texto.toLowerCase().includes(term)
+  }
+
+  const combinaFiltroTipo = (tipo: 'produto' | 'servico'): boolean =>
+    filtroTipo === 'todos' || filtroTipo === tipo
+
+  // LISTA ÚNICA que compõe o faturamento: autorizadas + manuais numa só
+  // sequência numérica (a fonte já vem ordenada; o filtro reordena ao juntar).
+  const listaUnica = [
+    ...notas.servicosVivas,
+    ...notas.produtosVivas,
+    ...manuais.map<NotaContabilRow>((m) => ({
+      id: `man-${m.id}`,
+      numero_nota: String(m.numero_nota || 'S/N'),
+      valor_total: Number(m.valor_total || 0),
+      cliente: m.cliente || 'Cliente não informado',
+      data_emissao: String(m.data_emissao || '').slice(0, 10),
+      tipo: m.tipo === 'produto' ? 'produto' : 'servico',
+      cancelada: false,
+      motivo: '',
+      numero_fatura: '',
+      substitutiva: false,
+      origem: 'manual',
+    })),
+  ]
+    .filter(
+      (n) =>
+        combinaFiltroTipo(n.tipo) &&
+        combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura}`),
+    )
+    .sort((a, b) => {
+      const na = parseInt(a.numero_nota, 10)
+      const nb = parseInt(b.numero_nota, 10)
+      if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb
+      return a.numero_nota.localeCompare(b.numero_nota, 'pt-BR', { numeric: true })
+    })
+
+  const canceladas = notas.canceladas.filter(
+    (n) =>
+      (filtroTipo === 'todos' || filtroTipo === n.tipo) &&
+      combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura} ${n.motivo}`),
+  )
+  const operacaoNaoRealizada = (notas.operacaoNaoRealizada ?? []).filter(
+    (n) =>
+      (filtroTipo === 'todos' || filtroTipo === n.tipo) &&
+      combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura} ${n.motivo}`),
+  )
+
+  // TOTAIS DO MÊS: a fonte já devolve totalServicos/totalProdutos/totalGeral
+  // = autorizadas + manuais (lista única v0.0.1014/1015). Aqui só somamos a
+  // contagem da lista única para os rótulos.
+  const totalManuais = manuais.reduce((acc, m) => acc + (Number(m.valor_total) || 0), 0)
+  const manuaisNaLista = listaUnica.filter((n) => situacaoDaNota(n) === 'manual').length
+  const totalGeral = notas.totalGeral
+  const totalServicos = notas.totalServicos
+  const totalProdutos = notas.totalProdutos
+
+  const handleLancarNoResumo = (n: NotaContabilRow) => {
+    if (!onRequestCreateManualFromProcessed) return
+    const obsRef = `Importado da consulta do sistema (${n.numero_nota}${
+      n.numero_fatura ? ` - ref: ${n.numero_fatura}` : ''
+    })`
+    onRequestCreateManualFromProcessed({
+      tipo: n.tipo,
+      numeroNota: n.numero_nota,
+      cliente: n.cliente,
+      valor: n.valor_total,
+      dataEmissao: n.data_emissao || `${competencia}-01`,
+      observacao: obsRef,
+    })
+  }
+
   const renderStatusBadgeOnr = (n: NotaContabilRow) => (
     <Badge
       variant="outline"
@@ -247,15 +258,16 @@ export function ProcessedInvoicesModal({
     </Badge>
   )
 
-  const renderStatusBadge = (n: NotaContabilRow, manual = false) => {
-    if (manual) {
+  const renderStatusBadge = (n: NotaContabilRow) => {
+    // Indicação ÂMBAR nas manuais da lista única
+    if (situacaoDaNota(n) === 'manual') {
       return (
         <Badge
           variant="outline"
-          className="bg-slate-50 text-slate-700 border-slate-300 text-[11px] gap-1 font-medium"
+          className="bg-amber-100 text-amber-800 border-amber-300 text-[11px] gap-1 font-semibold"
         >
-          <CheckCircle2 className="h-3 w-3 text-slate-500" />
-          Lançamento manual
+          <PencilLine className="h-3 w-3 text-amber-600" />
+          Manual
         </Badge>
       )
     }
@@ -278,12 +290,7 @@ export function ProcessedInvoicesModal({
     )
   }
 
-  const totalFiltrado =
-    servicos.length +
-    produtos.length +
-    canceladas.length +
-    operacaoNaoRealizada.length +
-    manuaisFiltrados.length
+  const totalFiltrado = listaUnica.length + canceladas.length + operacaoNaoRealizada.length
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -315,7 +322,8 @@ export function ProcessedInvoicesModal({
           </div>
         </DialogHeader>
 
-        {/* RESUMO RÁPIDO DO MÊS — vivas + manuais (somam); canceladas não somam */}
+        {/* RESUMO RÁPIDO DO MÊS — lista única (autorizadas + manuais somam);
+            canceladas NÃO somam */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-2">
           <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3">
             <span className="text-[11px] uppercase font-semibold text-slate-500">Total do Mês</span>
@@ -323,8 +331,8 @@ export function ProcessedInvoicesModal({
               {accountingService.formatBRL(totalGeral)}
             </div>
             <span className="text-[10px] text-slate-500">
-              {servicos.length + produtos.length} nota(s) emitida(s)
-              {manuais.length > 0 && ` · ${manuais.length} manual(is) inclusa(s)`}
+              {listaUnica.length} nota(s) que somam
+              {manuaisNaLista > 0 && ` · ${manuaisNaLista} manual(is) inclusa(s)`}
               {canceladas.length > 0 && ` · ${canceladas.length} cancelada(s) fora do total`}
             </span>
           </div>
@@ -337,7 +345,7 @@ export function ProcessedInvoicesModal({
               {accountingService.formatBRL(totalServicos)}
             </div>
             <span className="text-[10px] text-blue-600/80">
-              {notas.servicosVivas.length} nota(s)
+              {listaUnica.filter((n) => n.tipo === 'servico').length} nota(s)
             </span>
           </div>
 
@@ -349,7 +357,7 @@ export function ProcessedInvoicesModal({
               {accountingService.formatBRL(totalProdutos)}
             </div>
             <span className="text-[10px] text-emerald-600/80">
-              {notas.produtosVivas.length} nota(s)
+              {listaUnica.filter((n) => n.tipo === 'produto').length} nota(s)
             </span>
           </div>
         </div>
@@ -358,7 +366,7 @@ export function ProcessedInvoicesModal({
           <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
             {manuais.length} lançamento(s) manual(is) deste mês somam{' '}
             <strong>{accountingService.formatBRL(totalManuais)}</strong> no faturamento (já incluído
-            no Total do Mês acima e no Card 2 da pasta) — listados na seção própria abaixo.
+            no Total do Mês acima e no Card 2 da pasta) — destacados em âmbar na lista única abaixo.
           </div>
         )}
 
@@ -434,42 +442,38 @@ export function ProcessedInvoicesModal({
             </div>
           ) : (
             <div className="space-y-5">
-              {/* SEÇÃO: NFS-e VIVAS */}
-              {servicos.length > 0 && (
+              {/* LISTA ÚNICA: AUTORIZADAS + MANUAIS (todas SOMAM ao total) */}
+              {listaUnica.length > 0 && (
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wide text-blue-700 mb-2 flex items-center gap-1.5">
-                    <Wrench className="h-3.5 w-3.5" /> NFS-e de Serviços ({servicos.length})
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2 flex items-center gap-1.5">
+                    <FileText className="h-3.5 w-3.5" /> Notas do Faturamento — {listaUnica.length}{' '}
+                    (autorizadas + manuais, todas somam)
                   </h4>
                   <div className="space-y-2">
-                    {servicos.map((n) => (
-                      <LinhaNota
-                        key={n.id}
-                        nota={n}
-                        lancadaNoResumo={hasManualMatch(n)}
-                        onLancarNoResumo={handleLancarNoResumo}
-                        statusBadge={renderStatusBadge(n)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* SEÇÃO: NF-e VIVAS */}
-              {produtos.length > 0 && (
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wide text-emerald-700 mb-2 flex items-center gap-1.5">
-                    <Package className="h-3.5 w-3.5" /> NF-e de Materiais ({produtos.length})
-                  </h4>
-                  <div className="space-y-2">
-                    {produtos.map((n) => (
-                      <LinhaNota
-                        key={n.id}
-                        nota={n}
-                        lancadaNoResumo={hasManualMatch(n)}
-                        onLancarNoResumo={handleLancarNoResumo}
-                        statusBadge={renderStatusBadge(n)}
-                      />
-                    ))}
+                    {listaUnica.map((n) =>
+                      situacaoDaNota(n) === 'manual' ? (
+                        <LinhaManual
+                          key={n.id}
+                          nota={n}
+                          podeExcluir={canDelete}
+                          excluindo={deleting}
+                          onExcluir={() => {
+                            const original = manuais.find((m) => `man-${m.id}` === n.id)
+                            if (original) {
+                              setDeletingInvoice({ ...original, origem: 'manual' })
+                              setIsDeleteConfirmOpen(true)
+                            }
+                          }}
+                        />
+                      ) : (
+                        <LinhaNota
+                          key={n.id}
+                          nota={n}
+                          onLancarNoResumo={handleLancarNoResumo}
+                          statusBadge={renderStatusBadge(n)}
+                        />
+                      ),
+                    )}
                   </div>
                 </div>
               )}
@@ -486,7 +490,6 @@ export function ProcessedInvoicesModal({
                       <LinhaNota
                         key={n.id}
                         nota={n}
-                        lancadaNoResumo={false}
                         onLancarNoResumo={undefined}
                         statusBadge={renderStatusBadgeOnr(n)}
                         riscada
@@ -508,114 +511,11 @@ export function ProcessedInvoicesModal({
                       <LinhaNota
                         key={n.id}
                         nota={n}
-                        lancadaNoResumo={false}
                         onLancarNoResumo={undefined}
                         statusBadge={renderStatusBadge(n)}
                         riscada
                       />
                     ))}
-                  </div>
-                </div>
-              )}
-
-              {/* SEÇÃO: MANUAIS (001–006, 35, 37...) — lidos de accounting_invoices */}
-              {manuaisFiltrados.length > 0 && (
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wide text-amber-700 mb-2 flex items-center gap-1.5">
-                    <FileText className="h-3.5 w-3.5" /> Lançamentos Manuais (
-                    {manuaisFiltrados.length})
-                  </h4>
-                  <div className="space-y-2">
-                    {manuaisFiltrados.map((m) => {
-                      const numeroExib = m.numero_nota ? `NF ${m.numero_nota}` : 'S/N'
-                      return (
-                        <div
-                          key={m.id}
-                          className="p-3.5 bg-amber-50/40 border border-amber-200/70 hover:border-amber-300 rounded-xl transition-all shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3"
-                        >
-                          <div className="space-y-1.5 flex-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-sm text-slate-900 tracking-tight">
-                                {numeroExib}
-                              </span>
-                              {renderStatusBadge(null, true)}
-                              <Badge
-                                variant="outline"
-                                className={
-                                  m.tipo === 'servico'
-                                    ? 'border-blue-300 bg-blue-50 text-blue-700 text-[11px] font-semibold'
-                                    : 'border-emerald-300 bg-emerald-50 text-emerald-700 text-[11px] font-semibold'
-                                }
-                              >
-                                {m.tipo === 'servico' ? (
-                                  <Wrench className="h-3 w-3 mr-1" />
-                                ) : (
-                                  <Package className="h-3 w-3 mr-1" />
-                                )}
-                                {m.tipo === 'servico' ? 'NFS-e Serviços' : 'NF-e Materiais'}
-                              </Badge>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium truncate">
-                              <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                              <span className="truncate">
-                                {m.cliente || 'Cliente não informado'}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                              {m.data_emissao && (
-                                <span className="flex items-center gap-1">
-                                  <Calendar className="h-3 w-3 text-slate-400" />
-                                  Emissão:{' '}
-                                  {m.data_emissao
-                                    .split(' ')[0]
-                                    .split('T')[0]
-                                    .split('-')
-                                    .reverse()
-                                    .join('/')}
-                                </span>
-                              )}
-                              {m.observacao && (
-                                <span
-                                  className="text-slate-500 truncate max-w-md italic"
-                                  title={m.observacao}
-                                >
-                                  Obs: {m.observacao}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 shrink-0">
-                            <div className="text-left md:text-right">
-                              <span className="text-[10px] text-slate-400 block uppercase font-medium">
-                                Valor da Nota
-                              </span>
-                              <span className="text-base sm:text-lg font-bold text-slate-900">
-                                {accountingService.formatBRL(Number(m.valor_total) || 0)}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              {canDelete && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setDeletingInvoice({ ...m, origem: 'manual' })
-                                    setIsDeleteConfirmOpen(true)
-                                  }}
-                                  disabled={deleting}
-                                  className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
-                                  title="Excluir este lançamento manual da Contabilidade"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5 mr-1" />
-                                  Excluir
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })}
                   </div>
                 </div>
               )}
@@ -629,7 +529,7 @@ export function ProcessedInvoicesModal({
             <AlertCircle className="h-3.5 w-3.5 text-slate-400 shrink-0" />
             <span>
               Leitura direta das notas fiscais (sempre atualizada ao vivo) — nada é alterado nelas.
-              Itens <em>Lançamento manual</em> podem ser excluídos pelo botão "Excluir".
+              Itens <em>Manual</em> (âmbar) podem ser excluídos pelo botão "Excluir".
             </span>
           </div>
           <Button
@@ -701,13 +601,11 @@ export function ProcessedInvoicesModal({
 
 function LinhaNota({
   nota,
-  lancadaNoResumo,
   onLancarNoResumo,
   statusBadge,
   riscada = false,
 }: {
   nota: NotaContabilRow
-  lancadaNoResumo: boolean
   onLancarNoResumo?: ((n: NotaContabilRow) => void) | undefined
   statusBadge: React.ReactNode
   riscada?: boolean
@@ -734,12 +632,6 @@ function LinhaNota({
               className="border-violet-300 bg-violet-50 text-violet-700 text-[10px] font-semibold"
             >
               Substitutiva
-            </Badge>
-          )}
-          {!riscada && lancadaNoResumo && (
-            <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] gap-1 font-medium">
-              <CheckCircle2 className="h-3 w-3 text-amber-700" />
-              Já consta no resumo manual
             </Badge>
           )}
         </div>
@@ -782,21 +674,97 @@ function LinhaNota({
             <Button
               type="button"
               size="sm"
-              variant={lancadaNoResumo ? 'outline' : 'default'}
+              variant="default"
               onClick={() => onLancarNoResumo(nota)}
-              className={
-                lancadaNoResumo
-                  ? 'h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-50'
-                  : 'h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-2xs'
-              }
-              title={
-                lancadaNoResumo
-                  ? 'Esta nota já parece ter sido lançada, mas você pode lançar novamente se desejar'
-                  : 'Pré-preenche um lançamento no resumo da contabilidade a partir desta nota emitida'
-              }
+              className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-2xs"
+              title="Pré-preenche um lançamento no resumo da contabilidade a partir desta nota emitida"
             >
               <PlusCircle className="h-3.5 w-3.5 mr-1" />
-              {lancadaNoResumo ? 'Lançar Novamente' : 'Lançar no Resumo'}
+              Lançar no Resumo
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Linha de lançamento MANUAL na lista única — destaque âmbar (v0.0.1016). */
+function LinhaManual({
+  nota,
+  podeExcluir,
+  excluindo,
+  onExcluir,
+}: {
+  nota: NotaContabilRow
+  podeExcluir: boolean
+  excluindo: boolean
+  onExcluir: () => void
+}) {
+  const numeroExib = nota.numero_nota !== 'S/N' ? `NF ${nota.numero_nota}` : 'S/N'
+  return (
+    <div className="p-3.5 bg-amber-50/40 border border-amber-200/70 hover:border-amber-300 rounded-xl transition-all shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="space-y-1.5 flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-sm text-slate-900 tracking-tight">{numeroExib}</span>
+          <Badge
+            variant="outline"
+            className="bg-amber-100 text-amber-800 border-amber-300 text-[11px] gap-1 font-semibold"
+          >
+            <PencilLine className="h-3 w-3 text-amber-600" />
+            Manual
+          </Badge>
+          <Badge
+            variant="outline"
+            className={
+              nota.tipo === 'servico'
+                ? 'border-blue-300 bg-blue-50 text-blue-700 text-[11px] font-semibold'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-700 text-[11px] font-semibold'
+            }
+          >
+            {nota.tipo === 'servico' ? (
+              <Wrench className="h-3 w-3 mr-1" />
+            ) : (
+              <Package className="h-3 w-3 mr-1" />
+            )}
+            {nota.tipo === 'servico' ? 'NFS-e Serviços' : 'NF-e Materiais'}
+          </Badge>
+        </div>
+        <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium truncate">
+          <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          <span className="truncate">{nota.cliente}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+          {nota.data_emissao && (
+            <span className="flex items-center gap-1">
+              <Calendar className="h-3 w-3 text-slate-400" />
+              Emissão: {nota.data_emissao.split('-').reverse().join('/')}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 shrink-0">
+        <div className="text-left md:text-right">
+          <span className="text-[10px] text-slate-400 block uppercase font-medium">
+            Valor da Nota
+          </span>
+          <span className="text-base sm:text-lg font-bold text-slate-900">
+            {accountingService.formatBRL(nota.valor_total)}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {podeExcluir && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={onExcluir}
+              disabled={excluindo}
+              className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
+              title="Excluir este lançamento manual da Contabilidade"
+            >
+              <Trash2 className="h-3.5 w-3.5 mr-1" />
+              Excluir
             </Button>
           )}
         </div>

@@ -48,6 +48,8 @@ import { DriveAccountingImportModal } from '@/components/financial/DriveAccounti
 import { FolderSearch } from 'lucide-react'
 import {
   carregarNotasDoPeriodo,
+  comporFaturamento,
+  situacaoDaNota,
   type NotasDoPeriodo,
   type NotaContabilRow,
 } from '@/services/notasFiscaisContabilidadeService'
@@ -392,13 +394,26 @@ export default function AccountingPage() {
       // riscadas, com motivo, FORA de todos os totais (v0.0.1010).
       operacaoNaoRealizada: doMes(notas.operacaoNaoRealizada || []),
       // Lançamentos manuais da competência (campo data_emissao AAAA-MM-DD é a
-      // competência do lançamento) — seção própria destacada, mas SOMAM ao
-      // faturamento (nota emitida fora do sistema por indisponibilidade).
+      // competência do lançamento) — SOMAM ao faturamento (nota emitida fora do
+      // sistema) e entram na LISTA ÚNICA junto das autorizadas (v0.0.1017).
       manuais: (notas.manuais || []).filter(
         (r) => (r.data_emissao || '').slice(0, 7) === competenciaSelecionada,
       ),
     }
   }, [notas, competenciaSelecionada])
+
+  // LISTA ÚNICA do Card (v0.0.1017): autorizadas + manuais numa só sequência
+  // NUMÉRICA crescente pelo nº da nota (001→006→35→37 entre as autorizadas),
+  // todas somando no resultado — mesma fonte/ordem do modal mensal.
+  const composicaoDoMes = useMemo(
+    () =>
+      comporFaturamento({
+        ...notasDoMes,
+        competenciaInicio: competenciaSelecionada,
+        competenciaFim: competenciaSelecionada,
+      }),
+    [notasDoMes, competenciaSelecionada],
+  )
 
   // Gera e baixa o .xlsx (Excel de verdade, células reais) do mês selecionado,
   // agora com a LISTAGEM DIRETA das notas (número oficial, valor, destinatário, emissão).
@@ -1028,91 +1043,61 @@ export default function AccountingPage() {
               </Button>
             </div>
 
-            {/* SEÇÃO: NOTAS AUTORIZADAS (vivas da fonte direta, somam ao faturamento) */}
+            {/* SEÇÃO ÚNICA: compõem faturamento (v0.0.1017) — notas autorizadas +
+                lançamentos manuais numa só sequência numérica crescente pelo nº
+                da nota; manuais marcados com badge âmbar "M" (PencilLine); todos
+                somam. Canceladas e ONR seguem em seções próprias, fora. */}
             <div className="rounded-xl border border-emerald-200 bg-white p-3">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
                   <CheckCircleIcon className="h-4 w-4 text-emerald-600" />
                   <span className="text-sm font-bold text-emerald-900">
-                    Notas autorizadas — {labelMesSelecionado}
+                    Compõem faturamento — {labelMesSelecionado}
                   </span>
                   <Badge
                     variant="outline"
                     className="text-[10px] text-emerald-700 border-emerald-300"
                   >
-                    {notasDoMes.vivas.length} nota(s) — somam ao faturamento
+                    {composicaoDoMes.length} nota(s) — somam ao faturamento
                   </Badge>
                 </div>
                 <span className="text-sm font-bold text-emerald-800">
                   {accountingService.formatBRL(
-                    notasDoMes.vivas.reduce((acc, r) => acc + (r.valor_total || 0), 0),
+                    composicaoDoMes.reduce((acc, r) => acc + (r.valor_total || 0), 0),
                   )}
                 </span>
               </div>
-              {notasDoMes.vivas.length === 0 ? (
-                <p className="text-xs text-slate-400">Nenhuma nota autorizada neste mês.</p>
+              {composicaoDoMes.length === 0 ? (
+                <p className="text-xs text-slate-400">Nenhuma nota neste mês.</p>
               ) : (
                 <ul className="divide-y divide-slate-100">
-                  {notasDoMes.vivas.slice(0, 50).map((r) => (
-                    <li
-                      key={r.id}
-                      className="py-1.5 text-xs text-slate-700 flex justify-between gap-2"
-                    >
-                      <span className="truncate">
-                        <span className="font-mono font-semibold">#{r.numero_nota}</span>
-                        {' — '}
-                        {r.cliente || 'Cliente não informado'}
-                        <span className="text-slate-400"> · {r.data_emissao}</span>
-                      </span>
-                      <span className="font-mono font-semibold text-slate-900 shrink-0">
-                        {accountingService.formatBRL(r.valor_total || 0)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            {/* SEÇÃO: NOTAS MANUAIS (lançamentos origem_lancamento='manual' —
-                seção PRÓPRIA destacada, fora da listagem de notas automáticas,
-                mas SOMAM ao faturamento — nota emitida fora do sistema) */}
-            <div className="rounded-xl border border-amber-200 bg-white p-3">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <PencilLine className="h-4 w-4 text-amber-600" />
-                  <span className="text-sm font-bold text-amber-900">
-                    Notas manuais — {labelMesSelecionado}
-                  </span>
-                  <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-300">
-                    {notasDoMes.manuais.length} lançamento(s) — somam ao faturamento
-                  </Badge>
-                </div>
-                <span className="text-sm font-bold text-amber-800">
-                  {accountingService.formatBRL(
-                    notasDoMes.manuais.reduce((acc, r) => acc + (r.valor_total || 0), 0),
-                  )}
-                </span>
-              </div>
-              {notasDoMes.manuais.length === 0 ? (
-                <p className="text-xs text-slate-400">Nenhum lançamento manual neste mês.</p>
-              ) : (
-                <ul className="divide-y divide-slate-100">
-                  {notasDoMes.manuais.slice(0, 50).map((r) => (
-                    <li
-                      key={r.id}
-                      className="py-1.5 text-xs text-slate-700 flex justify-between gap-2"
-                    >
-                      <span className="truncate">
-                        <span className="font-mono font-semibold">#{r.numero_nota}</span>
-                        {' — '}
-                        {r.cliente || 'Cliente não informado'}
-                        <span className="text-slate-400"> · {r.data_emissao}</span>
-                      </span>
-                      <span className="font-mono font-semibold text-slate-900 shrink-0">
-                        {accountingService.formatBRL(r.valor_total || 0)}
-                      </span>
-                    </li>
-                  ))}
+                  {composicaoDoMes.slice(0, 50).map((r) => {
+                    const sit = situacaoDaNota(r)
+                    return (
+                      <li
+                        key={r.id}
+                        className="py-1.5 text-xs text-slate-700 flex justify-between gap-2"
+                      >
+                        <span className="truncate flex items-center gap-1.5">
+                          {sit === 'manual' && (
+                            <span
+                              className="inline-flex items-center gap-0.5 bg-amber-100 text-amber-800 border border-amber-300 rounded px-1 py-[1px] text-[10px] font-bold shrink-0"
+                              title="Lançamento manual (emitido fora do sistema)"
+                            >
+                              <PencilLine className="h-3 w-3" aria-hidden="true" />M
+                            </span>
+                          )}
+                          <span className="font-mono font-semibold">#{r.numero_nota}</span>
+                          {' — '}
+                          {r.cliente || 'Cliente não informado'}
+                          <span className="text-slate-400"> · {r.data_emissao}</span>
+                        </span>
+                        <span className="font-mono font-semibold text-slate-900 shrink-0">
+                          {accountingService.formatBRL(r.valor_total || 0)}
+                        </span>
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
             </div>
