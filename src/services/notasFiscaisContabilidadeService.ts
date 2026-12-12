@@ -82,6 +82,16 @@ export interface NotasDoPeriodo {
 // status_produto = 'Cancelado') são o mesmo evento refletido por bloco.
 // situacao_provedor NÃO existe em invoices (é campo de inbound_invoices) —
 // nunca usado aqui como filtro (regra: campo suspeito esconde defeitos).
+// Rejeitadas (v0.0.1015) não aparecem na listagem e não somam: se qualquer
+// bloco fiscal veio rejeitado, a nota fica fora de tudo (sem seção própria).
+const isRejeitada = (inv: InvoiceModel): boolean =>
+  String(inv.status_servico || '')
+    .toLowerCase()
+    .includes('rejeitad') ||
+  String(inv.status_produto || '')
+    .toLowerCase()
+    .includes('rejeitad')
+
 const notasCanceladas = (inv: InvoiceModel): boolean =>
   inv.status === 'Cancelada' ||
   inv.status_servico === 'Cancelado' ||
@@ -221,6 +231,20 @@ const ordenar = (a: NotaContabilRow, b: NotaContabilRow): number => {
   return a.numero_nota.localeCompare(b.numero_nota, 'pt-BR', { numeric: true })
 }
 
+// Situação exibida na pasta (v0.0.1015): 'autorizada' (nota emitida no sistema),
+// 'manual' (lançamento fora do sistema — indicação âmbar) e 'cancelada' (não soma).
+export type SituacaoNota = 'autorizada' | 'manual' | 'cancelada'
+export const situacaoDaNota = (r: NotaContabilRow): SituacaoNota =>
+  r.cancelada ? 'cancelada' : r.origem === 'manual' ? 'manual' : 'autorizada'
+
+/**
+ * Lista ÚNICA "compõem faturamento" (v0.0.1015): notas autorizadas do sistema +
+ * lançamentos manuais numa só sequência NUMÉRICA crescente pelo nº da nota —
+ * todas SOMAM ao total. Canceladas e ONR ficam de fora (campos próprios).
+ */
+export const comporFaturamento = (periodo: NotasDoPeriodo): NotaContabilRow[] =>
+  [...(periodo.vivas || []), ...(periodo.manuais || [])].sort(ordenar)
+
 /**
  * Lê AO VIVO as notas emitidas da JANELA de competências (mês da DATA OFICIAL)
  * direto de `invoices`, numa única consulta — sem cache intermediário.
@@ -262,7 +286,7 @@ const carregarPorJanela = async (
   }
 
   return registros
-    .filter(notaExiste)
+    .filter((inv) => notaExiste(inv) && !isRejeitada(inv))
     .map(mapRow)
     .filter((r) => {
       // Competência = mês da DATA OFICIAL (decisão do usuário), conferida na
@@ -426,8 +450,10 @@ export async function carregarNotasDaCompetencia(competencia: string): Promise<P
 
   const doMes = await carregarNotasDoPeriodo(competencia, competencia)
 
-  const servicosVivas = doMes.vivas.filter((r) => r.tipo === 'servico')
-  const produtosVivas = doMes.vivas.filter((r) => r.tipo === 'produto')
+  // Total do mês = autorizadas + manuais (lista única que compõe faturamento)
+  const faturamento = comporFaturamento(doMes)
+  const servicosVivas = faturamento.filter((r) => r.tipo === 'servico')
+  const produtosVivas = faturamento.filter((r) => r.tipo === 'produto')
   const totalServicos = servicosVivas.reduce((acc, r) => acc + (r.valor_total || 0), 0)
   const totalProdutos = produtosVivas.reduce((acc, r) => acc + (r.valor_total || 0), 0)
 
