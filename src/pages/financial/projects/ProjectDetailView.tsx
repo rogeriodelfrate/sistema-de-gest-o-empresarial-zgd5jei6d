@@ -5,6 +5,8 @@ import {
   listProjectCostEntries,
   calculateProjectSummary,
   deleteCostEntry,
+  concluirProjeto,
+  reativarProjeto,
   ProjectSummary,
 } from '@/services/projectCostService'
 import { ProjectModel, ProjectCostEntryModel, ProjectCostType } from '@/types/erp'
@@ -14,6 +16,16 @@ import { useToast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Progress } from '@/components/ui/progress'
 import { Input } from '@/components/ui/input'
 import {
@@ -46,12 +58,15 @@ import {
   FileText,
   Wrench,
   PieChart,
+  CheckCircle2,
+  RotateCcw,
+  Lock,
 } from 'lucide-react'
 
 export function ProjectDetailView() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { hasPermission } = useAuth()
+  const { hasPermission, isGestor } = useAuth()
   const { toast } = useToast()
 
   const [project, setProject] = useState<ProjectModel | null>(null)
@@ -69,6 +84,59 @@ export function ProjectDetailView() {
   const [costModalType, setCostModalType] = useState<ProjectCostType>('material_nf')
   const [entryToEdit, setEntryToEdit] = useState<ProjectCostEntryModel | null>(null)
   const [deleteEntryId, setDeleteEntryId] = useState<string | null>(null)
+  const [confirmConcluirOpen, setConfirmConcluirOpen] = useState(false)
+  const [concluindo, setConcluindo] = useState(false)
+  const [reativando, setReativando] = useState(false)
+
+  const isConcluido = project?.status === 'concluido'
+  // Projeto concluído = somente leitura total (nenhuma edição de campos, lançamentos ou alocações)
+  const podeEditar = hasPermission('financeiro', 'editar') && !isConcluido
+  const podeIncluir = hasPermission('financeiro', 'incluir') && !isConcluido
+  const podeExcluir = hasPermission('financeiro', 'excluir') && !isConcluido
+
+  const handleConcluirProjeto = async () => {
+    if (!project) return
+    setConcluindo(true)
+    try {
+      await concluirProjeto(project.id)
+      toast({
+        title: 'Projeto concluído!',
+        description: 'O projeto está agora em modo somente leitura. Um gestor pode reativá-lo.',
+      })
+      setConfirmConcluirOpen(false)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Não foi possível concluir o projeto',
+        description: err?.response?.message || err?.message,
+        variant: 'destructive',
+      })
+      x
+    } finally {
+      setConcluindo(false)
+    }
+  }
+
+  const handleReativarProjeto = async () => {
+    if (!project) return
+    setReativando(true)
+    try {
+      await reativarProjeto(project.id)
+      toast({
+        title: 'Projeto reativado!',
+        description: 'O projeto voltou para "Em Andamento" e as edições foram liberadas.',
+      })
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Não foi possível reativar o projeto',
+        description: err?.response?.message || err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setReativando(false)
+    }
+  }
 
   const loadData = async () => {
     if (!id) return
@@ -219,6 +287,11 @@ export function ProjectDetailView() {
                   Atendimento em Garantia Ativo
                 </span>
               )}
+              {isConcluido && (
+                <span className="text-[11px] text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-300 font-medium flex items-center gap-1">
+                  <Lock className="h-3 w-3" /> Somente leitura
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Cliente:{' '}
@@ -231,7 +304,30 @@ export function ProjectDetailView() {
         </div>
 
         <div className="flex items-center gap-2">
-          {hasPermission('financeiro', 'editar') && (
+          {isConcluido && isGestor && !reativando && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleReativarProjeto}
+              disabled={reativando}
+              className="text-xs border-emerald-600 text-emerald-700 hover:bg-emerald-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5 mr-1" />
+              {reativando ? 'Reativando...' : 'Reativar Projeto'}
+            </Button>
+          )}
+          {isConcluido && isGestor && reativando && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled
+              className="text-xs border-emerald-600 text-emerald-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5 mr-1 animate-spin" /> Reativando...
+            </Button>
+          )}
+
+          {podeEditar && (
             <Button
               variant="outline"
               size="sm"
@@ -242,7 +338,7 @@ export function ProjectDetailView() {
             </Button>
           )}
 
-          {hasPermission('financeiro', 'incluir') && (
+          {podeIncluir && (
             <div className="flex items-center gap-1.5">
               <Button
                 size="sm"
@@ -742,7 +838,7 @@ export function ProjectDetailView() {
                     </td>
 
                     <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-                      {hasPermission('financeiro', 'editar') && (
+                      {podeEditar && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -753,7 +849,7 @@ export function ProjectDetailView() {
                           <Edit2 className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {hasPermission('financeiro', 'excluir') && (
+                      {podeExcluir && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -819,6 +915,47 @@ export function ProjectDetailView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirmação de Conclusão do Projeto */}
+      <AlertDialog
+        open={confirmConcluirOpen}
+        onOpenChange={(open) => {
+          if (!open && !concluindo) setConfirmConcluirOpen(false)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Concluir projeto?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-xs">
+                <p>
+                  O projeto será marcado como <strong>Concluído</strong> e ficará em{' '}
+                  <strong>modo somente leitura</strong>: nenhum campo, lançamento de custo ou
+                  alocação de nota poderá ser editado, incluído ou excluído.
+                </p>
+                <p>
+                  Ele também deixará de aparecer no seletor de alocação de notas fiscais. Para
+                  voltar a editar, um gestor precisará usar a opção{' '}
+                  <strong>Reativar Projeto</strong>.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={concluindo}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={concluindo}
+              onClick={(e) => {
+                e.preventDefault()
+                handleConcluirProjeto()
+              }}
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              {concluindo ? 'Concluindo...' : 'Concluir projeto'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

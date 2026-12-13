@@ -17,6 +17,47 @@ import { calculateHaversineDistance } from './geolocationService'
 import { calculateVehiclesConsumption } from './vehicleFleetService'
 import { calcularCustoEstimadoDeProposta } from '@/lib/custoEstimadoObra'
 
+/**
+ * Ciclo de vida do projeto (v0.0.1024):
+ * - Concluir: projeta vira status 'concluido' — em toda a coleção projects só é
+ *   permitido editar quando status !== 'concluido' (trava também no pb_hook projects_protection).
+ * - Reativar: volta 'concluido' -> 'em_andamento' — SOMENTE gestor (isGestor),
+ *   com verificação também no backend (user_roles.role/nivel_acesso).
+ * - Excluir: bloqueado pelo backend quando o projeto tem vínculos (custos apontados,
+ *   OS, proposta, despesas) — nesses casos o projeto deve ser cancelado, nunca apagado,
+ *   para não apagar custos que alimentam o Financeiro.
+ */
+export interface ProjectLinkedCounts {
+  lancamentos: number
+  ordensServico: number
+  propostas: number
+}
+
+export async function countProjectLinks(projectId: string): Promise<ProjectLinkedCounts> {
+  const [lancamentos, ordensServico, propostas] = await Promise.all([
+    pb.collection('project_cost_entries').getList(1, 1, {
+      filter: `project = "${projectId}" && (status != 'anulado' || status = '')`,
+    }),
+    pb.collection('service_orders').getList(1, 1, { filter: `project = "${projectId}"` }),
+    pb.collection('propostas').getList(1, 1, { filter: `projeto = "${projectId}"` }),
+  ])
+  return {
+    lancamentos: lancamentos.totalItems,
+    ordensServico: ordensServico.totalItems,
+    propostas: propostas.totalItems,
+  }
+}
+
+export async function concludeProject(projectId: string): Promise<ProjectModel> {
+  const updated = await pb.collection('projects').update(projectId, { status: 'concluido' })
+  return updated as unknown as ProjectModel
+}
+
+export async function reactivateProject(projectId: string): Promise<ProjectModel> {
+  const updated = await pb.collection('projects').update(projectId, { status: 'em_andamento' })
+  return updated as unknown as ProjectModel
+}
+
 export interface ProjectSummary {
   projeto: ProjectModel
   orcamentoPrevisto: number

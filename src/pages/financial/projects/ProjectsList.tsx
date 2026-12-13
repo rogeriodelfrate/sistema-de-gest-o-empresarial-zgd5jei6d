@@ -4,6 +4,7 @@ import {
   listProjects,
   listProjectCostEntries,
   calculateProjectSummary,
+  deleteProject,
   ProjectSummary,
 } from '@/services/projectCostService'
 import { ProjectModel, ProjectStatus } from '@/types/erp'
@@ -12,6 +13,16 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { ProjectFormDialog } from './ProjectFormDialog'
@@ -30,6 +41,7 @@ import {
   Layers,
   Receipt,
   Users,
+  Trash2,
 } from 'lucide-react'
 
 export function ProjectsList() {
@@ -47,6 +59,29 @@ export function ProjectsList() {
 
   // Modais
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const handleDeleteProject = async () => {
+    if (!deleteProjectId) return
+    setDeleting(true)
+    try {
+      await deleteProject(deleteProjectId)
+      toast({ title: 'Projeto excluído com sucesso!' })
+      setDeleteProjectId(null)
+      loadData()
+    } catch (err: any) {
+      // O backend recusa exclusão com vínculos (custos, OS, proposta) — repassa a mensagem.
+      toast({
+        title: 'Não foi possível excluir o projeto',
+        description: err?.response?.message || err?.message,
+        variant: 'destructive',
+      })
+      setDeleteProjectId(null)
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   const loadData = async () => {
     setLoading(true)
@@ -467,15 +502,30 @@ export function ProjectsList() {
 
                       {/* Ações */}
                       <td className="px-4 py-3 text-center whitespace-nowrap">
-                        <Link to={`/financeiro/projetos/${p.id}`}>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7 text-xs border-slate-300 hover:border-teal-600 hover:text-teal-700"
-                          >
-                            <Eye className="h-3.5 w-3.5 mr-1" /> Acompanhar
-                          </Button>
-                        </Link>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <Link to={`/financeiro/projetos/${p.id}`}>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-xs border-slate-300 hover:border-teal-600 hover:text-teal-700"
+                            >
+                              <Eye className="h-3.5 w-3.5 mr-1" /> Acompanhar
+                            </Button>
+                          </Link>
+                          {hasPermission('financeiro', 'excluir') && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Excluir projeto ${p.nome}`}
+                              title="Excluir Projeto"
+                              disabled={deleting}
+                              onClick={() => setDeleteProjectId(p.id)}
+                              className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )
@@ -500,6 +550,47 @@ export function ProjectsList() {
         onOpenChange={setCreateDialogOpen}
         onSaved={() => loadData()}
       />
+
+      {/* Confirmação de Exclusão de Projeto */}
+      <AlertDialog
+        open={!!deleteProjectId}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteProjectId(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir projeto?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-xs">
+                <p>
+                  Esta ação é permanente e o projeto deixará de aparecer na listagem e em todos os
+                  seletores (incluindo a alocação de notas fiscais a projeto).
+                </p>
+                <p>
+                  Projetos com apontamentos de custo, Ordem de Serviço vinculada ou origem em
+                  proposta comercial <strong>não podem ser excluídos</strong> — isso apagaria custos
+                  que alimentam o Financeiro. Nesses casos, use o status <strong>Cancelado</strong>{' '}
+                  na edição do projeto.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault()
+                handleDeleteProject()
+              }}
+              className="bg-rose-600 text-white hover:bg-rose-700"
+            >
+              {deleting ? 'Excluindo...' : 'Excluir definitivamente'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
