@@ -751,6 +751,17 @@ export default function InboundInvoicesModule() {
     )
   }
 
+  // "Alocar a Projeto" aparece para TODAS as notas já lançadas/conferidas — com estoque,
+  // sem estoque ("Processada sem Estoque"), material ou despesa/serviço direto. Fica
+  // escondido apenas para notas ainda em processamento (sem entrada/conferência) e para
+  // Canceladas/Rejeitadas/Não Localizadas (cancelamento anula as alocações via hook
+  // inbound_project_cost_cascade — não deve reabrir alocação).
+  const canAlocarProjeto = (inv: InboundInvoiceModel) => {
+    const st = String(inv.status || '')
+    if (st === 'Cancelada' || st === 'Rejeitada' || st === 'Nao Localizada') return false
+    return isEntradaJaRealizada(inv)
+  }
+
   const canDarEntradaEstoque = (inv: InboundInvoiceModel) => {
     if (!isNfeMaterial(inv)) return false
     if (isEntradaJaRealizada(inv)) return false
@@ -961,7 +972,28 @@ export default function InboundInvoicesModule() {
     let items = inv.itens_json || []
     let xmlContentFound = inv.xml_raw || ''
 
-    // Se a nota não tem itens ou ainda não tem XML gravado, buscar sob demanda
+    // Se a nota não tem itens ou ainda não tem XML gravado, buscar sob demanda.
+    // Nota de serviço (NFS-e/despacho sem itens) reaberta para "Alocar a Projeto":
+    // sem itens na SEFAZ, entra no dialog apenas com o item representativo —
+    // alocação "nota inteira" e financeiro continuam funcionando.
+    if (items.length === 0 && isServiceNota(inv)) {
+      items = [
+        {
+          codigo: 'SERVICO',
+          descricao: inv.numero_nota
+            ? `Serviço — NF ${inv.numero_nota}`
+            : 'Serviço prestado (nota de serviço)',
+          unidade: 'un',
+          quantidade: 1,
+          preco_unitario: Number(inv.valor_total) || 0,
+          subtotal: Number(inv.valor_total) || 0,
+          movimentar_estoque: false,
+        },
+      ]
+      openInvoiceInConferenciaModal(inv, items, xmlContentFound)
+      return
+    }
+
     if (items.length === 0 || !xmlContentFound) {
       setFetchingItemsId(inv.id)
       try {
@@ -1735,7 +1767,15 @@ export default function InboundInvoicesModule() {
         status_automacao: 'Entrada completa gerada',
       }
 
-      if (parsedData.chave_acesso && !parsedData.chave_acesso.startsWith('MANUAL-')) {
+      if (existingInvoiceId) {
+        // Reconferência (botão "Alocar a Projeto" em nota já lançada): atualiza SEMPRE o
+        // registro existente — inclusive notas de Digitação Manual (chave MANUAL-*), que
+        // não podem cair no lookup por chave_acesso nem criar um registro duplicado.
+        isUpdateMode = true
+        createdInvoice = await pb
+          .collection('inbound_invoices')
+          .update<InboundInvoiceModel>(existingInvoiceId, payloadCompleto)
+      } else if (parsedData.chave_acesso && !parsedData.chave_acesso.startsWith('MANUAL-')) {
         let existingInvoice: InboundInvoiceModel | null = null
         try {
           existingInvoice = await pb
@@ -2215,9 +2255,10 @@ export default function InboundInvoicesModule() {
                             </Badge>
                           )}
 
-                          {/* Nota já conferida (entrada realizada): reabre o MESMO dialog de
-                              conferência em modo update para alocar o custo a projeto/obra */}
-                          {isEntradaJaRealizada(inv) && isNfeMaterial(inv) && (
+                          {/* Nota já lançada (entrada realizada ou despesa sem estoque): reabre
+                              o MESMO dialog de conferência em modo update para alocar o custo a
+                              projeto/obra — independente de classificação material/despesa */}
+                          {canAlocarProjeto(inv) && (
                             <Button
                               type="button"
                               size="sm"
