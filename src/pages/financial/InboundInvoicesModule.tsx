@@ -82,6 +82,13 @@ import {
 import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { revertInboundServicePayment } from '@/services/servicePaymentService'
 import { useAuth } from '@/contexts/AuthContext'
+import {
+  ProjectAllocationSection,
+  emptyProjectAllocationConfig,
+  validateProjectAllocation,
+  applyProjectAllocations,
+  type ProjectAllocationConfig,
+} from '@/components/financial/ProjectAllocationSection'
 
 interface ParsedItemWithForm {
   codigo: string
@@ -154,6 +161,12 @@ export default function InboundInvoicesModule() {
   const [scheduleTarget, setScheduleTarget] = useState<ServiceInvoiceScheduleTarget | null>(null)
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false)
   const [fetchingItemsId, setFetchingItemsId] = useState<string | null>(null)
+
+  // Alocação de custo a projeto/obra (nota inteira ou por item)
+  const [allocConfig, setAllocConfig] = useState<ProjectAllocationConfig>(
+    emptyProjectAllocationConfig(),
+  )
+  const resetAllocConfig = () => setAllocConfig(emptyProjectAllocationConfig())
 
   // Abrir diálogo de vínculo
   const handleOpenLinkDialog = (itemIdx: number) => {
@@ -1449,6 +1462,18 @@ export default function InboundInvoicesModule() {
   const handleConfirmImport = async () => {
     if (!parsedData) return
 
+    // Alocação a projeto: validar ANTES de gravar qualquer coisa (regra do usuário:
+    // item sem vínculo com produto do catálogo bloqueia o lançamento até a correção)
+    const erroValidacao = validateProjectAllocation(allocConfig, parsedData.itens)
+    if (erroValidacao) {
+      toast({
+        title: 'Alocação a projeto pendente de correção',
+        description: erroValidacao,
+        variant: 'destructive',
+      })
+      return
+    }
+
     setImporting(true)
     try {
       // 0. ITEM 1: Cadastro automático e não duplicado do fornecedor
@@ -1769,6 +1794,39 @@ export default function InboundInvoicesModule() {
         }
       }
 
+      // 3. Alocação de custo a projeto/obra (nota inteira ou por item) — só para nota NOVA
+      if (!isUpdateMode && allocConfig.mode !== 'nenhum' && createdInvoice.id) {
+        try {
+          const criadas = await applyProjectAllocations({
+            config: allocConfig,
+            itens: parsedData.itens,
+            notaFiscalId: createdInvoice.id,
+            numeroNota: parsedData.numero_nota,
+            userId: user?.id,
+            valorTotalNota: customPayableAmount > 0 ? customPayableAmount : parsedData.valor_total,
+            dataNota: safeDataEmissao || undefined,
+          })
+          if (criadas > 0) {
+            toast({
+              title: 'Custo alocado ao projeto',
+              description:
+                criadas === 1
+                  ? '1 lançamento de custo de material criado no painel do projeto.'
+                  : `${criadas} lançamentos de custo de material criados no painel do projeto.`,
+            })
+          }
+        } catch (allocErr: any) {
+          console.error('Erro ao aplicar alocação de projeto:', allocErr)
+          toast({
+            title: 'Nota gravada, mas alocação a projeto falhou',
+            description:
+              allocErr?.message ||
+              'A nota foi registrada, porém o custo não foi alocado ao projeto. Refaça a alocação.',
+            variant: 'destructive',
+          })
+        }
+      }
+
       if (isUpdateMode) {
         toast({
           title: 'Nota atualizada!',
@@ -1783,6 +1841,7 @@ export default function InboundInvoicesModule() {
 
       setUploadDialogOpen(false)
       setManualEntryDialogOpen(false)
+      resetAllocConfig()
       setParsedData(null)
       setXmlContent('')
       loadData()
@@ -2864,12 +2923,24 @@ export default function InboundInvoicesModule() {
               </div>
             )}
 
+            {parsedData && (
+              <ProjectAllocationSection
+                config={allocConfig}
+                onChange={setAllocConfig}
+                itens={parsedData.itens}
+                valorTotalNota={
+                  customPayableAmount > 0 ? customPayableAmount : parsedData.valor_total
+                }
+              />
+            )}
+
             <DialogFooter className="gap-2 pt-2">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => {
                   setUploadDialogOpen(false)
+                  resetAllocConfig()
                   setParsedData(null)
                   setXmlContent('')
                 }}

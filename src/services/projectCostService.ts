@@ -363,6 +363,8 @@ export async function createCostEntry(
     categoria: sanitizeText(data.categoria) || 'Geral',
     registrado_por: sanitizeRelation(userId || data.registrado_por),
     observacoes: sanitizeText(data.observacoes),
+    status: data.status || 'ativo',
+    consumo_direto: data.consumo_direto === true,
 
     // Material NF
     nota_fiscal: sanitizeRelation(data.nota_fiscal),

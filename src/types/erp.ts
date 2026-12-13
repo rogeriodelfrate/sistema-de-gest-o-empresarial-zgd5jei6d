@@ -2716,6 +2716,8 @@ export interface ProjectCostEntryModel extends RecordModel {
   // Outros e metadados
   registrado_por?: string
   observacoes?: string
+  status?: 'ativo' | 'anulado'
+  consumo_direto?: boolean
   expand?: {
     projeto?: ProjectModel
     nota_fiscal?: InboundInvoiceModel
