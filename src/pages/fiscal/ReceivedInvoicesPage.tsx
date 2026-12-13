@@ -8,6 +8,7 @@ import {
   AlertCircle,
   Clock,
   ArrowRight,
+  FolderOpen,
   ShieldCheck,
   DollarSign,
   Package,
@@ -185,8 +186,56 @@ export function ReceivedInvoicesPage() {
     return isManifestada || hasItens
   }
 
+  // "Alocar a Projeto" aparece para TODAS as notas já lançadas/conferidas — com estoque,
+  // sem estoque ("Processada sem Estoque"), material ou despesa/serviço direto (NFS-e).
+  // Fica escondido apenas para notas ainda em processamento (sem entrada/conferência) e
+  // para Canceladas/Rejeitadas/Não Localizadas (cancelamento anula as alocações via hook
+  // inbound_project_cost_cascade — não deve reabrir alocação). Mesma regra de /notas-compra.
+  const canAlocarProjeto = (inv: InboundInvoiceModel) => {
+    const statusLower = String(inv.status || '').toLowerCase()
+    if (
+      statusLower === 'cancelada' ||
+      statusLower === 'rejeitada' ||
+      statusLower === 'nao localizada'
+    )
+      return false
+    const statusConfLower = String(inv.status_conferencia || '').toLowerCase()
+    const statusAutoLower = String(inv.status_automacao || '').toLowerCase()
+    const emitNome = (inv.emitente_nome || '').toUpperCase()
+    const obs = (inv.observacoes || '').toLowerCase()
+    const isAtlanta = emitNome.includes('ATLANTA')
+    return (
+      statusLower === 'processada com estoque' ||
+      statusLower === 'processada sem estoque' ||
+      statusLower === 'processado' ||
+      statusLower === 'concluída' ||
+      statusLower === 'concluida' ||
+      statusConfLower === 'concluida' ||
+      statusConfLower === 'concluída' ||
+      statusConfLower === 'conferida' ||
+      statusAutoLower === 'entrada completa gerada' ||
+      statusAutoLower === 'entrada no estoque gerada' ||
+      statusAutoLower === 'entrada financeira gerada' ||
+      obs.includes('nenhum item movimentou estoque físico') ||
+      obs.includes('nota de compra com entrada de estoque') ||
+      isAtlanta ||
+      // Notas de serviço (NFS-e/despensa de estoque) lançadas como despesa direta:
+      // a entrada delas é a própria conclusão da nota, sem passagem por conferência.
+      isServiceNota(inv)
+    )
+  }
+
   const handleDarEntradaEstoque = async (inv: InboundInvoiceModel) => {
     let items = inv.itens_json || []
+
+    // Nota de serviço (NFS-e/despacho sem itens): não há itens na SEFAZ para buscar —
+    // navega direto para a conferência com o item representativo (mesmo caminho de
+    // /notas-compra), sem passar pelo fetch que falharia com "Itens indisponíveis".
+    if (items.length === 0 && isServiceNota(inv)) {
+      navigate('/notas-compra', { state: { openEntradaNotaId: inv.id } })
+      return
+    }
+
     if (items.length === 0) {
       setFetchingItemsId(inv.id)
       try {
@@ -1232,6 +1281,28 @@ export function ReceivedInvoicesPage() {
                                     baixar itens
                                   </span>
                                 )}
+                              </Button>
+                            )}
+
+                            {/* Nota já lançada (entrada realizada ou serviço): reabre o MESMO
+                                dialog de conferência em modo update para alocar o custo a
+                                projeto/obra — independente de classificação material/despesa */}
+                            {canAlocarProjeto(inv) && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={fetchingItemsId === inv.id}
+                                onClick={() => handleDarEntradaEstoque(inv)}
+                                className="h-7 text-[11px] gap-1.5 border-violet-300 text-violet-800 hover:bg-violet-50 font-semibold"
+                                title="Reabrir a conferência desta nota para alocar o custo a um projeto/obra"
+                              >
+                                {fetchingItemsId === inv.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <FolderOpen className="h-3.5 w-3.5 text-violet-700" />
+                                )}
+                                <span>Alocar a Projeto</span>
                               </Button>
                             )}
 
