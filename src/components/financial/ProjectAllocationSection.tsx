@@ -86,7 +86,9 @@ export function validateProjectAllocation(
 /**
  * Grava as alocações em project_cost_entries (camada própria — NÃO cria despesa;
  * a despesa no Financeiro já nasce da entrada da nota via syncInboundPurchaseExpense).
- * Idempotência: se a nota já possui alocação gravada, não cria de novo.
+ * Idempotência: se a nota já possui alocação ATIVA gravada, não cria de novo
+ * (reconferir a mesma nota com o mesmo projeto não duplica nada).
+ * Usado tanto na criação quanto na RECONFERÊNCIA de nota já existente.
  */
 export async function applyProjectAllocations(opts: {
   config: ProjectAllocationConfig
@@ -100,8 +102,8 @@ export async function applyProjectAllocations(opts: {
   const { config, itens, notaFiscalId, numeroNota, userId, valorTotalNota, dataNota } = opts
   if (config.mode === 'nenhum' || !notaFiscalId) return 0
 
-  // Idempotência: já existe alocação para esta nota — não reprocessa.
-  const existentes = await pb_collection_queryExisting(notaFiscalId)
+  // Idempotência: já existe alocação ativa para esta nota — não reprocessa.
+  const existentes = await countActiveAllocationsForInvoice(notaFiscalId)
   if (existentes > 0) return 0
 
   const dataBase = dataNota || `${new Date().toISOString().slice(0, 10)} 00:00:00.000Z`
@@ -158,11 +160,15 @@ export async function applyProjectAllocations(opts: {
   return criadas
 }
 
-async function pb_collection_queryExisting(notaFiscalId: string): Promise<number> {
-  const { default: pb } = await import('@/lib/pocketbase/client')
+/**
+ * Busca alocações ATIVAS da nota (anuladas por cancelamento não contam).
+ * Idempotência por marcador — mesma verificação do caminho de criação.
+ */
+export async function countActiveAllocationsForInvoice(notaFiscalId: string): Promise<number> {
   try {
+    const { default: pb } = await import('@/lib/pocketbase/client')
     const lista = await pb.collection('project_cost_entries').getFullList({
-      filter: `nota_fiscal = "${notaFiscalId}"`,
+      filter: `nota_fiscal = "${notaFiscalId}" && (status = "" || status != "anulado")`,
       fields: 'id',
     })
     return lista.length

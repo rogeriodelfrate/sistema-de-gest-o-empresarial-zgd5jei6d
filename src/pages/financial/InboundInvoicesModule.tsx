@@ -431,6 +431,8 @@ export default function InboundInvoicesModule() {
 
   // Arquivo XML e itens parseados
   const [xmlContent, setXmlContent] = useState<string>('')
+  // ID da nota já existente carregada na conferência (reconferência de nota importada antes)
+  const [existingInvoiceId, setExistingInvoiceId] = useState<string>('')
   const [parsedData, setParsedData] = useState<{
     id?: string
     chave_acesso: string
@@ -1794,8 +1796,10 @@ export default function InboundInvoicesModule() {
         }
       }
 
-      // 3. Alocação de custo a projeto/obra (nota inteira ou por item) — só para nota NOVA
-      if (!isUpdateMode && allocConfig.mode !== 'nenhum' && createdInvoice.id) {
+      // 3. Alocação de custo a projeto/obra (nota inteira ou por item)
+      // Funciona na criação E na reconferência de nota já existente (update mode):
+      // idempotente — se a nota já tem alocação ativa, applyProjectAllocations não duplica.
+      if (allocConfig.mode !== 'nenhum' && createdInvoice.id) {
         try {
           const criadas = await applyProjectAllocations({
             config: allocConfig,
@@ -2309,6 +2313,12 @@ export default function InboundInvoicesModule() {
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               <FileUp className="h-5 w-5 text-blue-900" /> Entrada de Nota de Compra (NF-e)
             </DialogTitle>
+            {existingInvoiceId && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 -mt-1">
+                Nota já cadastrada: esta é uma <strong>reconferência</strong>. A alocação a projeto
+                só será gravada se a nota ainda não tiver alocação ativa.
+              </p>
+            )}
           </DialogHeader>
 
           <div className="space-y-4 pt-2">
