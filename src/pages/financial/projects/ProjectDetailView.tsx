@@ -111,7 +111,6 @@ export function ProjectDetailView() {
         description: err?.response?.message || err?.message,
         variant: 'destructive',
       })
-      x
     } finally {
       setConcluindo(false)
     }
@@ -335,6 +334,18 @@ export function ProjectDetailView() {
               className="text-xs border-slate-300"
             >
               <Edit2 className="h-3.5 w-3.5 mr-1" /> Editar Dados do Projeto
+            </Button>
+          )}
+
+          {!isConcluido && podeIncluir && (
+            <Button
+              size="sm"
+              onClick={() => setConfirmConcluirOpen(true)}
+              disabled={concluindo}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
+              title="Marca o projeto como Concluído e o coloca em modo somente leitura"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Concluir Projeto
             </Button>
           )}
 

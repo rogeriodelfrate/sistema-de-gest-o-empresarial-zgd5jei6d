@@ -10,109 +10,16 @@
  *    Gestor), verificado SERVER-SIDE em user_roles — esconder o botão no frontend não é
  *    proteção suficiente.
  * 3. Enquanto o projeto está concluído, nada pode ser criado/alterado/excluído em
- *    project_cost_entries (lançamentos e alocações de notas ficam congelados).
+ *    project_cost_entries (lançamentos e alocações de notas ficam congelados) — EXCETO
+ *    no caminho interno do cascade inbound_project_cost_cascade.js (anulação pela
+ *    cancelamento de nota), que salva com o marcador _cascade_annulment = true.
  * 4. Exclusão física do projeto é bloqueada quando existem vínculos que quebrariam a
  *    integridade dos custos (apontamentos de custo, OS vinculada, origem em proposta).
+ *
+ * IMPORTANTE (JSVM, provado v0.0.942): callbacks do PocketBase rodam em um pool de VM
+ * separado — declarações de topo do arquivo NÃO são visíveis dentro do callback. Toda a
+ * lógica vive INLINE no corpo de cada callback.
  */
-
-function projectsIsGestor(app, auth) {
-  if (!auth) return false
-  let role = ''
-  try {
-    role = String(auth.get('role') || '')
-      .toLowerCase()
-      .trim()
-  } catch (_err) {
-    role = ''
-  }
-  if (role === 'admin' || role === 'gestor') return true
-
-  try {
-    const roleRecords = app.findRecordsByFilter('user_roles', 'user = "' + auth.id + '"', '', 20, 0)
-    for (let i = 0; i < roleRecords.length; i++) {
-      const r = String(roleRecords[i].get('role') || '')
-        .toLowerCase()
-        .trim()
-      const nivel = String(roleRecords[i].get('nivel_acesso') || '')
-        .toLowerCase()
-        .trim()
-      if (r === 'admin' || r === 'gestor') return true
-      if (nivel === 'administrador' || nivel === 'gestor') return true
-      let extras = null
-      try {
-        extras = roleRecords[i].get('roles')
-      } catch (_err) {
-        extras = null
-      }
-      if (Array.isArray(extras)) {
-        for (let j = 0; j < extras.length; j++) {
-          const ex = String(extras[j] || '')
-            .toLowerCase()
-            .trim()
-          if (ex === 'administrador' || ex === 'gestor') return true
-        }
-      }
-    }
-  } catch (_err) {
-    // user_roles indisponível: mantém falso (falha fechada)
-  }
-  return false
-}
-
-function projectsEntryProjectId(record) {
-  let v = null
-  try {
-    v = record.get('projeto')
-  } catch (_err) {
-    v = null
-  }
-  if (v) return String(v)
-  try {
-    v = record.get('project')
-  } catch (_err) {
-    v = null
-  }
-  return v ? String(v) : ''
-}
-
-function projectsCountCostEntries(app, projectId) {
-  try {
-    return app.findRecordsByFilter(
-      'project_cost_entries',
-      'projeto = "' + projectId + '"',
-      '',
-      1,
-      0,
-    ).length
-  } catch (_err) {
-    try {
-      return app.findRecordsByFilter(
-        'project_cost_entries',
-        'project = "' + projectId + '"',
-        '',
-        1,
-        0,
-      ).length
-    } catch (_err2) {
-      return -1
-    }
-  }
-}
-
-function projectsAssertNotConcluded(app, projectId) {
-  if (!projectId) return
-  try {
-    const proj = app.findRecordById('projects', projectId)
-    if (String(proj.get('status') || '') === 'concluido') {
-      throw new BadRequestError(
-        'Projeto concluído é somente leitura: solicite a reativação a um gestor para alterar lançamentos.',
-      )
-    }
-  } catch (err) {
-    if (err instanceof BadRequestError) throw err
-    // Projeto não encontrado (limpeza/exclusão em cascata): segue.
-  }
-}
 
 // Regra 1 + 2: projeto concluído é somente leitura; reativação só para gestor
 onRecordUpdate((e) => {
@@ -122,7 +29,59 @@ onRecordUpdate((e) => {
 
   if (oldStatus === 'concluido') {
     if (newStatus !== 'concluido') {
-      if (!projectsIsGestor(e.app, e.auth)) {
+      // Reativação: exige perfil de gestão (Admin ou Gestor), lido de user_roles
+      let isGestor = false
+      const auth = e.auth
+      if (auth) {
+        let role = ''
+        try {
+          role = String(auth.get('role') || '')
+            .toLowerCase()
+            .trim()
+        } catch (_err) {
+          role = ''
+        }
+        if (role === 'admin' || role === 'gestor') {
+          isGestor = true
+        } else {
+          try {
+            const roleRecords = e.app.findRecordsByFilter(
+              'user_roles',
+              'user = "' + auth.id + '"',
+              '',
+              20,
+              0,
+            )
+            for (let i = 0; i < roleRecords.length; i++) {
+              const r = String(roleRecords[i].get('role') || '')
+                .toLowerCase()
+                .trim()
+              const nivel = String(roleRecords[i].get('nivel_acesso') || '')
+                .toLowerCase()
+                .trim()
+              if (r === 'admin' || r === 'gestor') isGestor = true
+              if (nivel === 'administrador' || nivel === 'gestor') isGestor = true
+              let extras = null
+              try {
+                extras = roleRecords[i].get('roles')
+              } catch (_err) {
+                extras = null
+              }
+              if (Array.isArray(extras)) {
+                for (let j = 0; j < extras.length; j++) {
+                  const ex = String(extras[j] || '')
+                    .toLowerCase()
+                    .trim()
+                  if (ex === 'administrador' || ex === 'gestor') isGestor = true
+                }
+              }
+            }
+          } catch (_err) {
+            // user_roles indisponível: mantém falso (falha fechada)
+          }
+        }
+      }
+      if (!isGestor) {
         throw new BadRequestError('Apenas gestores podem reativar um projeto concluído.')
       }
       if (newStatus !== 'em_andamento' && newStatus !== 'planejamento') {
@@ -132,6 +91,8 @@ onRecordUpdate((e) => {
       }
       return e.next()
     }
+    // oldStatus === concluido e continua concluido: qualquer outro campo é edição
+    // vedada — o projeto concluído é somente leitura.
     throw new BadRequestError(
       'Projeto concluído está bloqueado para edições. Use "Reativar Projeto" (gestor) para liberar as edições.',
     )
@@ -140,19 +101,76 @@ onRecordUpdate((e) => {
   e.next()
 }, 'projects')
 
-// Regra 3: enquanto o projeto está concluído, nada muda nos lançamentos de custo
+// Regra 3a: sem criar lançamento em projeto concluído
 onRecordCreate((e) => {
-  projectsAssertNotConcluded(e.app, projectsEntryProjectId(e.record))
+  const projectId = String(e.record.get('projeto') || '')
+  if (!projectId) {
+    e.next()
+    return
+  }
+  try {
+    const proj = e.app.findRecordById('projects', projectId)
+    if (String(proj.get('status') || '') === 'concluido') {
+      throw new BadRequestError(
+        'Projeto concluído é somente leitura: solicite a reativação a um gestor para lançar custos.',
+      )
+    }
+  } catch (err) {
+    if (err instanceof BadRequestError) throw err
+    // Projeto não encontrado (limpeza/exclusão em cascata): segue.
+  }
   e.next()
 }, 'project_cost_entries')
 
+// Regra 3b: sem atualizar lançamento em projeto concluído — exceto o cascade interno
 onRecordUpdate((e) => {
-  projectsAssertNotConcluded(e.app, projectsEntryProjectId(e.record))
+  const projectId = String(e.record.get('projeto') || '')
+  if (!projectId) {
+    e.next()
+    return
+  }
+  try {
+    const proj = e.app.findRecordById('projects', projectId)
+    if (String(proj.get('status') || '') === 'concluido') {
+      // Isenção: anulação server-side do cascade de nota cancelada
+      // (inbound_project_cost_cascade.js marca _cascade_annulment = true).
+      let isCascade = false
+      try {
+        isCascade = e.record.get('_cascade_annulment') === true
+      } catch (_err) {
+        isCascade = false
+      }
+      if (!isCascade) {
+        throw new BadRequestError(
+          'Projeto concluído é somente leitura: solicite a reativação a um gestor para alterar lançamentos.',
+        )
+      }
+    }
+  } catch (err) {
+    if (err instanceof BadRequestError) throw err
+    // Projeto não encontrado (limpeza/exclusão em cascata): segue.
+  }
   e.next()
 }, 'project_cost_entries')
 
+// Regra 3c: sem excluir lançamento em projeto concluído
 onRecordDelete((e) => {
-  projectsAssertNotConcluded(e.app, projectsEntryProjectId(e.record))
+  const projectId = String(e.record.get('projeto') || '')
+  if (!projectId) {
+    e.next()
+    return
+  }
+  try {
+    const proj = e.app.findRecordById('projects', projectId)
+    if (String(proj.get('status') || '') === 'concluido') {
+      throw new BadRequestError(
+        'Projeto concluído é somente leitura: solicite a reativação a um gestor para remover lançamentos.',
+      )
+    }
+  } catch (err) {
+    if (err instanceof BadRequestError) throw err
+    // Projeto não encontrado (limpeza/exclusão em cascata): segue.
+  }
   e.next()
 }, 'project_cost_entries')
 
@@ -182,7 +200,18 @@ onRecordDelete((e) => {
     )
   }
 
-  const totalEntradas = projectsCountCostEntries(e.app, e.record.id)
+  let totalEntradas = -1
+  try {
+    totalEntradas = e.app.findRecordsByFilter(
+      'project_cost_entries',
+      'projeto = "' + e.record.id + '"',
+      '',
+      1,
+      0,
+    ).length
+  } catch (_err) {
+    totalEntradas = -1
+  }
   if (totalEntradas === -1) {
     throw new BadRequestError(
       'Não foi possível verificar os vínculos do projeto (apontamentos de custo). Exclusão abortada por segurança.',

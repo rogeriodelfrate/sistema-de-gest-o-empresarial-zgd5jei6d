@@ -372,6 +372,22 @@ export async function deleteProject(id: string): Promise<boolean> {
   return await pb.collection('projects').delete(id)
 }
 
+/**
+ * Conclui o projeto: status = 'concluido' (modo somente leitura — protegido
+ * server-side pelo hook projects_protection.pb.js até um gestor reativar).
+ */
+export async function concluirProjeto(id: string): Promise<ProjectModel> {
+  return await pb.collection('projects').update<ProjectModel>(id, { status: 'concluido' })
+}
+
+/**
+ * Reativa o projeto: status volta a 'em_andamento'. O hook server-side recusa
+ * a operação para quem não é Admin/Gestor (user_roles), mesmo chamando a API direto.
+ */
+export async function reativarProjeto(id: string): Promise<ProjectModel> {
+  return await pb.collection('projects').update<ProjectModel>(id, { status: 'em_andamento' })
+}
+
 // ---------------------------------------------------------------------------
 // APONTAMENTOS DE CUSTOS (LANCAMENTOS)
 // ---------------------------------------------------------------------------
