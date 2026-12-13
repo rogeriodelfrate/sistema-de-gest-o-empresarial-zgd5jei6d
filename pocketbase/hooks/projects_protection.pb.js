@@ -12,7 +12,8 @@
  * 3. Enquanto o projeto está concluído, nada pode ser criado/alterado/excluído em
  *    project_cost_entries (lançamentos e alocações de notas ficam congelados) — EXCETO
  *    no caminho interno do cascade inbound_project_cost_cascade.js (anulação pela
- *    cancelamento de nota), que salva com o marcador _cascade_annulment = true.
+ *    cancelamento de nota): save programático via e.app.save() chega SEM contexto de
+ *    auth (e.auth vazio), enquanto toda chamada da API carrega o token do usuário.
  * 4. Exclusão física do projeto é bloqueada quando existem vínculos que quebrariam a
  *    integridade dos custos (apontamentos de custo, OS vinculada, origem em proposta).
  *
@@ -133,14 +134,10 @@ onRecordUpdate((e) => {
     const proj = e.app.findRecordById('projects', projectId)
     if (String(proj.get('status') || '') === 'concluido') {
       // Isenção: anulação server-side do cascade de nota cancelada
-      // (inbound_project_cost_cascade.js marca _cascade_annulment = true).
-      let isCascade = false
-      try {
-        isCascade = e.record.get('_cascade_annulment') === true
-      } catch (_err) {
-        isCascade = false
-      }
-      if (!isCascade) {
+      // (inbound_project_cost_cascade.js salva via e.app.save() — chega SEM
+      // e.auth; toda chamada da API carrega o token do usuário, e.auth cheio).
+      const hasAuth = !!e.auth
+      if (hasAuth) {
         throw new BadRequestError(
           'Projeto concluído é somente leitura: solicite a reativação a um gestor para alterar lançamentos.',
         )

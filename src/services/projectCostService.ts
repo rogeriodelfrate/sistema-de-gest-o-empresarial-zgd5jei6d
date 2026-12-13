@@ -27,37 +27,6 @@ import { calcularCustoEstimadoDeProposta } from '@/lib/custoEstimadoObra'
  *   OS, proposta, despesas) — nesses casos o projeto deve ser cancelado, nunca apagado,
  *   para não apagar custos que alimentam o Financeiro.
  */
-export interface ProjectLinkedCounts {
-  lancamentos: number
-  ordensServico: number
-  propostas: number
-}
-
-export async function countProjectLinks(projectId: string): Promise<ProjectLinkedCounts> {
-  const [lancamentos, ordensServico, propostas] = await Promise.all([
-    pb.collection('project_cost_entries').getList(1, 1, {
-      filter: `project = "${projectId}" && (status != 'anulado' || status = '')`,
-    }),
-    pb.collection('service_orders').getList(1, 1, { filter: `project = "${projectId}"` }),
-    pb.collection('propostas').getList(1, 1, { filter: `projeto = "${projectId}"` }),
-  ])
-  return {
-    lancamentos: lancamentos.totalItems,
-    ordensServico: ordensServico.totalItems,
-    propostas: propostas.totalItems,
-  }
-}
-
-export async function concludeProject(projectId: string): Promise<ProjectModel> {
-  const updated = await pb.collection('projects').update(projectId, { status: 'concluido' })
-  return updated as unknown as ProjectModel
-}
-
-export async function reactivateProject(projectId: string): Promise<ProjectModel> {
-  const updated = await pb.collection('projects').update(projectId, { status: 'em_andamento' })
-  return updated as unknown as ProjectModel
-}
-
 export interface ProjectSummary {
   projeto: ProjectModel
   orcamentoPrevisto: number
