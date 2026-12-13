@@ -62,6 +62,7 @@ import {
   Loader2,
   FileText,
   AlertCircle,
+  FolderOpen,
 } from 'lucide-react'
 import { ExpenseModel, getNextSequence } from '@/types/erp'
 import {
@@ -950,6 +951,9 @@ export default function InboundInvoicesModule() {
       condicao_pagamento_tipo: extractedPaymentMode,
     })
 
+    // Marca como RECONFERÊNCIA (nota já cadastrada): o banner do dialog avisa o usuário
+    // e a alocação de projeto segue idempotente (não duplica se já houver alocação ativa).
+    setExistingInvoiceId(inv.id || '')
     setUploadDialogOpen(true)
   }
 
@@ -1848,6 +1852,7 @@ export default function InboundInvoicesModule() {
       resetAllocConfig()
       setParsedData(null)
       setXmlContent('')
+      setExistingInvoiceId('')
       loadData()
     } catch (err: any) {
       console.error('Erro detalhado ao gravar nota:', err)
@@ -2210,6 +2215,27 @@ export default function InboundInvoicesModule() {
                             </Badge>
                           )}
 
+                          {/* Nota já conferida (entrada realizada): reabre o MESMO dialog de
+                              conferência em modo update para alocar o custo a projeto/obra */}
+                          {isEntradaJaRealizada(inv) && isNfeMaterial(inv) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={fetchingItemsId === inv.id}
+                              onClick={() => handleDarEntradaEstoque(inv)}
+                              className="h-7 text-xs gap-1.5 border-violet-300 text-violet-800 hover:bg-violet-50 font-semibold"
+                              title="Reabrir a conferência desta nota para alocar o custo a um projeto/obra"
+                            >
+                              {fetchingItemsId === inv.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <FolderOpen className="h-3.5 w-3.5 text-violet-700" />
+                              )}
+                              <span>Alocar a Projeto</span>
+                            </Button>
+                          )}
+
                           {/* Botões de Pagamento (NFS-e / notas de serviço) */}
                           {isServiceNota(inv) && hasPermission('financeiro', 'editar') && (
                             <>
@@ -2307,7 +2333,13 @@ export default function InboundInvoicesModule() {
       </Card>
 
       {/* ===================== MODAL ENTRADA POR XML / CONFERÊNCIA ===================== */}
-      <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
+      <Dialog
+        open={uploadDialogOpen}
+        onOpenChange={(open) => {
+          setUploadDialogOpen(open)
+          if (!open) setExistingInvoiceId('')
+        }}
+      >
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -2953,6 +2985,7 @@ export default function InboundInvoicesModule() {
                   resetAllocConfig()
                   setParsedData(null)
                   setXmlContent('')
+                  setExistingInvoiceId('')
                 }}
                 className="text-xs"
               >
