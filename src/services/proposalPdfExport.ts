@@ -856,7 +856,13 @@ class ProposalPdfDocumentBuilder {
     })
 
     const ambientesAgrupadosPdf = ambOrder.map((nome) => {
-      const itList = ambMap.get(nome) || []
+      const itList = (ambMap.get(nome) || []).slice()
+      // ORDEM HISTÓRICA do PDF (formato de sempre): ITENS DE SERVIÇO primeiro,
+      // DEPOIS ITENS DE PRODUTO/MATERIAL. Sort estável: dentro de cada tipo a
+      // ordem original (criação) é preservada — nada é reordenado além disso.
+      const isServ = (i: QuoteItemModel) =>
+        i.tipo === 'servico' || (i as any).tipo_item === 'servico' ? 0 : 1
+      itList.sort((a, b) => isServ(a) - isServ(b))
       const subTotal = itList.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
       return { nome, itens: itList, subtotal: subTotal }
     })
