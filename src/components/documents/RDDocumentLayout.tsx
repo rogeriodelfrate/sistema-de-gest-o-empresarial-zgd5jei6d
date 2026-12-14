@@ -893,9 +893,12 @@ export default function RDDocumentLayout({
         {/* 3. DESCRIÇÃO DO PROJETO / INFORMAÇÕES BÁSICAS             */}
         {/* Card moderno com barra vertical azul/âmbar               */}
         {/* ======================================================== */}
+        {/* SEM break-inside: avoid no wrapper: este bloco pode exceder uma página */}
+        {/* inteira e, forçado a não quebrar, o Chrome corta/sobrepõe o conteúdo.  */}
+        {/* A proteção fica só no cabeçalho (nunca órfão no fim da página).        */}
         {escopoDescricao && (
-          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
-            <div className="bg-slate-100/80 px-4 py-2 border-b border-slate-200 flex items-center gap-2">
+          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden print:overflow-visible">
+            <div className="bg-slate-100/80 px-4 py-2 border-b border-slate-200 flex items-center gap-2 page-break-inside-avoid">
               <FileText className="h-3.5 w-3.5 text-blue-950" />
               <h2 className="text-xs font-black uppercase tracking-wider text-blue-950">
                 Informações Básicas & Escopo Técnico
@@ -923,12 +926,17 @@ export default function RDDocumentLayout({
             hasMultipleAmbs
 
           return (
+            // SEM break-inside: avoid no wrapper da Fase: com dezenas de itens o
+            // bloco é maior que a página e o avoid fazia o Chrome cortar metade
+            // do conteúdo ao imprimir. Linhas de tabela continuam íntegras e o
+            // cabeçalho nunca fica órfão no fim da página. overflow liberado na
+            // impressão para permitir paginação natural do bloco.
             <div
               key={amb.nome || ambIdx}
-              className="mb-6 rounded-lg border-2 border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid"
+              className="mb-6 rounded-lg border-2 border-slate-200 bg-white shadow-2xs overflow-hidden print:overflow-visible"
             >
               {/* Cabeçalho da Seção do Ambiente / Fase */}
-              <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-slate-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-amber-400">
+              <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-slate-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-amber-400 page-break-inside-avoid">
                 <div className="flex items-center gap-2.5">
                   <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shrink-0" />
                   <div>
@@ -1471,8 +1479,11 @@ export default function RDDocumentLayout({
         {/* e preservando quebras de linha com whitespace-pre-line   */}
         {/* ======================================================== */}
         {observacoesGeraisEmpresa && (
-          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
-            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between">
+          // SEM break-inside: avoid no wrapper: o texto de observações pode ser
+          // maior que uma página — forçar avoid cortava o bloco ao meio na
+          // impressão. Cabeçalho protegido contra orfandade.
+          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden print:overflow-visible">
+            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between page-break-inside-avoid">
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-amber-400" />
                 <FileText className="h-3.5 w-3.5 text-amber-400" />
