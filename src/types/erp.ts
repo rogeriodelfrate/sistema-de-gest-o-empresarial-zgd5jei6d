@@ -99,6 +99,8 @@ export interface CustomerModel extends RecordModel {
   regime_tributario_tomador?: CustomerRegimeTributarioTomador
   status?: CustomerStatus
   vendedor_responsavel?: string
+  /** Vínculo real MATRIZ/FILIAL: id do cliente matriz (preenchido só na filial). */
+  cliente_matriz?: string
   contato_nome?: string // Item 3
   codigo_municipio_ibge?: string // Item 5
   latitude?: number

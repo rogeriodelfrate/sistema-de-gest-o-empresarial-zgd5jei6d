@@ -37,6 +37,9 @@ import {
 } from 'lucide-react'
 import { sortByNome } from '@/lib/sortUtils'
 import { matchTolerantSearch } from '@/lib/productSearch'
+import { Network } from 'lucide-react'
+import { MatrizBadge, FilialBadge, nomeExibicaoCliente } from './MatrizFilialBadges'
+import type { MatrizFilialIndex } from '@/services/clienteMatrizFilialService'
 
 export default function CustomersList() {
   const [allCustomers, setAllCustomers] = useState<CustomerModel[]>([])
@@ -48,6 +51,7 @@ export default function CustomersList() {
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [indiceMatriz, setIndiceMatriz] = useState<MatrizFilialIndex | null>(null)
 
   // Paginação: 10, 25, 50 ou 0 (Todos)
   const [pageSize, setPageSize] = useState<number>(10)
@@ -68,6 +72,19 @@ export default function CustomersList() {
       // Ordenação alfabética pt-BR sensível a acentos (prioriza fantasia ou razão)
       const sorted = sortByNome(res, (c) => c.nome_fantasia || c.nome_razao || '')
       setAllCustomers(sorted)
+
+      // Índice MATRIZ/FILIAL derivado da mesma lista (relation cliente_matriz)
+      const matrizPorFilial: Record<string, string> = {}
+      const filiaisPorMatriz: Record<string, CustomerModel[]> = {}
+      for (const c of res) {
+        const m = (c as any).cliente_matriz
+        if (m && typeof m === 'string' && m !== c.id) {
+          matrizPorFilial[c.id] = m
+          if (!filiaisPorMatriz[m]) filiaisPorMatriz[m] = []
+          filiaisPorMatriz[m].push(c)
+        }
+      }
+      setIndiceMatriz({ matrizPorFilial, filiaisPorMatriz })
     } catch (err) {
       console.error('Erro ao carregar clientes:', err)
       toast({
@@ -178,6 +195,17 @@ export default function CustomersList() {
 
   const hasActiveFilters =
     search.trim() !== '' || statusFilter !== 'todos' || tipoFilter !== 'todos'
+
+  // Helpers MATRIZ/FILIAL para a linha/card atual
+  const matrizIdDe = (c: CustomerModel) => indiceMatriz?.matrizPorFilial[c.id] || ''
+  const nomeMatrizDe = (c: CustomerModel) => {
+    const mid = matrizIdDe(c)
+    if (!mid) return ''
+    const m = allCustomers.find((x) => x.id === mid)
+    return m ? nomeExibicaoCliente(m) : ''
+  }
+  const qtdFiliaisDe = (c: CustomerModel) => indiceMatriz?.filiaisPorMatriz[c.id]?.length || 0
+  const eMatriz = (c: CustomerModel) => qtdFiliaisDe(c) > 0
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-12">
@@ -438,11 +466,23 @@ export default function CustomersList() {
                     >
                       {c.tipo === 'PJ' ? 'PJ' : 'PF'}
                     </Badge>
+                    {(eMatriz(c) || matrizIdDe(c)) &&
+                      (eMatriz(c) ? (
+                        <MatrizBadge filiaisCount={qtdFiliaisDe(c)} />
+                      ) : (
+                        <FilialBadge matrizNome={nomeMatrizDe(c)} />
+                      ))}
                   </div>
                 </div>
 
                 {/* Detalhes de Documento, Contato e Endereço */}
                 <div className="grid grid-cols-1 gap-1 text-[11px] text-slate-600 pt-1 border-t border-slate-100">
+                  {matrizIdDe(c) && (
+                    <div className="flex items-center gap-1.5 text-indigo-800">
+                      <Network className="h-3 w-3 text-indigo-400 shrink-0" />
+                      <span className="font-medium">Filial de {nomeMatrizDe(c)}</span>
+                    </div>
+                  )}
                   {c.documento && (
                     <div className="flex items-center gap-1.5 font-mono text-slate-700">
                       <span className="text-slate-400 font-sans text-[10px]">Doc:</span>
@@ -524,6 +564,7 @@ export default function CustomersList() {
                   <th className="px-4 py-3">CPF / CNPJ</th>
                   <th className="px-4 py-3">Contato & Cidade</th>
                   <th className="px-4 py-3 text-center">Tipo</th>
+                  <th className="px-4 py-3 text-center">Vínculo</th>
                   <th className="px-4 py-3 text-center">Status</th>
                   <th className="px-4 py-3 text-right">Ações</th>
                 </tr>
@@ -591,6 +632,15 @@ export default function CustomersList() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3.5 text-center">
+                      {matrizIdDe(c) ? (
+                        <FilialBadge matrizNome={nomeMatrizDe(c)} />
+                      ) : eMatriz(c) ? (
+                        <MatrizBadge filiaisCount={qtdFiliaisDe(c)} />
+                      ) : (
+                        <span className="text-[11px] text-slate-300">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-center">
                       <Badge
                         className={
                           c.status === 'Lead'
@@ -634,7 +684,7 @@ export default function CustomersList() {
                 ))}
                 {!loading && paginatedCustomers.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                    <td colSpan={7} className="py-12 text-center text-slate-400">
                       Nenhum cliente encontrado.
                     </td>
                   </tr>

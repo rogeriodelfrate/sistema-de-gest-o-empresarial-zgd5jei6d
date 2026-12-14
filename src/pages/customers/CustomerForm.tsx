@@ -55,6 +55,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ClientInventoryTab } from '@/components/customers/ClientInventoryTab'
 import { escolherUnidadePrincipal, dedupeUnidades } from './unidadePrincipal'
 import { useAuth } from '@/contexts/AuthContext'
+import {
+  filtrarCandidatosMatriz,
+  validarVinculoMatriz,
+  nomeExibicaoCliente,
+} from '@/services/clienteMatrizFilialService'
+import type { CustomerModel } from '@/types/erp'
+import { Building2, Network, X } from 'lucide-react'
 
 const UFS = [
   'AC',
@@ -249,6 +256,15 @@ export default function CustomerForm() {
     longitude: undefined as number | undefined,
   })
 
+  // ----- Vínculo MATRIZ / FILIAL (vínculo real: relation cliente_matriz) -----
+  const [clienteMatrizId, setClienteMatrizId] = useState<string>('')
+  const [matrizSelecionada, setMatrizSelecionada] = useState<CustomerModel | null>(null)
+  const [todosClientes, setTodosClientes] = useState<CustomerModel[]>([])
+  const [filiaisDoCliente, setFiliaisDoCliente] = useState<CustomerModel[]>([])
+  const [buscaMatriz, setBuscaMatriz] = useState('')
+  const [matrizDropdownAberto, setMatrizDropdownAberto] = useState(false)
+  const [erroMatriz, setErroMatriz] = useState<string | null>(null)
+
   // Carregamento resiliente da lista de vendedores com retry automático (1 tentativa extra)
   const carregarVendedores = async () => {
     setVendedoresLoading(true)
@@ -419,6 +435,41 @@ export default function CustomerForm() {
                   ? principal.longitude
                   : undefined,
           })
+
+          // Vínculo MATRIZ/FILIAL: matriz gravada + filiais deste cliente
+          const savedMatrizId = ((rec as any).cliente_matriz || '') as string
+          setClienteMatrizId(savedMatrizId)
+          try {
+            const todos = await pb.collection('customers').getFullList<CustomerModel>({
+              sort: 'nome_razao',
+              filter: `cliente_matriz = "${id}" || id = "${savedMatrizId}" || cliente_matriz = ""`,
+              fields:
+                'id,nome_razao,nome_fantasia,documento,cidade,uf,status,cliente_matriz,tipo,classificacao',
+            })
+            if (!isMounted) return
+            setTodosClientes(todos)
+            const matriz = savedMatrizId ? todos.find((c) => c.id === savedMatrizId) || null : null
+            setMatrizSelecionada(matriz)
+          } catch (errClientes) {
+            console.warn('Falha ao carregar candidatos matriz/filiais:', errClientes)
+            try {
+              const fallback = await pb.collection('customers').getOne<CustomerModel>(savedMatrizId)
+              if (isMounted) setMatrizSelecionada(fallback)
+            } catch {
+              /* intentionally ignored */
+            }
+          }
+          try {
+            const filiais = await pb.collection('customers').getFullList<CustomerModel>({
+              sort: 'nome_razao',
+              filter: `cliente_matriz = "${id}"`,
+              fields:
+                'id,nome_razao,nome_fantasia,documento,cidade,uf,status,cliente_matriz,tipo,classificacao',
+            })
+            if (isMounted) setFiliaisDoCliente(filiais)
+          } catch (errFiliais) {
+            console.warn('Falha ao carregar filiais do cliente:', errFiliais)
+          }
         } catch (err) {
           console.error(err)
           if (isMounted) {
@@ -432,6 +483,17 @@ export default function CustomerForm() {
       } else {
         // Novo cadastro: aguarda vendedores
         await vendedoresPromise
+        // Vínculo MATRIZ/FILIAL: lista completa de candidatos a matriz
+        try {
+          const todos = await pb.collection('customers').getFullList<CustomerModel>({
+            sort: 'nome_razao',
+            fields:
+              'id,nome_razao,nome_fantasia,documento,cidade,uf,status,cliente_matriz,tipo,classificacao',
+          })
+          if (isMounted) setTodosClientes(todos)
+        } catch (errClientes) {
+          console.warn('Falha ao carregar candidatos a matriz:', errClientes)
+        }
       }
     }
 
@@ -768,6 +830,15 @@ export default function CustomerForm() {
       }
     }
 
+    // Validação MATRIZ/FILIAL (espelha a regra do hook server-side)
+    const erroVinculo = validarVinculoMatriz(clienteMatrizId || null, id || null, todosClientes)
+    if (erroVinculo) {
+      setErroMatriz(erroVinculo)
+      setFormError(erroVinculo)
+      toast({ title: 'Vínculo inválido', description: erroVinculo, variant: 'destructive' })
+      return
+    }
+
     setLoading(true)
     try {
       // 1. Se o endereço possui cidade/logradouro ou CEP mas não tem coordenadas GPS válidas (ou 0,0),
@@ -846,6 +917,8 @@ export default function CustomerForm() {
         vendedor_responsavel: formData.vendedor_responsavel || undefined,
         contato_nome: (formData.contato_nome || '').trim(),
         codigo_municipio_ibge: (formData.codigo_municipio_ibge || '').trim(),
+        // Vínculo real MATRIZ/FILIAL: relation em branco limpa o vínculo
+        cliente_matriz: clienteMatrizId || '',
       }
 
       // Envia latitude e longitude apenas se forem números válidos
@@ -1368,6 +1441,151 @@ export default function CustomerForm() {
                   className="text-xs min-h-[70px]"
                 />
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Seção: Vínculo Matriz / Filial (vínculo real gravado no banco) */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-indigo-700" />
+                Vínculo com Matriz
+              </CardTitle>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Este cliente é uma filial? Vincule-o à sua matriz. Deixe em branco para um cliente
+                comum (pode atuar como matriz de outros). A relação de um nível: matriz → filiais.
+              </p>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-4">
+              <div className="space-y-1.5 relative">
+                <Label htmlFor="cliente-matriz" className="text-xs font-semibold text-slate-700">
+                  Cliente Matriz (opcional)
+                </Label>
+                {matrizSelecionada && !matrizDropdownAberto ? (
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 flex items-center gap-2 min-h-[48px] lg:min-h-0 lg:h-9 px-3 rounded-xl lg:rounded-md border border-slate-200 bg-white">
+                      <Building2 className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                      <span className="text-sm lg:text-xs truncate">
+                        {nomeExibicaoCliente(matrizSelecionada)}
+                        {matrizSelecionada.documento ? ` — ${matrizSelecionada.documento}` : ''}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-9 w-9 text-slate-500 shrink-0"
+                      aria-label="Remover vínculo com a matriz"
+                      onClick={() => {
+                        setClienteMatrizId('')
+                        setMatrizSelecionada(null)
+                        setErroMatriz(null)
+                      }}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ) : (
+                  <Input
+                    id="cliente-matriz"
+                    value={buscaMatriz}
+                    onChange={(e) => {
+                      setBuscaMatriz(e.target.value)
+                      setMatrizDropdownAberto(true)
+                    }}
+                    onFocus={() => setMatrizDropdownAberto(true)}
+                    onBlur={() => window.setTimeout(() => setMatrizDropdownAberto(false), 150)}
+                    placeholder="Digite o nome da matriz…"
+                    autoComplete="off"
+                    className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs rounded-xl lg:rounded-md"
+                  />
+                )}
+                {matrizDropdownAberto && (
+                  <div className="absolute z-30 w-full mt-1 rounded-md border border-slate-200 bg-white shadow-lg max-h-56 overflow-auto">
+                    {filtrarCandidatosMatriz(todosClientes, id).length === 0 && (
+                      <div className="px-3 py-2 text-xs text-slate-500">
+                        Nenhum cliente disponível como matriz.
+                      </div>
+                    )}
+                    {filtrarCandidatosMatriz(todosClientes, id)
+                      .filter((c) => {
+                        if (!buscaMatriz.trim()) return true
+                        const t = buscaMatriz.toLowerCase()
+                        return (
+                          c.nome_razao?.toLowerCase().includes(t) ||
+                          c.nome_fantasia?.toLowerCase().includes(t) ||
+                          c.documento?.includes(buscaMatriz.replace(/\D/g, ''))
+                        )
+                      })
+                      .slice(0, 30)
+                      .map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 focus:bg-slate-50 focus:outline-none border-b border-slate-50 last:border-0"
+                          onMouseDown={() => {
+                            setClienteMatrizId(c.id)
+                            setMatrizSelecionada(c)
+                            setBuscaMatriz('')
+                            setMatrizDropdownAberto(false)
+                            setErroMatriz(null)
+                          }}
+                        >
+                          <span className="block truncate text-xs font-medium text-slate-800">
+                            {nomeExibicaoCliente(c)}
+                          </span>
+                          <span className="block text-[10px] text-slate-500">
+                            {[c.documento, c.cidade && `${c.cidade}/${c.uf}`]
+                              .filter(Boolean)
+                              .join(' — ')}
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                )}
+                {erroMatriz && (
+                  <p className="text-[11px] font-medium text-red-600" role="alert">
+                    {erroMatriz}
+                  </p>
+                )}
+              </div>
+
+              {isEditing && filiaisDoCliente.length > 0 && (
+                <div className="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Network className="h-3.5 w-3.5 text-indigo-700" />
+                    <span className="text-xs font-bold text-indigo-900">
+                      Filiais deste cliente ({filiaisDoCliente.length})
+                    </span>
+                  </div>
+                  <ul className="space-y-1">
+                    {filiaisDoCliente.map((f) => (
+                      <li
+                        key={f.id}
+                        className="flex items-center justify-between gap-2 text-xs text-slate-700"
+                      >
+                        <span className="truncate">
+                          {nomeExibicaoCliente(f)}
+                          {f.documento ? ` — ${f.documento}` : ''}
+                        </span>
+                        <Link
+                          to={`/clientes/${f.id}`}
+                          className="text-[11px] font-medium text-indigo-700 hover:underline shrink-0"
+                        >
+                          Abrir
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {!isEditing && (
+                <p className="text-[11px] text-slate-500">
+                  Para vincular filiais a este cliente, salve-o primeiro e abra o cadastro de cada
+                  filial vinculando-a a ele. A listagem de clientes mostra a relação completa.
+                </p>
+              )}
             </CardContent>
           </Card>
 
