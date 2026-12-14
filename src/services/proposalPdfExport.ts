@@ -643,15 +643,8 @@ class ProposalPdfDocumentBuilder {
         PALETTE.slateDark,
       )
 
-      // Endereço formatado da unidade
-      const rua = exec.logradouro || ''
-      const num = exec.numero || 's/n'
-      const compl = exec.complemento ? ` (${exec.complemento})` : ''
-      const bairro = exec.bairro ? ` - ${exec.bairro}` : ''
-      const cidadeUf = exec.cidade ? `, ${exec.cidade}${exec.uf ? `/${exec.uf}` : ''}` : ''
-      const cep = exec.cep ? ` - CEP: ${formatCEP(exec.cep)}` : ''
-      const enderecoFormatado = `${rua}, ${num}${compl}${bairro}${cidadeUf}${cep}`.trim()
-
+      // Endereço formatado da unidade (enderecoFormatado já calculado acima,
+      // na montagem dinâmica da altura do bloco — única declaração)
       let nextExecLineY = curY - 35
       if (enderecoFormatado && enderecoFormatado !== ', s/n') {
         execEndLinesEarly.forEach((l, i) => {
@@ -1140,14 +1133,7 @@ class ProposalPdfDocumentBuilder {
 
     // Uma linha por ambiente somando no TOTAL
     for (const amb of ambientesAgrupadosPdf) {
-      currentPage.addText(
-        summaryBoxX + 8,
-        lineY,
-        amb.nome,
-        7.2,
-        '/F1',
-        PALETTE.slateDark,
-      )
+      currentPage.addText(summaryBoxX + 8, lineY, amb.nome, 7.2, '/F1', PALETTE.slateDark)
       currentPage.addTextRight(
         summaryBoxX + summaryBoxW - 8,
         lineY,
@@ -1451,14 +1437,7 @@ class ProposalPdfDocumentBuilder {
       PALETTE.emeraldDark,
     )
     // Link completo (token inteiro) — nunca cortar: é o meio de aprovação do cliente
-    currentPage.addText(
-      this.margin + 8,
-      curY - 20.5,
-      data.publicUrl,
-      7.2,
-      '/F1',
-      PALETTE.slateDark,
-    )
+    currentPage.addText(this.margin + 8, curY - 20.5, data.publicUrl, 7.2, '/F1', PALETTE.slateDark)
 
     curY = curY - linkH - 8
 
@@ -1479,14 +1458,7 @@ class ProposalPdfDocumentBuilder {
     const respTecnico =
       data.empresa?.responsavel_tecnico || 'Rogerio Delfrate — Responsavel Tecnico'
     const creaResp = data.empresa?.crea_responsavel || 'CREA-SP 5069874521'
-    currentPage.addText(
-      this.margin + 10,
-      signBoxY + 8,
-      respTecnico,
-      7.5,
-      '/F2',
-      PALETTE.slateDark,
-    )
+    currentPage.addText(this.margin + 10, signBoxY + 8, respTecnico, 7.5, '/F2', PALETTE.slateDark)
     currentPage.addText(this.margin + 10, signBoxY - 1, creaResp, 6.8, '/F1', PALETTE.slateMuted)
 
     // De Acordo do Cliente (Direita)
@@ -1932,7 +1904,20 @@ export async function generateProposalPdfBlob(
       }
       return proposal.prazo_execucao || ''
     })(),
-    observacoes: proposal.observacoes_padrao_texto || '',
+    // Fonte da verdade idêntica à prévia de impressão (RDDocumentLayout):
+    // as observações gerais são SEMPRE o texto vigente salvo nas Configurações
+    // da Empresa (company_settings.texto_padrao_observacoes) — inteiro, nunca
+    // truncado. Se a proposta tiver texto customizado legítimo (diferente do
+    // padrão), ele entra antes, como na prévia (escopo/notas do cliente).
+    observacoes: (() => {
+      const customObs = (proposal.observacoes_padrao_texto || '').trim()
+      const padraoObs = (company?.texto_padrao_observacoes || '').trim()
+      const partes: string[] = []
+      if (customObs && customObs !== padraoObs) partes.push(customObs)
+      if (padraoObs) partes.push(padraoObs)
+      if (partes.length === 0) partes.push(customObs || padraoObs)
+      return partes.join('\n\n')
+    })(),
     garantia: proposal.condicoes_garantia_texto || '12 meses para equipamentos e serviços',
     publicUrl,
     ocultarValoresServicos: proposal.ocultar_valores_servicos || false,
