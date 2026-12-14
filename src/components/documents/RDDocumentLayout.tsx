@@ -664,7 +664,7 @@ export default function RDDocumentLayout({
         {/* Logo RD proporcional no canto esquerdo, sem dados da     */}
         {/* empresa aqui (vão no rodapé conforme regra do usuário)   */}
         {/* ======================================================== */}
-        <div className="rounded-lg overflow-hidden border border-blue-950/20 shadow-sm mb-6 print:rounded-none print:shadow-none print:border-b print:border-t-0 print:border-l-0 print:border-r-0 print:border-blue-950">
+        <div className="rounded-lg overflow-hidden border border-blue-950/20 shadow-sm mb-6 print:rounded-none print:shadow-none print:border-b print:border-t-0 print:border-l-0 print:border-r-0 print:border-blue-950 page-break-inside-avoid">
           {/* Top Bar em Azul Corporativo com Linha de Destaque Âmbar */}
           <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-slate-900 text-white px-5 sm:px-6 py-4 relative">
             {/* Faixa decorativa em Âmbar */}
