@@ -500,7 +500,16 @@ class ProposalPdfDocumentBuilder {
     // =========================================================================
     // DADOS DO CLIENTE E LOCAL DE EXECUÇÃO
     // =========================================================================
-    const clientBoxH = data.clienteEndereco ? 50 : 38
+    // Altura DINÂMICA: calcula as linhas reais de contato/endereço antes de
+    // desenhar a caixa, para que texto longo nunca seja cortado.
+    const foneStrEarly = data.clienteFone ? `Telefone: ${data.clienteFone}` : ''
+    const emailStrEarly = data.clienteEmail ? `Email: ${data.clienteEmail}` : ''
+    const contatoInfoEarly = [foneStrEarly, emailStrEarly].filter(Boolean).join('  |  ')
+    const clientEndLinesEarly = data.clienteEndereco
+      ? wrapText(`Endereco: ${data.clienteEndereco}`, 95)
+      : []
+    const clientBoxH =
+      38 + (contatoInfoEarly ? 11 : 0) + Math.max(0, clientEndLinesEarly.length - 1) * 10
     currentPage.addRect(
       this.margin,
       curY - clientBoxH,
@@ -568,14 +577,16 @@ class ProposalPdfDocumentBuilder {
 
     // Linha 3: Endereço (se houver)
     if (data.clienteEndereco) {
-      currentPage.addText(
-        this.margin + 8,
-        nextClientLineY,
-        `Endereco: ${data.clienteEndereco.slice(0, 95)}`,
-        7.5,
-        '/F1',
-        PALETTE.slateMuted,
-      )
+      clientEndLinesEarly.forEach((l, i) => {
+        currentPage.addText(
+          this.margin + 8,
+          nextClientLineY - i * 10,
+          l,
+          7.5,
+          '/F1',
+          PALETTE.slateMuted,
+        )
+      })
     }
 
     curY = curY - clientBoxH - 8
@@ -584,7 +595,20 @@ class ProposalPdfDocumentBuilder {
     if (data.enderecoExecucao) {
       const exec = data.enderecoExecucao
       const hasContato = Boolean(exec.contato_nome || exec.contato_telefone)
-      const execBoxH = hasContato ? 50 : 38
+
+      // Altura DINÂMICA: linhas reais do endereço da unidade
+      const rua = exec.logradouro || ''
+      const num = exec.numero || 's/n'
+      const compl = exec.complemento ? ` (${exec.complemento})` : ''
+      const bairro = exec.bairro ? ` - ${exec.bairro}` : ''
+      const cidadeUf = exec.cidade ? `, ${exec.cidade}${exec.uf ? `/${exec.uf}` : ''}` : ''
+      const cep = exec.cep ? ` - CEP: ${formatCEP(exec.cep)}` : ''
+      const enderecoFormatado = `${rua}, ${num}${compl}${bairro}${cidadeUf}${cep}`.trim()
+      const execEndLinesEarly =
+        enderecoFormatado && enderecoFormatado !== ', s/n'
+          ? wrapText(`Endereco: ${enderecoFormatado}`, 100)
+          : []
+      const execBoxH = 38 + (hasContato ? 12 : 0) + Math.max(0, execEndLinesEarly.length - 1) * 10
 
       // Fundo suave âmbar com borda âmbar
       currentPage.addRect(
@@ -630,15 +654,17 @@ class ProposalPdfDocumentBuilder {
 
       let nextExecLineY = curY - 35
       if (enderecoFormatado && enderecoFormatado !== ', s/n') {
-        currentPage.addText(
-          this.margin + 8,
-          nextExecLineY,
-          `Endereco: ${enderecoFormatado.slice(0, 100)}`,
-          7.5,
-          '/F1',
-          PALETTE.slateDark,
-        )
-        nextExecLineY -= 11
+        execEndLinesEarly.forEach((l, i) => {
+          currentPage.addText(
+            this.margin + 8,
+            nextExecLineY - i * 10,
+            l,
+            7.5,
+            '/F1',
+            PALETTE.slateDark,
+          )
+        })
+        nextExecLineY -= 11 + (execEndLinesEarly.length - 1) * 10
       }
 
       // Linha Contato no Local
@@ -663,7 +689,9 @@ class ProposalPdfDocumentBuilder {
     // ESCOPO TÉCNICO / OBJETO DA PROPOSTA (se informado)
     // =========================================================================
     if (data.descricao && data.descricao.trim()) {
-      const descLines = wrapText(data.descricao, 110).slice(0, 5) // no máx 5 linhas para caber bem
+      // Sem truncamento: a altura do bloco é calculada pelas linhas reais e a
+      // tabela de itens abaixo já pagina sozinha.
+      const descLines = wrapText(data.descricao, 110)
       const descH = 16 + descLines.length * 10.5 + 4
       currentPage.addRect(
         this.margin,
@@ -778,7 +806,7 @@ class ProposalPdfDocumentBuilder {
       newPage.addTextRight(
         this.margin + this.contentWidth - 8,
         nextY - 16,
-        `Proposta ${data.numero} · ${data.clienteNome.slice(0, 30)}`,
+        `Proposta ${data.numero} · ${data.clienteNome}`,
         7.5,
         '/F1',
         PALETTE.amberLight,
@@ -915,24 +943,31 @@ class ProposalPdfDocumentBuilder {
 
         // 3. Linhas de itens deste ambiente
         for (let idx = 0; idx < amb.itens.length; idx++) {
+          // Nome do item SEM truncamento: quebra em até 2 linhas de 62 caracteres
+          // (largura da coluna) e a linha da tabela cresce quando precisa.
+          const it = amb.itens[idx]
+          const itemName = it.nome_item || 'Item'
+          // SEM truncamento: o nome do item quebra em quantas linhas precisar
+          // e a linha da tabela cresce junto (rowH calculado pela contagem real).
+          const nameLines = wrapText(itemName, 62)
+          const rowH = itemRowHeight + (nameLines.length - 1) * 8.5
+
           const spaceRemaining = curY - this.margin - this.footerHeightNormal
-          if (spaceRemaining < itemRowHeight + subtotalFooterHeight + 5) {
+          if (spaceRemaining < rowH + subtotalFooterHeight + 5) {
             currentPage = startNextPage(amb.nome)
           }
 
-          const it = amb.itens[idx]
           const bg = idx % 2 === 0 ? PALETTE.white : PALETTE.slateLight
           currentPage.addRect(
             this.margin,
-            curY - itemRowHeight,
+            curY - rowH,
             this.contentWidth,
-            itemRowHeight,
+            rowH,
             bg,
             PALETTE.slateBorder,
             0.3,
           )
 
-          const itemName = it.nome_item || 'Item'
           const itemQtd = `${it.quantidade || 1}`
           const isServico = it.tipo_item === 'servico'
           const hideServicePrice = Boolean(data.ocultarValoresServicos && isServico)
@@ -940,14 +975,16 @@ class ProposalPdfDocumentBuilder {
           const unitText = hideServicePrice ? '—' : formatCurrency(it.preco_unitario || 0)
           const subtotalText = hideServicePrice ? 'Incluso' : formatCurrency(it.subtotal || 0)
 
-          currentPage.addText(
-            colItemX,
-            curY - 10,
-            itemName.slice(0, 62),
-            7.2,
-            '/F1',
-            PALETTE.slateDark,
-          )
+          nameLines.forEach((nameLine, lineIdx) => {
+            currentPage.addText(
+              colItemX,
+              curY - 10 - lineIdx * 8.5,
+              nameLine,
+              7.2,
+              '/F1',
+              PALETTE.slateDark,
+            )
+          })
           currentPage.addText(colQtdX, curY - 10, itemQtd, 7.2, '/F1', PALETTE.slateDark)
           currentPage.addTextRight(colUnitX, curY - 10, unitText, 7.2, '/F1', PALETTE.slateMuted)
           currentPage.addTextRight(
@@ -959,7 +996,7 @@ class ProposalPdfDocumentBuilder {
             PALETTE.slateDark,
           )
 
-          curY -= itemRowHeight
+          curY -= rowH
         }
 
         // 4. Rodapé da Seção com Subtotal do Ambiente
@@ -1106,7 +1143,7 @@ class ProposalPdfDocumentBuilder {
       currentPage.addText(
         summaryBoxX + 8,
         lineY,
-        amb.nome.slice(0, 26),
+        amb.nome,
         7.2,
         '/F1',
         PALETTE.slateDark,
@@ -1203,7 +1240,22 @@ class ProposalPdfDocumentBuilder {
     curY = curY - totalBoxCalcH - 10
 
     // 2. Condições de Pagamento e Prazo de Execução (em duas colunas elegantes)
-    const conditionsH = 46
+    // Altura DINÂMICA: cresce conforme as linhas reais de meios/garantia/detalhe,
+    // para que texto longo nunca seja cortado.
+    const meiosStrCalc =
+      data.meiosPagamento && data.meiosPagamento.length > 0
+        ? data.meiosPagamento.join(', ')
+        : 'Boleto, Pix, Transferencia'
+    const meiosLinesCalc = wrapText(`Meios: ${meiosStrCalc}`, 48)
+    const garantiaLinesCalc = data.garantia
+      ? wrapText(data.garantia, 54)
+      : ['Garantia legal de 12 meses para equipamentos e 90 dias para mao de obra.']
+    const detLinesCalc = data.formaPagamentoDetalhe ? wrapText(data.formaPagamentoDetalhe, 52) : []
+    // Altura necessária por coluna (base 46: header 12 + forma 11 + 1 linha meios/
+    // garantia + 1 linha detalhe/suporte + folga) + linhas extras de cada coluna
+    const col1H = 46 + Math.max(0, meiosLinesCalc.length - 1) * 9 + detLinesCalc.length * 9
+    const col2H = 46 + Math.max(0, garantiaLinesCalc.length - 1) * 8.5
+    const conditionsH = Math.max(46, col1H, col2H)
     const halfWidth = (this.contentWidth - 8) / 2
 
     // Coluna 1: Condições de Pagamento
@@ -1242,27 +1294,15 @@ class ProposalPdfDocumentBuilder {
       '/F2',
       PALETTE.slateDark,
     )
-    const meiosStr =
-      data.meiosPagamento && data.meiosPagamento.length > 0
-        ? data.meiosPagamento.join(', ')
-        : 'Boleto, Pix, Transferencia'
-    currentPage.addText(
-      col1X + 6,
-      curY - 33,
-      `Meios: ${meiosStr}`.slice(0, 48),
-      7.2,
-      '/F1',
-      PALETTE.slateMuted,
-    )
+    // SEM truncamento: linhas integrais em múltiplas linhas
+    meiosLinesCalc.forEach((l, i) => {
+      currentPage.addText(col1X + 6, curY - 33 - i * 9, l, 7.2, '/F1', PALETTE.slateMuted)
+    })
     if (data.formaPagamentoDetalhe) {
-      currentPage.addText(
-        col1X + 6,
-        curY - 42,
-        data.formaPagamentoDetalhe.slice(0, 52),
-        6.8,
-        '/F1',
-        PALETTE.slateMuted,
-      )
+      const detStartY = curY - 33 - meiosLinesCalc.length * 9
+      detLinesCalc.forEach((l, i) => {
+        currentPage.addText(col1X + 6, detStartY - i * 9, l, 6.8, '/F1', PALETTE.slateMuted)
+      })
     }
 
     // Coluna 2: Prazo & Garantia
@@ -1301,13 +1341,14 @@ class ProposalPdfDocumentBuilder {
       '/F2',
       PALETTE.slateDark,
     )
-    const garantiaText = data.garantia
-      ? data.garantia.slice(0, 54)
-      : 'Garantia legal de 12 meses para equipamentos e 90 dias para mao de obra.'
-    currentPage.addText(col2X + 6, curY - 33, garantiaText, 7, '/F1', PALETTE.slateMuted)
+    // SEM truncamento: linhas integrais em múltiplas linhas
+    garantiaLinesCalc.forEach((l, i) => {
+      currentPage.addText(col2X + 6, curY - 33 - i * 8.5, l, 7, '/F1', PALETTE.slateMuted)
+    })
+    const suporteY = curY - 33 - garantiaLinesCalc.length * 8.5
     currentPage.addText(
       col2X + 6,
-      curY - 42,
+      suporteY,
       'Suporte tecnico especializado direto com engenheiros RD.',
       6.8,
       '/F1',
@@ -1316,10 +1357,55 @@ class ProposalPdfDocumentBuilder {
 
     curY = curY - conditionsH - 8
 
-    // 3. Observações Gerais (se houver)
+    // 3. Observações Gerais (se houver) — TEXTO INTEGRAL, sem truncamento.
+    // Regra: o texto padrão de observações é conteúdo legítimo do usuário —
+    // nunca cortar. Se o bloco (observações + link de aprovação + assinaturas)
+    // não couber na página atual, migra inteiro para uma página nova de fechamento.
     if (data.observacoes && data.observacoes.trim()) {
-      const obsLines = wrapText(data.observacoes, 115).slice(0, 4)
+      const obsLines = wrapText(data.observacoes, 115)
       const obsH = 14 + obsLines.length * 9.5 + 4
+      const linkBlockH = 26 + 8
+      const signBlockH = 46 + 8
+      const neededForObsAndClosing = obsH + linkBlockH + signBlockH
+      if (curY - this.margin - this.footerHeightLast < neededForObsAndClosing) {
+        currentPage = this.createNewPage()
+        curY = this.pageHeight - this.margin
+        // Mini-cabeçalho de continuação (mesmo estilo do fechamento)
+        const miniH = 26
+        currentPage.addRect(
+          this.margin,
+          curY - miniH,
+          this.contentWidth,
+          miniH,
+          PALETTE.navyDark,
+          PALETTE.navyDark,
+        )
+        currentPage.addRect(
+          this.margin,
+          curY - 2.5,
+          this.contentWidth,
+          2.5,
+          PALETTE.amber,
+          PALETTE.amber,
+        )
+        currentPage.addText(
+          this.margin + 8,
+          curY - 17,
+          'RD ENGENHARIA & SEGURANCA — CONDICOES COMERCIAIS E FECHAMENTO',
+          8.5,
+          '/F2',
+          PALETTE.white,
+        )
+        currentPage.addTextRight(
+          this.margin + this.contentWidth - 8,
+          curY - 17,
+          `Proposta ${data.numero}`,
+          8,
+          '/F1',
+          PALETTE.amberLight,
+        )
+        curY = curY - miniH - 12
+      }
       currentPage.addRect(
         this.margin,
         curY - obsH,
@@ -1364,10 +1450,11 @@ class ProposalPdfDocumentBuilder {
       '/F2',
       PALETTE.emeraldDark,
     )
+    // Link completo (token inteiro) — nunca cortar: é o meio de aprovação do cliente
     currentPage.addText(
       this.margin + 8,
       curY - 20.5,
-      data.publicUrl.slice(0, 95),
+      data.publicUrl,
       7.2,
       '/F1',
       PALETTE.slateDark,
@@ -1395,7 +1482,7 @@ class ProposalPdfDocumentBuilder {
     currentPage.addText(
       this.margin + 10,
       signBoxY + 8,
-      respTecnico.slice(0, 40),
+      respTecnico,
       7.5,
       '/F2',
       PALETTE.slateDark,
@@ -1423,7 +1510,7 @@ class ProposalPdfDocumentBuilder {
     currentPage.addText(
       clientSignX,
       signBoxY - 1,
-      `Data: ____/____/________  |  ${data.clienteNome.slice(0, 32)}`,
+      `Data: ____/____/________  |  ${data.clienteNome}`,
       6.8,
       '/F1',
       PALETTE.slateMuted,
