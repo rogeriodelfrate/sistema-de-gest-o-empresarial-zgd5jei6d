@@ -40,7 +40,6 @@ interface ProcessedInvoicesModalProps {
   onOpenChange: (open: boolean) => void
   competencia: string // YYYY-MM
   labelMes: string // Ex: Outubro/2026
-  existingManualEntries?: AccountingInvoiceModel[]
   onRequestCreateManualFromProcessed?: (item: {
     tipo: 'produto' | 'servico'
     numeroNota: string
@@ -72,7 +71,6 @@ export function ProcessedInvoicesModal({
   onOpenChange,
   competencia,
   labelMes,
-  existingManualEntries = [],
   onRequestCreateManualFromProcessed,
   canDelete = true,
   onManualDeleted,
@@ -97,7 +95,6 @@ export function ProcessedInvoicesModal({
     totalProdutos: 0,
     totalGeral: 0,
   })
-  const [manuais, setManuais] = useState<AccountingInvoiceModel[]>([])
   const [filtroTipo, setFiltroTipo] = useState<'todos' | 'produto' | 'servico'>('todos')
   const [buscaTexto, setBuscaTexto] = useState('')
 
@@ -105,17 +102,14 @@ export function ProcessedInvoicesModal({
     if (!competencia) return
     setLoading(true)
     try {
-      const [pasta, manuaisDoMes] = await Promise.all([
-        carregarNotasDaCompetencia(competencia),
-        // Lançamentos manuais continuam na fonte que sempre estiveram — MESMO
-        // critério do serviço da pasta (não-sistema: manual, drive_import e os
-        // antigos com origem vazia; cancelado não entra).
-        accountingService
-          .listAll({ competencia, tipo: undefined })
-          .then((lista) => lista.filter((l) => !isLancamentoSistemaLocal(l))),
-      ])
+      // FONTE ÚNICA (fix da duplicidade no desktop): a pasta do serviço JÁ TRAZ
+      // os lançamentos manuais dentro de servicosVivas/produtosVivas —
+      // comporFaturamento (lista única v0.0.1015) os junta às autorizadas.
+      // O segundo fetch em accounting_invoices que existia aqui concatenava os
+      // manuais DE NOVO: cada lançamento renderizava 2x e o contador subia de
+      // 52 para 58 no desktop (celular, que usa só o serviço, ficava certo).
+      const pasta = await carregarNotasDaCompetencia(competencia)
       setNotas(pasta)
-      setManuais(manuaisDoMes)
     } catch (err) {
       console.error('Erro ao listar notas processadas do mês:', err)
       setNotas({
@@ -129,7 +123,6 @@ export function ProcessedInvoicesModal({
         totalProdutos: 0,
         totalGeral: 0,
       })
-      setManuais([])
     } finally {
       setLoading(false)
     }
@@ -140,11 +133,6 @@ export function ProcessedInvoicesModal({
     if (!open || !competencia) return
     carregar()
   }, [open, competencia, carregar])
-
-  // Lançamento manual de verdade = TUDO que NÃO é lançamento automático de
-  // emissão (mesmo critério de isLancamentoSistema do serviço da pasta).
-  const isLancamentoSistemaLocal = (l: { origem_lancamento?: string }): boolean =>
-    (l.origem_lancamento || 'manual') === 'sistema'
 
   // Exclui um lançamento manual da Contabilidade (nunca notas do sistema).
   const handleDeleteManual = async () => {
@@ -182,30 +170,17 @@ export function ProcessedInvoicesModal({
   const combinaFiltroTipo = (tipo: 'produto' | 'servico'): boolean =>
     filtroTipo === 'todos' || filtroTipo === tipo
 
-  // LISTA ÚNICA que compõe o faturamento: autorizadas + manuais numa só
-  // sequência numérica (a fonte já vem ordenada; o filtro reordena ao juntar).
-  const listaUnica = [
-    ...notas.servicosVivas,
-    ...notas.produtosVivas,
-    ...manuais.map<NotaContabilRow>((m) => ({
-      id: `man-${m.id}`,
-      numero_nota: String(m.numero_nota || 'S/N'),
-      valor_total: Number(m.valor_total || 0),
-      cliente: m.cliente || 'Cliente não informado',
-      data_emissao: String(m.data_emissao || '').slice(0, 10),
-      tipo: m.tipo === 'produto' ? 'produto' : 'servico',
-      cancelada: false,
-      motivo: '',
-      numero_fatura: '',
-      substitutiva: false,
-      origem: 'manual',
-    })),
-  ]
+  // LISTA ÚNICA que compõe o faturamento: servicosVivas + produtosVivas da
+  // pasta JÁ CONTÊM as manuais (comporFaturamento no serviço) — nada é
+  // concatenado aqui. REDE DE SEGURANÇA contra repetição de montagem em
+  // qualquer fonte: dedupe por id (mesmo id nunca aparece 2x na lista).
+  const listaUnica = [...(notas.servicosVivas || []), ...(notas.produtosVivas || [])]
     .filter(
       (n) =>
         combinaFiltroTipo(n.tipo) &&
         combinaBusca(`${n.cliente} ${n.numero_nota} ${n.numero_fatura}`),
     )
+    .filter((n, i, arr) => arr.findIndex((x) => x.id === n.id) === i)
     .sort((a, b) => {
       const na = parseInt(a.numero_nota, 10)
       const nb = parseInt(b.numero_nota, 10)
@@ -225,9 +200,10 @@ export function ProcessedInvoicesModal({
   )
 
   // TOTAIS DO MÊS: a fonte já devolve totalServicos/totalProdutos/totalGeral
-  // = autorizadas + manuais (lista única v0.0.1014/1015). Aqui só somamos a
-  // contagem da lista única para os rótulos.
-  const totalManuais = manuais.reduce((acc, m) => acc + (Number(m.valor_total) || 0), 0)
+  // = autorizadas + manuais (lista única v0.0.1014/1015). Aqui só derivamos os
+  // rótulos da MESMA lista única do serviço — mesmo número em todas as telas.
+  const manuaisDaPasta = notas.manuais || []
+  const totalManuais = manuaisDaPasta.reduce((acc, m) => acc + (Number(m.valor_total) || 0), 0)
   const manuaisNaLista = listaUnica.filter((n) => situacaoDaNota(n) === 'manual').length
   const totalGeral = notas.totalGeral
   const totalServicos = notas.totalServicos
@@ -362,9 +338,9 @@ export function ProcessedInvoicesModal({
           </div>
         </div>
 
-        {manuais.length > 0 && (
+        {manuaisDaPasta.length > 0 && (
           <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            {manuais.length} lançamento(s) manual(is) deste mês somam{' '}
+            {manuaisDaPasta.length} lançamento(s) manual(is) deste mês somam{' '}
             <strong>{accountingService.formatBRL(totalManuais)}</strong> no faturamento (já incluído
             no Total do Mês acima e no Card 2 da pasta) — destacados em âmbar na lista única abaixo.
           </div>
@@ -458,9 +434,12 @@ export function ProcessedInvoicesModal({
                           podeExcluir={canDelete}
                           excluindo={deleting}
                           onExcluir={() => {
-                            const original = manuais.find((m) => `man-${m.id}` === n.id)
-                            if (original) {
-                              setDeletingInvoice({ ...original, origem: 'manual' })
+                            // A linha manual veio DA PASTA (id `man-<registro>`):
+                            // recupera o id original do registro em
+                            // accounting_invoices removendo o prefixo.
+                            const registroId = n.id.replace(/^man-/, '')
+                            if (registroId && registroId !== n.id) {
+                              setDeletingInvoice({ ...n, id: registroId, origem: 'manual' })
                               setIsDeleteConfirmOpen(true)
                             }
                           }}

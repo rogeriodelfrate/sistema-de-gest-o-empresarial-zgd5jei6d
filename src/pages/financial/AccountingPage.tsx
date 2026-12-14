@@ -1917,7 +1917,6 @@ export default function AccountingPage() {
         onOpenChange={setProcessedModalOpen}
         competencia={processedCompetencia}
         labelMes={processedLabelMes}
-        existingManualEntries={invoices}
         onRequestCreateManualFromProcessed={handleRequestCreateManualFromProcessed}
         canDelete={isAdmin || isGestor}
         onManualDeleted={loadData}
