@@ -47,6 +47,7 @@ interface ProposalPublicData {
   versao: string
   descricao: string
   valor: number
+  frete?: number
   data: string
   validade: string
   status: string
@@ -492,6 +493,7 @@ export const PublicProposalApprovalPage: React.FC = () => {
     versao,
     descricao,
     valor,
+    frete,
     data,
     validade,
     status,
@@ -501,7 +503,6 @@ export const PublicProposalApprovalPage: React.FC = () => {
     condicoes_garantia_texto,
     condicoes_pagamento_texto,
     observacoes_padrao_texto,
-    forma_pagamento_tipo,
     forma_pagamento_detalhe,
     prazo_execucao,
     ocultar_valores_servicos,
@@ -1055,6 +1056,20 @@ export const PublicProposalApprovalPage: React.FC = () => {
             ))}
           </div>
 
+          {/* Linha de Frete — apenas demonstrativa: o valor total (proposal.valor)
+              já inclui o frete; só aparece quando existe valor (> 0). */}
+          {Number(frete) > 0 && (
+            <div className="flex justify-between py-1.5 text-slate-700">
+              <span className="font-semibold flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-900" />
+                Frete
+              </span>
+              <span className="font-mono font-bold text-slate-900">
+                {formatCurrency(Number(frete))}
+              </span>
+            </div>
+          )}
+
           {hasDescontos && (
             <div className="pt-2 border-t border-slate-200 space-y-1.5">
               {hasDescontoServicos && (
@@ -1112,11 +1127,13 @@ export const PublicProposalApprovalPage: React.FC = () => {
               <CreditCard className="h-4 w-4 text-blue-900" />
               Condições de Pagamento
             </div>
-            <div className="text-slate-700 leading-relaxed font-semibold">
-              {forma_pagamento_tipo || '50% Sinal + 50% ao Término'}
-            </div>
+            {/* Regra do usuário: NÃO mostrar a modalidade (forma_pagamento_tipo,
+                ex. "Sinal (30% a 50%) + Parcelas (2 a 5)") — somente as condições
+                escolhidas (forma_pagamento_detalhe). Igual ao PDF do WhatsApp. */}
             {forma_pagamento_detalhe && (
-              <div className="text-slate-600 text-[11px] mt-1">{forma_pagamento_detalhe}</div>
+              <div className="text-slate-700 leading-relaxed font-semibold">
+                {forma_pagamento_detalhe}
+              </div>
             )}
             {condicoes_pagamento_texto && (
               <div className="text-slate-500 text-[10px] mt-2 border-t border-slate-200 pt-1.5">

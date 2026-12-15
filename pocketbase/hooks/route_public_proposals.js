@@ -207,6 +207,7 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
       condicoes_garantia_texto: proposal.getString('condicoes_garantia_texto'),
       observacoes_padrao_texto: proposal.getString('observacoes_padrao_texto'),
       meios_pagamento: proposal.get('meios_pagamento'),
+      frete: proposal.getFloat('frete') || 0,
       forma_pagamento_tipo: proposal.getString('forma_pagamento_tipo'),
       forma_pagamento_detalhe: proposal.getString('forma_pagamento_detalhe'),
       contato_aos_cuidados: proposal.getString('contato_aos_cuidados'),

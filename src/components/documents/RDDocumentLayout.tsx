@@ -455,6 +455,10 @@ export default function RDDocumentLayout({
     proposal?.meios_pagamento ||
     quote?.meios_pagamento || ['Boleto Bancário', 'Transferência Bancária / TED', 'PIX']
 
+  // Frete: apenas demonstrativo no quadro de valores (proposal.valor já o inclui).
+  // Igual ao PDF do WhatsApp: linha só quando existe valor (> 0).
+  const freteValorResolvido = Number(proposal?.frete) || 0
+
   // Forma de Pagamento e Detalhe
   const rawFormaTipo =
     formaPagamentoTipo ||
@@ -1191,6 +1195,20 @@ export default function RDDocumentLayout({
                   </span>
                 </div>
               ))}
+
+              {/* Linha de Frete — apenas demonstrativa: o valor total (proposal.valor)
+                  já inclui o frete; só aparece quando existe valor (> 0). */}
+              {freteValorResolvido > 0 && (
+                <div className="flex justify-between py-1.5 text-slate-700">
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-blue-900 shrink-0" />
+                    <span className="font-semibold">Frete</span>
+                  </div>
+                  <span className="font-mono font-bold text-slate-900">
+                    {formatCurrency(freteValorResolvido)}
+                  </span>
+                </div>
+              )}
 
               {/* Subtotais clássicos por natureza (serviços e produtos) quando não houver múltiplos ambientes */}
               {ambientesAgrupados.length <= 1 && servicos.length > 0 && (
