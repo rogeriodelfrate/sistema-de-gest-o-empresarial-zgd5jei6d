@@ -1151,7 +1151,7 @@ export default function MobileMenuPage() {
       {/* CENÁRIO A: DENTRO DE UM BLOCO (Página dedicada do bloco com grade/lista)  */}
       {/* ========================================================================= */}
       {safeBlockHeaderInfo ? (
-        <main className="flex-1 p-4 pb-12 max-w-xl mx-auto w-full space-y-4">
+        <main className="flex-1 p-4 pb-12 w-full space-y-4">
           {/* Barra de voltar ao nível anterior */}
           <div className="flex items-center justify-between pb-1 border-b border-slate-800">
             <button
@@ -1249,7 +1249,7 @@ export default function MobileMenuPage() {
         /* 7 itens grandes verticais: Dashboard, Administrativo, Comercial,         */
         /* Operacional, Clientes, LGPD & Privacidade, Configurações + Rodapé fixo   */
         /* ========================================================================= */
-        <main className="flex-1 p-4 pb-12 max-w-xl mx-auto w-full space-y-2.5">
+        <main className="flex-1 p-4 pb-12 w-full space-y-2.5">
           {/* 1. Dashboard — "Visão consolidada da empresa" */}
           {canAccessModule('dashboard') && (
             <Link
