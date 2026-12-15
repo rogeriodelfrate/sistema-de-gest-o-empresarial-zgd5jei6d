@@ -102,7 +102,7 @@ class MobileMenuPageErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col items-center justify-center px-6 text-center gap-4">
+        <div className="min-h-dvh bg-slate-900 text-slate-100 flex flex-col items-center justify-center px-6 text-center gap-4">
           <div className="h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center justify-center">
             <Info className="h-7 w-7" />
           </div>
@@ -133,7 +133,7 @@ function SafeMobileMenuPage() {
     // Erro síncrono no próprio mount (dado indefinido antes do primeiro paint)
     console.error('[MobileMenuPage] Falha síncrona no mount:', error)
     return (
-      <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col items-center justify-center px-6 text-center gap-4">
+      <div className="min-h-dvh bg-slate-900 text-slate-100 flex flex-col items-center justify-center px-6 text-center gap-4">
         <div className="h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center justify-center">
           <Info className="h-7 w-7" />
         </div>
@@ -1087,7 +1087,7 @@ export default function MobileMenuPage() {
   const safeBlockHeaderInfo = blockHeaderInfo ? { ...blockHeaderInfo, cards: blockCards } : null
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col selection:bg-teal-500 selection:text-white">
+    <div className="min-h-dvh bg-slate-900 text-slate-100 flex flex-col selection:bg-teal-500 selection:text-white">
       {/* Topbar com logo oficial em miniatura à esquerda + "RD Gestão" + "RD ENGENHARIA E SEGURANÇA" + Link Menu Principal + versão + logout */}
       <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-800 bg-[#0F172A]/95 px-4 backdrop-blur shadow-md">
         <div className="flex items-center gap-3">
@@ -1151,7 +1151,7 @@ export default function MobileMenuPage() {
       {/* CENÁRIO A: DENTRO DE UM BLOCO (Página dedicada do bloco com grade/lista)  */}
       {/* ========================================================================= */}
       {safeBlockHeaderInfo ? (
-        <main className="flex-1 p-4 pb-12 w-full space-y-4">
+        <main className="flex-1 flex flex-col p-4 pb-12 w-full space-y-4">
           {/* Barra de voltar ao nível anterior */}
           <div className="flex items-center justify-between pb-1 border-b border-slate-800">
             <button
@@ -1197,8 +1197,8 @@ export default function MobileMenuPage() {
             </div>
           )}
 
-          {/* Rodapé fixo do bloco com atalhos de sistema */}
-          <div className="pt-6 border-t border-slate-800 space-y-2.5">
+          {/* Rodapé fixo do bloco com atalhos de sistema (ancorado na base da viewport) */}
+          <div className="mt-auto pt-6 border-t border-slate-800 space-y-2.5">
             {/* Assistente IA */}
             {!isContratadoPerfil && (
               <Link
@@ -1249,7 +1249,7 @@ export default function MobileMenuPage() {
         /* 7 itens grandes verticais: Dashboard, Administrativo, Comercial,         */
         /* Operacional, Clientes, LGPD & Privacidade, Configurações + Rodapé fixo   */
         /* ========================================================================= */
-        <main className="flex-1 p-4 pb-12 w-full space-y-2.5">
+        <main className="flex-1 flex flex-col p-4 pb-12 w-full space-y-2.5">
           {/* 1. Dashboard — "Visão consolidada da empresa" */}
           {canAccessModule('dashboard') && (
             <Link
@@ -1395,8 +1395,9 @@ export default function MobileMenuPage() {
 
           {/* ========================================================================= */}
           {/* RODAPÉ FIXO DA TELA INICIAL (CONFORME O DESENHO "PAGINA INICIAL")         */}
+          {/* Ancorado na base da viewport (mt-auto): menu no topo, sessão no rodapé   */}
           {/* ========================================================================= */}
-          <div className="pt-3 space-y-2.5">
+          <div className="mt-auto pt-3 space-y-2.5">
             {/* Assistente IA com badge "Agente" */}
             {!isContratadoPerfil && (
               <Link
