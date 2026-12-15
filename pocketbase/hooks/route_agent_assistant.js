@@ -429,22 +429,24 @@ routerAdd(
         }
       }
 
-      // Registrar no histórico de envios de e-mail da proposta com parsing tolerante a arrays de bytes e strings
+      // REGRA PERMANENTE: campo json historico_envios_email é gravado SEMPRE como
+      // string JSON válida e sanitizada (sem caracteres de controle). Valor não-JSON
+      // gravado nesse campo quebra o marshal da resposta com
+      // "invalid character '\x00' ... within 'historico_envios'".
       let historyList = []
       try {
         const rawHist = proposal.get('historico_envios_email')
-        if (Array.isArray(rawHist)) {
-          if (rawHist.length > 0 && typeof rawHist[0] === 'number') {
-            const decoded = __decodeUtf8Bytes.apply(
-              null,
-              rawHist.filter((b) => b > 0),
-            )
-            historyList = JSON.parse(decoded)
-          } else {
-            historyList = rawHist
-          }
+        if (Array.isArray(rawHist) && rawHist.length > 0 && typeof rawHist[0] === 'number') {
+          // bytes crus gravados no campo json — decodifica e resgata o array
+          const decoded = __decodeUtf8Bytes.apply(
+            null,
+            rawHist.filter((b) => b > 0),
+          )
+          historyList = JSON.parse(decoded)
         } else if (typeof rawHist === 'string' && rawHist.trim()) {
           historyList = JSON.parse(rawHist)
+        } else if (Array.isArray(rawHist)) {
+          historyList = JSON.parse(JSON.stringify(rawHist))
         }
       } catch (_) {
         historyList = []
@@ -466,7 +468,33 @@ routerAdd(
         sucesso: mailSent,
         erro: mailSent ? null : friendlyError || mailError || 'Falha no envio',
       })
-      proposal.set('historico_envios_email', historyList)
+
+      // Sanitiza strings (remove caracteres de controle como \x00 que tornam o
+      // JSON inválido para o banco e para o marshal da resposta) e grava SEMPRE
+      // como string JSON válida. Antes o valor Go/bytes cru ia direto para
+      // proposal.set, o save falhava ("Must be a valid json value") e o campo
+      // ficava corrompido — causa raiz do GoError no diagnóstico de envio.
+      const sanitizeText = (v) =>
+        typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '') : v
+      const historyLimpo = historyList
+        .filter((it) => it && typeof it === 'object' && !Array.isArray(it))
+        .map((it) => {
+          const o = {}
+          for (const k of Object.keys(it)) o[k] = sanitizeText(it[k])
+          return o
+        })
+
+      try {
+        proposal.set('historico_envios_email', JSON.stringify(historyLimpo))
+      } catch (setErr) {
+        console.warn(
+          '[send-proposal-email] Falha ao montar historico_envios_email — limpando campo:',
+          setErr,
+        )
+        try {
+          proposal.set('historico_envios_email', '')
+        } catch (_) {}
+      }
 
       // REGRA PERMANENTE: o status da proposta NUNCA muda para "Enviada" se o envio falhou!
       // Só avança para "Enviada" se o disparo de e-mail teve sucesso comprovado.
@@ -490,7 +518,7 @@ routerAdd(
           error: friendlyError || mailError,
           raw_error: mailError || null,
           proposal_status: proposal.getString('status'),
-          historico_envios: historyList,
+          historico_envios: historyLimpo,
           message: friendlyError || `Falha no envio via SMTP: ${mailError}`,
         })
       }
@@ -502,7 +530,7 @@ routerAdd(
         public_url: publicUrl,
         error: null,
         proposal_status: proposal.getString('status'),
-        historico_envios: historyList,
+        historico_envios: historyLimpo,
         message: `E-mail enviado com sucesso para ${targetEmail} com o link de aprovação da Proposta ${proposalNum}!`,
       })
     } catch (err) {
