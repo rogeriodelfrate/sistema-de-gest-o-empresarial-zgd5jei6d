@@ -886,7 +886,10 @@ export default function MobileMenuPage() {
     },
   ]
 
-  // Renderizador unificado do card de grade 2 colunas para blocos
+  // Renderizador unificado do card de SUBMENU: coluna única, largura total (100%),
+  // mesma proporção dos cards da lista vertical do menu principal (Cenário B):
+  // ícone em quadrado arredondado à esquerda, título grande, subtítulo legível,
+  // badge ao lado do título e chevron à direita. NADA de grade 2 colunas.
   const renderGridCard = (item: SubModuleCard) => {
     const Icon = item.icon
     const isBlockLink = item.path.startsWith('block:')
@@ -909,33 +912,34 @@ export default function MobileMenuPage() {
     }
 
     const content = (
-      <div className="flex flex-col items-start justify-between min-h-[128px] p-4 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.98] transition-all text-left shadow-sm w-full">
-        <div className="flex items-center justify-between w-full">
+      <div className="w-full min-h-[96px] px-4 py-4 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] transition-all text-left shadow-sm flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3.5 min-w-0">
           <div className="h-11 w-11 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
-            <Icon className="h-5 w-5" />
+            <Icon className="h-6 w-6" />
           </div>
-          {item.badge ? (
-            <span
-              className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold border ${getBadgeClass(
-                item.badgeVariant,
-              )}`}
-            >
-              {item.badge}
-            </span>
-          ) : (
-            <ChevronRight className="h-4 w-4 text-slate-500 shrink-0" />
-          )}
-        </div>
-        <div className="mt-2.5 w-full">
-          <div className="text-sm font-bold text-white tracking-tight leading-tight line-clamp-2">
-            {item.label}
-          </div>
-          {item.sublabel && (
-            <div className="text-[11px] text-slate-400 font-medium truncate mt-0.5">
-              {item.sublabel}
+          <div className="flex flex-col min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-base font-bold text-white tracking-tight truncate">
+                {item.label}
+              </span>
+              {item.badge && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold border shrink-0 ${getBadgeClass(
+                    item.badgeVariant,
+                  )}`}
+                >
+                  {item.badge}
+                </span>
+              )}
             </div>
-          )}
+            {item.sublabel && (
+              <span className="text-sm text-slate-400 font-medium truncate mt-0.5">
+                {item.sublabel}
+              </span>
+            )}
+          </div>
         </div>
+        <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
       </div>
     )
 
@@ -1186,9 +1190,9 @@ export default function MobileMenuPage() {
             <p className="text-xs text-slate-400 mt-0.5">{safeBlockHeaderInfo.sub}</p>
           </div>
 
-          {/* Subitens em grade de 2 colunas OU lista vertical (Veículos/Frota) */}
+          {/* Subitens em COLUNA ÚNICA (1 card por linha, largura total) OU lista vertical (Veículos/Frota) */}
           {safeBlockHeaderInfo.isGrid ? (
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div className="flex flex-col gap-2.5 pt-1">
               {safeBlockHeaderInfo.cards.map((card) => renderGridCard(card))}
             </div>
           ) : (
