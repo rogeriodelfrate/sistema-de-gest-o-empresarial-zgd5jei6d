@@ -1197,8 +1197,10 @@ export default function MobileMenuPage() {
             </div>
           )}
 
-          {/* Rodapé fixo do bloco com atalhos de sistema (ancorado na base da viewport) */}
-          <div className="mt-auto pt-6 border-t border-slate-800 space-y-2.5">
+          {/* Rodapé fixo do bloco com atalhos de sistema (ancorado na base da viewport).
+              !mt-auto: o space-y do main gera .space-y > * ~ * (especificidade 0,2,0) que
+              sobrescreve .mt-auto (0,1,0) — sem o !, o rodapé nunca desce até o fundo. */}
+          <div className="!mt-auto pt-6 border-t border-slate-800 space-y-2.5">
             {/* Assistente IA */}
             {!isContratadoPerfil && (
               <Link
@@ -1397,7 +1399,7 @@ export default function MobileMenuPage() {
           {/* RODAPÉ FIXO DA TELA INICIAL (CONFORME O DESENHO "PAGINA INICIAL")         */}
           {/* Ancorado na base da viewport (mt-auto): menu no topo, sessão no rodapé   */}
           {/* ========================================================================= */}
-          <div className="mt-auto pt-3 space-y-2.5">
+          <div className="!mt-auto pt-3 space-y-2.5">
             {/* Assistente IA com badge "Agente" */}
             {!isContratadoPerfil && (
               <Link
