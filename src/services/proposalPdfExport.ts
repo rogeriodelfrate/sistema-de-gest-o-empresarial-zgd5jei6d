@@ -302,6 +302,7 @@ class ProposalPdfDocumentBuilder {
     status: string
     descricao: string
     valorTotal: number
+    frete?: number
     itens: QuoteItemModel[]
     meiosPagamento: string[]
     formaPagamentoTipo: string
@@ -1095,8 +1096,14 @@ class ProposalPdfDocumentBuilder {
     let numLinhasDesc = 0
     if (hasDescServ) numLinhasDesc += 1
     if (hasDescMat) numLinhasDesc += 1
+    // Frete aparece como linha da composição SOMENTE quando existe valor na
+    // proposta — nunca linha zerada. É apenas demonstração: não altera o total
+    // (proposal.valor já o inclui, igual à página pública).
+    const freteValor = Number(data.frete) || 0
+    const numLinhasFrete = freteValor > 0 ? 1 : 0
     const finalTotalBarH = 32
-    const totalBoxCalcH = 16 + (numLinhasAmbs + numLinhasDesc) * 12.5 + finalTotalBarH + 6
+    const totalBoxCalcH =
+      16 + (numLinhasAmbs + numLinhasDesc + numLinhasFrete) * 12.5 + finalTotalBarH + 6
 
     currentPage.addRect(
       summaryBoxX,
@@ -1144,6 +1151,20 @@ class ProposalPdfDocumentBuilder {
         summaryBoxX + summaryBoxW - 8,
         lineY,
         formatCurrency(amb.subtotal),
+        7.2,
+        '/F2',
+        PALETTE.slateDark,
+      )
+      lineY -= 12.5
+    }
+
+    // Linha de Frete (composição entre o resumo por fase e o total) — só com valor
+    if (numLinhasFrete > 0) {
+      currentPage.addText(summaryBoxX + 8, lineY, 'Frete:', 7.2, '/F1', PALETTE.slateDark)
+      currentPage.addTextRight(
+        summaryBoxX + summaryBoxW - 8,
+        lineY,
+        formatCurrency(freteValor),
         7.2,
         '/F2',
         PALETTE.slateDark,
@@ -1278,20 +1299,15 @@ class ProposalPdfDocumentBuilder {
       '/F2',
       PALETTE.navyPrimary,
     )
-    currentPage.addText(
-      col1X + 6,
-      curY - 22,
-      `Forma: ${data.formaPagamentoTipo || 'A combinar'}`,
-      8,
-      '/F2',
-      PALETTE.slateDark,
-    )
+    // Regra do usuário: a linha da MODALIDADE (ex.: "Sinal (30% a 50%) + Parcelas
+    // (2 a 5)") NÃO pode aparecer — gera confusão. Apenas as condições escolhidas
+    // (forma_pagamento_detalhe) e, quando houver, os meios de pagamento.
     // SEM truncamento: linhas integrais em múltiplas linhas
     meiosLinesCalc.forEach((l, i) => {
-      currentPage.addText(col1X + 6, curY - 33 - i * 9, l, 7.2, '/F1', PALETTE.slateMuted)
+      currentPage.addText(col1X + 6, curY - 22 - i * 9, l, 7.2, '/F1', PALETTE.slateMuted)
     })
     if (data.formaPagamentoDetalhe) {
-      const detStartY = curY - 33 - meiosLinesCalc.length * 9
+      const detStartY = curY - 22 - meiosLinesCalc.length * 9
       detLinesCalc.forEach((l, i) => {
         currentPage.addText(col1X + 6, detStartY - i * 9, l, 6.8, '/F1', PALETTE.slateMuted)
       })
@@ -1864,6 +1880,7 @@ export async function generateProposalPdfBlob(
     status: proposal.status || 'Rascunho',
     descricao: proposal.descricao || 'Proposta Comercial Técnica',
     valorTotal: valorTotalFinal,
+    frete: Number(proposal.frete) || 0,
     subtotalServicos,
     subtotalMateriais,
     descontoServicosCalculado: discountsCalc.descontoServicosCalculado,
