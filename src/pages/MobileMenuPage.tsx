@@ -909,10 +909,10 @@ export default function MobileMenuPage() {
     }
 
     const content = (
-      <div className="flex flex-col items-start justify-between min-h-[92px] p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.98] transition-all text-left shadow-sm w-full">
+      <div className="flex flex-col items-start justify-between min-h-[128px] p-4 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.98] transition-all text-left shadow-sm w-full">
         <div className="flex items-center justify-between w-full">
-          <div className="h-9 w-9 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
-            <Icon className="h-4 w-4" />
+          <div className="h-11 w-11 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+            <Icon className="h-5 w-5" />
           </div>
           {item.badge ? (
             <span
@@ -926,12 +926,12 @@ export default function MobileMenuPage() {
             <ChevronRight className="h-4 w-4 text-slate-500 shrink-0" />
           )}
         </div>
-        <div className="mt-2 w-full">
-          <div className="text-xs font-bold text-white tracking-tight leading-tight line-clamp-2">
+        <div className="mt-2.5 w-full">
+          <div className="text-sm font-bold text-white tracking-tight leading-tight line-clamp-2">
             {item.label}
           </div>
           {item.sublabel && (
-            <div className="text-[10px] text-slate-400 font-medium truncate mt-0.5">
+            <div className="text-[11px] text-slate-400 font-medium truncate mt-0.5">
               {item.sublabel}
             </div>
           )}
@@ -1205,18 +1205,18 @@ export default function MobileMenuPage() {
             {!isContratadoPerfil && (
               <Link
                 to="/assistente"
-                className="w-full min-h-[52px] px-4 py-2.5 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-3 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
+                className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-3 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
               >
-                <div className="flex items-center gap-3">
-                  <div className="h-9 w-9 rounded-lg bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
-                    <Sparkles className="h-4 w-4" />
+                <div className="flex items-center gap-3.5">
+                  <div className="h-10 w-10 rounded-lg bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
+                    <Sparkles className="h-5 w-5" />
                   </div>
                   <div className="flex flex-col">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-teal-200">Assistente IA</span>
+                      <span className="text-sm font-bold text-teal-200">Assistente IA</span>
                       <Badge
                         variant="outline"
-                        className="text-[9px] px-1 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
+                        className="text-[10px] px-1.5 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
                       >
                         Agente
                       </Badge>
@@ -1231,15 +1231,15 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
-              className="w-full min-h-[52px] px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+              className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
             >
-              <div className="flex items-center gap-3">
-                <div className="h-9 w-9 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
-                  <Info className="h-4 w-4" />
+              <div className="flex items-center gap-3.5">
+                <div className="h-10 w-10 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
+                  <Info className="h-5 w-5" />
                 </div>
-                <span className="text-xs font-bold text-white">Sobre o Sistema</span>
+                <span className="text-sm font-bold text-white">Sobre o Sistema</span>
               </div>
-              <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-0.5 rounded font-mono border border-teal-500/30">
+              <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
                 v{BUILD_INFO.version}
               </span>
             </button>
