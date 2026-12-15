@@ -912,19 +912,19 @@ export default function MobileMenuPage() {
     }
 
     const content = (
-      <div className="w-full min-h-[96px] px-4 py-4 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] transition-all text-left shadow-sm flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="h-11 w-11 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
-            <Icon className="h-6 w-6" />
+      <div className="w-full min-h-[192px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] transition-all text-left shadow-sm flex items-center justify-between gap-4">
+        <div className="flex items-center gap-5 min-w-0">
+          <div className="h-20 w-20 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+            <Icon className="h-11 w-11" />
           </div>
           <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-base font-bold text-white tracking-tight truncate">
+            <div className="flex items-center gap-2.5">
+              <span className="text-2xl font-bold text-white tracking-tight truncate">
                 {item.label}
               </span>
               {item.badge && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold border shrink-0 ${getBadgeClass(
+                  className={`text-xs px-2 py-0.5 rounded font-mono font-semibold border shrink-0 ${getBadgeClass(
                     item.badgeVariant,
                   )}`}
                 >
@@ -933,13 +933,13 @@ export default function MobileMenuPage() {
               )}
             </div>
             {item.sublabel && (
-              <span className="text-sm text-slate-400 font-medium truncate mt-0.5">
+              <span className="text-lg text-slate-400 font-medium truncate mt-1">
                 {item.sublabel}
               </span>
             )}
           </div>
         </div>
-        <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+        <ChevronRight className="h-7 w-7 text-slate-500 shrink-0" />
       </div>
     )
 
@@ -964,6 +964,8 @@ export default function MobileMenuPage() {
   }
 
   // Renderizador de listagem vertical (usado em Veículos/Frota)
+  // Mesma proporção dos cards do menu principal (v0.0.1051): card alto com flex-1,
+  // ícone h-20, título text-2xl, subtítulo text-lg — coluna única, largura total.
   const renderVerticalCard = (item: SubModuleCard) => {
     const Icon = item.icon
     if (!canAccessModule(item.module)) return null
@@ -972,31 +974,31 @@ export default function MobileMenuPage() {
       <Link
         key={item.label}
         to={item.path}
-        className="w-full min-h-[58px] px-4 py-3 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] text-white flex items-center justify-between gap-3 shadow-sm transition-all"
+        className="w-full min-h-[192px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] text-white flex items-center justify-between gap-4 shadow-sm transition-all"
       >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="h-10 w-10 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
-            <Icon className="h-5 w-5" />
+        <div className="flex items-center gap-5 min-w-0">
+          <div className="h-20 w-20 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+            <Icon className="h-11 w-11" />
           </div>
           <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-white tracking-tight truncate">
+            <div className="flex items-center gap-2.5">
+              <span className="text-2xl font-bold text-white tracking-tight truncate">
                 {item.label}
               </span>
               {item.badge && (
-                <span className="text-[10px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded font-mono font-semibold border border-teal-500/30">
+                <span className="text-xs bg-teal-500/20 text-teal-300 px-2 py-0.5 rounded font-mono font-semibold border border-teal-500/30">
                   {item.badge}
                 </span>
               )}
             </div>
             {item.sublabel && (
-              <span className="text-[11px] text-slate-400 font-medium truncate">
+              <span className="text-lg text-slate-400 font-medium truncate mt-1">
                 {item.sublabel}
               </span>
             )}
           </div>
         </div>
-        <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+        <ChevronRight className="h-7 w-7 text-slate-500 shrink-0" />
       </Link>
     )
   }
@@ -1192,11 +1194,11 @@ export default function MobileMenuPage() {
 
           {/* Subitens em COLUNA ÚNICA (1 card por linha, largura total) OU lista vertical (Veículos/Frota) */}
           {safeBlockHeaderInfo.isGrid ? (
-            <div className="flex flex-col gap-2.5 pt-1">
+            <div className="flex flex-col gap-2.5 flex-1 pt-1">
               {safeBlockHeaderInfo.cards.map((card) => renderGridCard(card))}
             </div>
           ) : (
-            <div className="space-y-2.5 pt-1">
+            <div className="flex flex-col gap-2.5 flex-1 pt-1">
               {safeBlockHeaderInfo.cards.map((card) => renderVerticalCard(card))}
             </div>
           )}
@@ -1209,25 +1211,25 @@ export default function MobileMenuPage() {
             {!isContratadoPerfil && (
               <Link
                 to="/assistente"
-                className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-3 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
+                className="w-full min-h-[96px] px-5 py-5 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-4 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="h-10 w-10 rounded-lg bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
-                    <Sparkles className="h-5 w-5" />
+                <div className="flex items-center gap-4">
+                  <div className="h-14 w-14 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
+                    <Sparkles className="h-7 w-7" />
                   </div>
                   <div className="flex flex-col">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-teal-200">Assistente IA</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-lg font-bold text-teal-200">Assistente IA</span>
                       <Badge
                         variant="outline"
-                        className="text-[10px] px-1.5 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
+                        className="text-xs px-2 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
                       >
                         Agente
                       </Badge>
                     </div>
                   </div>
                 </div>
-                <ChevronRight className="h-4 w-4 text-teal-400 shrink-0" />
+                <ChevronRight className="h-6 w-6 text-teal-400 shrink-0" />
               </Link>
             )}
 
@@ -1235,15 +1237,15 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
-              className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+              className="w-full min-h-[96px] px-5 py-5 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-4 shadow-sm transition-all text-left active:scale-[0.99]"
             >
-              <div className="flex items-center gap-3.5">
-                <div className="h-10 w-10 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
-                  <Info className="h-5 w-5" />
+              <div className="flex items-center gap-4">
+                <div className="h-14 w-14 rounded-xl bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
+                  <Info className="h-7 w-7" />
                 </div>
-                <span className="text-sm font-bold text-white">Sobre o Sistema</span>
+                <span className="text-lg font-bold text-white">Sobre o Sistema</span>
               </div>
-              <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
+              <span className="text-xs bg-slate-900 text-teal-300 px-2.5 py-1 rounded font-mono border border-teal-500/30">
                 v{BUILD_INFO.version}
               </span>
             </button>
@@ -1410,28 +1412,28 @@ export default function MobileMenuPage() {
             {!isContratadoPerfil && (
               <Link
                 to="/assistente"
-                className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-3 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
+                className="w-full min-h-[96px] px-5 py-5 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-4 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="h-10 w-10 rounded-lg bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
-                    <Sparkles className="h-5 w-5" />
+                <div className="flex items-center gap-4">
+                  <div className="h-14 w-14 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
+                    <Sparkles className="h-7 w-7" />
                   </div>
                   <div className="flex flex-col">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-teal-200">Assistente IA</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-lg font-bold text-teal-200">Assistente IA</span>
                       <Badge
                         variant="outline"
-                        className="text-[10px] px-1.5 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
+                        className="text-xs px-2 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
                       >
                         Agente
                       </Badge>
                     </div>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-sm text-slate-400">
                       Comandos rápidos de propostas, OS e relatórios
                     </span>
                   </div>
                 </div>
-                <ChevronRight className="h-5 w-5 text-teal-400 shrink-0" />
+                <ChevronRight className="h-6 w-6 text-teal-400 shrink-0" />
               </Link>
             )}
 
@@ -1446,22 +1448,22 @@ export default function MobileMenuPage() {
                     setIsInstructionOpen(true)
                   }
                 }}
-                className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+                className="w-full min-h-[96px] px-5 py-5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 flex items-center justify-between gap-4 shadow-sm transition-all text-left active:scale-[0.99]"
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="h-10 w-10 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-400 flex items-center justify-center shrink-0">
-                    <Download className="h-5 w-5" />
+                <div className="flex items-center gap-4">
+                  <div className="h-14 w-14 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-400 flex items-center justify-center shrink-0">
+                    <Download className="h-7 w-7" />
                   </div>
                   <div className="flex flex-col">
-                    <span className="text-sm font-bold text-amber-200">
+                    <span className="text-lg font-bold text-amber-200">
                       Instalar aplicativo no celular
                     </span>
-                    <span className="text-[11px] text-amber-400/80">
+                    <span className="text-sm text-amber-400/80">
                       Acesso direto pela tela de início (PWA)
                     </span>
                   </div>
                 </div>
-                <span className="text-[10px] bg-amber-400/20 text-amber-300 px-2 py-1 rounded font-mono font-bold">
+                <span className="text-xs bg-amber-400/20 text-amber-300 px-2.5 py-1 rounded font-mono font-bold">
                   PWA
                 </span>
               </button>
@@ -1471,20 +1473,20 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
-              className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+              className="w-full min-h-[96px] px-5 py-5 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-4 shadow-sm transition-all text-left active:scale-[0.99]"
             >
-              <div className="flex items-center gap-3.5">
-                <div className="h-10 w-10 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
-                  <Info className="h-5 w-5" />
+              <div className="flex items-center gap-4">
+                <div className="h-14 w-14 rounded-xl bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
+                  <Info className="h-7 w-7" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-sm font-bold text-white">Sobre o Sistema</span>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-lg font-bold text-white">Sobre o Sistema</span>
+                  <span className="text-sm text-slate-400">
                     Informações técnicas e versão do build
                   </span>
                 </div>
               </div>
-              <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
+              <span className="text-xs bg-slate-900 text-teal-300 px-2.5 py-1 rounded font-mono border border-teal-500/30">
                 v{BUILD_INFO.version}
               </span>
             </button>
@@ -1493,22 +1495,22 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => forceAppUpdate()}
-              className="w-full min-h-[52px] px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800/40 hover:bg-slate-800 text-slate-300 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+              className="w-full min-h-[88px] px-5 py-4 rounded-xl border border-slate-700 bg-slate-800/40 hover:bg-slate-800 text-slate-300 flex items-center justify-between gap-4 shadow-sm transition-all text-left active:scale-[0.99]"
             >
-              <div className="flex items-center gap-3.5">
-                <div className="h-9 w-9 rounded-lg bg-slate-700/40 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
-                  <RefreshCw className="h-4 w-4" />
+              <div className="flex items-center gap-4">
+                <div className="h-12 w-12 rounded-xl bg-slate-700/40 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
+                  <RefreshCw className="h-6 w-6" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-xs font-bold text-white">
+                  <span className="text-base font-bold text-white">
                     Forçar atualização do sistema
                   </span>
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-xs text-slate-400">
                     Limpa caches e busca a versão mais recente
                   </span>
                 </div>
               </div>
-              <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
+              <span className="text-xs bg-slate-900 text-teal-300 px-2.5 py-1 rounded font-mono border border-teal-500/30">
                 Escape
               </span>
             </button>
