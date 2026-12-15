@@ -1260,7 +1260,7 @@ export default function MobileMenuPage() {
           {canAccessModule('dashboard') && (
             <Link
               to="/dashboard"
-              className="w-full min-h-[192px] px-6 py-8 rounded-xl border border-teal-500/50 bg-gradient-to-r from-teal-950/80 via-slate-800 to-slate-900 text-white flex items-center justify-between gap-4 shadow-sm hover:border-teal-400 active:scale-[0.99] transition-all"
+              className="w-full min-h-[192px] flex-1 px-6 py-8 rounded-xl border border-teal-500/50 bg-gradient-to-r from-teal-950/80 via-slate-800 to-slate-900 text-white flex items-center justify-between gap-4 shadow-sm hover:border-teal-400 active:scale-[0.99] transition-all"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
@@ -1284,7 +1284,7 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('administrativo')}
-              className="w-full min-h-[192px] px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full min-h-[192px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
@@ -1315,7 +1315,7 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('comercial')}
-              className="w-full min-h-[192px] px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full min-h-[192px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-sky-500/20 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
@@ -1340,7 +1340,7 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('operacional')}
-              className="w-full min-h-[192px] px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full min-h-[192px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shrink-0">
@@ -1361,7 +1361,7 @@ export default function MobileMenuPage() {
           {canAccessModule('clientes') && (
             <Link
               to="/clientes"
-              className="w-full min-h-[192px] px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all"
+              className="w-full min-h-[192px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-indigo-500/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
@@ -1382,7 +1382,7 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('configuracoes')}
-              className="w-full min-h-[192px] px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full min-h-[192px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-slate-700/60 border border-slate-600 text-slate-300 flex items-center justify-center shrink-0">
