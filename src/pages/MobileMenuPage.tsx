@@ -919,7 +919,7 @@ export default function MobileMenuPage() {
           </div>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2.5">
-              <span className="text-4xl font-bold text-white tracking-tight truncate">
+              <span className="text-4xl font-bold text-white tracking-tight line-clamp-2 break-words [overflow-wrap:anywhere]">
                 {item.label}
               </span>
               {item.badge && (
@@ -933,7 +933,7 @@ export default function MobileMenuPage() {
               )}
             </div>
             {item.sublabel && (
-              <span className="text-[1.6875rem] text-slate-400 font-medium truncate mt-1">
+              <span className="text-[1.6875rem] text-slate-400 font-medium line-clamp-2 break-words [overflow-wrap:anywhere] mt-1">
                 {item.sublabel}
               </span>
             )}
@@ -982,7 +982,7 @@ export default function MobileMenuPage() {
           </div>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2.5">
-              <span className="text-4xl font-bold text-white tracking-tight truncate">
+              <span className="text-4xl font-bold text-white tracking-tight line-clamp-2 break-words [overflow-wrap:anywhere]">
                 {item.label}
               </span>
               {item.badge && (
@@ -992,7 +992,7 @@ export default function MobileMenuPage() {
               )}
             </div>
             {item.sublabel && (
-              <span className="text-[1.6875rem] text-slate-400 font-medium truncate mt-1">
+              <span className="text-[1.6875rem] text-slate-400 font-medium line-clamp-2 break-words [overflow-wrap:anywhere] mt-1">
                 {item.sublabel}
               </span>
             )}
