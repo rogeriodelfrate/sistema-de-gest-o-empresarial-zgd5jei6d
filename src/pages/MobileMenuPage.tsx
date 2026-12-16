@@ -177,6 +177,9 @@ interface SubModuleCard {
   badge?: string
   badgeVariant?: 'default' | 'outline' | 'amber' | 'rose' | 'emerald'
   color?: string
+  // v0.0.1056: título/subtítulo 15% menores — uso pontual (card Contabilidade
+  // do submenu Administrativo); demais cards ignoram e mantêm o padrão.
+  compactText?: boolean
 }
 
 export default function MobileMenuPage() {
@@ -394,6 +397,7 @@ export default function MobileMenuPage() {
       module: 'financeiro',
       badge: 'RBT12',
       badgeVariant: 'amber',
+      compactText: true,
     },
     {
       label: 'Fiscal',
@@ -919,7 +923,13 @@ export default function MobileMenuPage() {
           </div>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2.5">
-              <span className="text-4xl font-bold text-white tracking-tight line-clamp-2 break-words [overflow-wrap:anywhere]">
+              {/* v0.0.1056: card Contabilidade (compactText) com letras −15%:
+                  2.25rem × 0.85 = 1.9125rem | 1.6875rem × 0.85 = 1.4344rem */}
+              <span
+                className={`${
+                  item.compactText ? 'text-[1.9125rem]' : 'text-4xl'
+                } font-bold text-white tracking-tight line-clamp-2 break-words [overflow-wrap:anywhere]`}
+              >
                 {item.label}
               </span>
               {item.badge && (
@@ -933,7 +943,11 @@ export default function MobileMenuPage() {
               )}
             </div>
             {item.sublabel && (
-              <span className="text-[1.6875rem] text-slate-400 font-medium line-clamp-2 break-words [overflow-wrap:anywhere] mt-1">
+              <span
+                className={`${
+                  item.compactText ? 'text-[1.4344rem]' : 'text-[1.6875rem]'
+                } text-slate-400 font-medium line-clamp-2 break-words [overflow-wrap:anywhere] mt-1`}
+              >
                 {item.sublabel}
               </span>
             )}
