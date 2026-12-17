@@ -1,6 +1,7 @@
 import pb from '@/lib/pocketbase/client'
 import { ProposalModel, ProposalVersionRecord, CustomerModel } from '@/types/erp'
 import { incrementVersion } from './proposalNumberService'
+import { resolveParcelasJsonForProposal } from '@/lib/proposalParcelas'
 
 export interface SaveProposalVersionParams {
   proposalId: string
@@ -160,7 +161,15 @@ export async function restoreProposalVersion(params: {
     forma_pagamento_tipo:
       restoredData.forma_pagamento_tipo || currentProposal.forma_pagamento_tipo || '',
     forma_pagamento_detalhe:
-      restoredData.forma_pagamento_detalhe || currentProposal.forma_pagamento_detalhe || '',
+      restoredData.forma_pagamento_detalhe ?? currentProposal.forma_pagamento_detalhe ?? '',
+    parcelas_json: resolveParcelasJsonForProposal({
+      forma_pagamento_tipo:
+        restoredData.forma_pagamento_tipo ?? currentProposal.forma_pagamento_tipo ?? '',
+      forma_pagamento_detalhe:
+        restoredData.forma_pagamento_detalhe ?? currentProposal.forma_pagamento_detalhe ?? '',
+      valor: finalRestoredValue,
+      parcelas_json: restoredData.parcelas_json ?? currentProposal.parcelas_json ?? [],
+    }),
     contato_aos_cuidados:
       restoredData.contato_aos_cuidados || currentProposal.contato_aos_cuidados || '',
     prazo_execucao: restoredData.prazo_execucao || currentProposal.prazo_execucao || '',
@@ -716,7 +725,15 @@ export async function createProposalVariation(
       originalProposal.desconto_materiais_tipo ??
       'percentual',
     frete: customFormData?.frete ?? originalProposal.frete ?? 0,
-    parcelas_json: customFormData?.parcelas_json ?? originalProposal.parcelas_json ?? [],
+    parcelas_json: resolveParcelasJsonForProposal({
+      parcelas_json: customFormData?.parcelas_json ?? originalProposal.parcelas_json ?? [],
+      forma_pagamento_tipo:
+        customFormData?.forma_pagamento_tipo || originalProposal.forma_pagamento_tipo || '',
+      forma_pagamento_detalhe:
+        customFormData?.forma_pagamento_detalhe ?? originalProposal.forma_pagamento_detalhe ?? '',
+      valor: finalTotalValue,
+      parcelas_json: customFormData?.parcelas_json ?? originalProposal.parcelas_json ?? [],
+    }),
     public_token:
       typeof crypto !== 'undefined' && crypto.randomUUID
         ? crypto.randomUUID().replace(/-/g, '')

@@ -4,6 +4,7 @@ import { ProposalModel, CustomerModel, ProductModel } from '@/types/erp'
 import { getNextProposalNumber } from '@/services/proposalNumberService'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
+import { resolveParcelasJsonForProposal } from '@/lib/proposalParcelas'
 
 export interface CreateProposalFromAssistantParams {
   customerQuery: string
@@ -361,6 +362,12 @@ export async function createProposalFromAssistant(
       meios_pagamento: meiosPagamento,
       forma_pagamento_tipo: formaPagamentoTipo,
       forma_pagamento_detalhe: formaPagamentoDetalhe,
+      parcelas_json: resolveParcelasJsonForProposal({
+        forma_pagamento_tipo: formaPagamentoTipo,
+        forma_pagamento_detalhe: formaPagamentoDetalhe,
+        valor: totalGeral,
+        parcelas_json: [],
+      }),
       condicoes_garantia_texto: 'Garantia de 12 meses sobre equipamentos e serviços instalados.',
       observacoes_padrao_texto: observacoes || 'Proposta elaborada pelo Assistente Inteligente RD.',
       prazo_execucao: prazoExecucao,

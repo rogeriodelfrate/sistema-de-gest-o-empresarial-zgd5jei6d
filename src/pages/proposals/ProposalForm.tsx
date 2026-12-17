@@ -30,6 +30,7 @@ import { handleProposalMovedToEmAndamento } from '@/services/stockLocationServic
 import { SelectTechnicianEmAndamentoDialog } from '@/components/proposals/SelectTechnicianEmAndamentoDialog'
 import { ProposalDiscountsDialog } from '@/components/proposals/ProposalDiscountsDialog'
 import { calculateProposalTotals } from '@/lib/proposalDiscounts'
+import { resolveParcelasJsonForProposal } from '@/lib/proposalParcelas'
 import {
   saveProposalVersionSnapshot,
   createProposalVariation,
@@ -1776,7 +1777,12 @@ export default function ProposalForm() {
           desconto_materiais_valor: formData.desconto_materiais_valor || 0,
           desconto_materiais_tipo: formData.desconto_materiais_tipo || 'percentual',
           frete: Number(formData.frete) || 0,
-          parcelas_json: formData.parcelas_json || [],
+          parcelas_json: resolveParcelasJsonForProposal({
+            forma_pagamento_tipo: formData.forma_pagamento_tipo,
+            forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
+            valor: summary.totalGeral,
+            parcelas_json: formData.parcelas_json,
+          }),
           public_token: currentOrNewToken,
           // Condições comerciais e precificação
           tabela_preco_id: formData.tabela_preco_id || null,
