@@ -8,7 +8,7 @@
  * - Assets com hash em /assets/: cache-first (imutáveis)
  * - skipWaiting + clients.claim: nova versão assume imediatamente
  */
-const APP_VERSION = '0.0.1062'
+const APP_VERSION = '0.0.1063'
 const CACHE_STATIC_NAME = `rd-gestao-v${APP_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `rd-gestao-v${APP_VERSION}-runtime`
 
