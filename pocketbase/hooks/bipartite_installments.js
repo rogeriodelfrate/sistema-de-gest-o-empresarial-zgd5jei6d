@@ -264,10 +264,13 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
     numParcelas = parcelasJsonArr.length
     for (let pj = 0; pj < parcelasJsonArr.length; pj++) {
       const pItem = parcelasJsonArr[pj]
+      const diasItem = Number(pItem.dias)
       const dtP =
         datasPareadas[pj] ||
         pItem.data_vencimento ||
-        (pItem.dias ? addDays(baseDate, pItem.dias) : addDays(baseDate, pj === 0 ? 7 : pj * 30))
+        (Number.isFinite(diasItem)
+          ? addDays(baseDate, diasItem)
+          : addDays(baseDate, pj === 0 ? 0 : pj * 30))
       dueDates.push(dtP)
 
       // Se a parcela do JSON já traz valor_materiais ou valor_servicos específico, usar

@@ -88,7 +88,7 @@ migrate(
         var res = app
           .db()
           .newQuery(
-            "UPDATE proposals SET parcelas_json = {:pj} WHERE id = {:id} " +
+            'UPDATE proposals SET parcelas_json = {:pj} WHERE id = {:id} ' +
               "AND (parcelas_json IS NULL OR parcelas_json = '' OR parcelas_json = '[]')",
           )
           .bind({ pj: JSON.stringify(parcelas), id: rec.id })

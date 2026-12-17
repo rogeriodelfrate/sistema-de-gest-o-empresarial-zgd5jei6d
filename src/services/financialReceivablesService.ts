@@ -392,6 +392,26 @@ export async function generateInstallmentsAfterEmission(params: {
     }
   }
 
+  // REGRA ESTRUTURAL (correção REC-117 / Proposta 424/26): faturas emitidas direto
+  // por NFS-e/NF-e carregam apenas link_orcamento (sem link_proposta). Resolver a
+  // proposta pelo orçamento de origem, preferindo a versão que já tem parcelas_json
+  // gravado — sem isso a fatura nascia "à vista" mesmo com proposta parcelada.
+  if (!proposal && invoice.link_orcamento) {
+    try {
+      const proposalsByQuote = await pb.collection('proposals').getList(1, 20, {
+        filter: `orcamento_origem = "${invoice.link_orcamento}"`,
+        sort: '-versao',
+      })
+      const items = proposalsByQuote.items as ProposalModel[]
+      const comParcelas = items.find(
+        (p) => Array.isArray(p.parcelas_json) && p.parcelas_json.length > 0,
+      )
+      proposal = comParcelas || items[0] || undefined
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
   const formaTipo = (proposal?.forma_pagamento_tipo || 'À Vista').trim()
   const formaDetalhe = (proposal?.forma_pagamento_detalhe || '').trim()
 
@@ -515,14 +535,22 @@ export async function generateInstallmentsAfterEmission(params: {
       Array.isArray(proposal.parcelas_json) &&
       proposal.parcelas_json.length > 0
     ) {
-      // REGRA ESTRUTURAL: Sempre priorizar parcelas_json estruturado da proposta
-      const n = proposal.parcelas_json.length
+      // REGRA ESTRUTURAL (Sinal + Parcelas): cada item do parcelas_json gravado na
+      // proposta É um recebível (sinal + parcelas mensais com valores próprios).
+      // Usa o valor do item (pj.valor); rateio igual só quando a soma dos itens
+      // divergir do total emitido (valores incoerentes com a nota).
+      const planItens = proposal.parcelas_json as Array<Record<string, any>>
+      const n = planItens.length
+      const somaItens = planItens.reduce((s, pj) => s + (Number(pj?.valor) || 0), 0)
+      const usaValoresItens = somaItens > 0 && Math.abs(somaItens - compValor) <= 0.05
       const part = Math.round((compValor / n) * 100) / 100
       let acc = 0
-      proposal.parcelas_json.forEach((pj: any, idx: number) => {
+      planItens.forEach((pj: any, idx: number) => {
         const isLast = idx === n - 1
-        let v = isLast ? Math.round((compValor - acc) * 100) / 100 : part
-        if (
+        let v: number
+        if (!usaValoresItens) {
+          v = isLast ? Math.round((compValor - acc) * 100) / 100 : part
+        } else if (
           comp === 'produto' &&
           typeof pj.valor_materiais === 'number' &&
           pj.valor_materiais > 0
@@ -534,11 +562,16 @@ export async function generateInstallmentsAfterEmission(params: {
           pj.valor_servicos > 0
         ) {
           v = pj.valor_servicos
+        } else {
+          v = Number(pj?.valor) || 0
         }
         acc += v
+        const diasItem = Number(pj?.dias)
         const due =
           pj.data_vencimento ||
-          (pj.dias ? addDays(today, pj.dias) : addDays(today, idx === 0 ? 7 : idx * 30))
+          (Number.isFinite(diasItem)
+            ? addDays(today, diasItem)
+            : addDays(today, idx === 0 ? 0 : idx * 30))
         plans.push({
           dueDate: due,
           value: v,

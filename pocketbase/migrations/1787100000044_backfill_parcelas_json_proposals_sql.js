@@ -102,7 +102,7 @@ migrate(
         var res = app
           .db()
           .newQuery(
-            "UPDATE proposals SET parcelas_json = {:pj} WHERE id = {:id} " +
+            'UPDATE proposals SET parcelas_json = {:pj} WHERE id = {:id} ' +
               "AND (parcelas_json IS NULL OR parcelas_json = '' OR parcelas_json = '[]')",
           )
           .bind({ pj: JSON.stringify(parcelas), id: rec.id })
@@ -122,10 +122,7 @@ migrate(
       } catch (errRec) {
         erros++
         console.warn(
-          '[backfill-parcelas-2] falha em proposal ' +
-            rec.getString('id') +
-            ': ' +
-            String(errRec),
+          '[backfill-parcelas-2] falha em proposal ' + rec.getString('id') + ': ' + String(errRec),
         )
       }
     }
