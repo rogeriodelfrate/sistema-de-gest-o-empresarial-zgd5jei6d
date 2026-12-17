@@ -144,6 +144,35 @@ export async function restoreProposalVersion(params: {
   const restoredValue =
     sourceVersionRecord.valor_total ?? restoredData.valor ?? currentProposal.valor ?? 0
 
+  const formaPagamentoTipoRestaurada =
+    restoredData.forma_pagamento_tipo ?? currentProposal.forma_pagamento_tipo ?? ''
+  const formaPagamentoDetalheRestaurada =
+    restoredData.forma_pagamento_detalhe ?? currentProposal.forma_pagamento_detalhe ?? ''
+
+  // Valor final da versão restaurada (recalculado a partir dos itens do snapshot quando existirem)
+  const calculatedRestoredTotal = restoredItems.reduce((acc: number, it: any) => {
+    const pu = Number(it.preco_unitario !== undefined ? it.preco_unitario : it.preco) || 0
+    const qtd = Number(it.quantidade) || 1
+    const desc =
+      Number(it.desconto_percentual !== undefined ? it.desconto_percentual : it.desconto) || 0
+    const subtotal =
+      it.subtotal !== undefined && Number(it.subtotal) > 0
+        ? Number(it.subtotal)
+        : pu * qtd * (1 - desc / 100)
+    return acc + subtotal
+  }, 0)
+  const finalRestoredValue =
+    (Array.isArray(restoredItems) && restoredItems.length > 0 ? calculatedRestoredTotal : 0) ||
+    restoredValue
+
+  // REGRA ESTRUTURAL (Sinal + Parcelas): parcelas_json sempre presente e coerente com a condição gravada
+  const parcelasJsonRestauradas = resolveParcelasJsonForProposal({
+    forma_pagamento_tipo: formaPagamentoTipoRestaurada,
+    forma_pagamento_detalhe: formaPagamentoDetalheRestaurada,
+    valor: finalRestoredValue,
+    parcelas_json: restoredData.parcelas_json ?? currentProposal.parcelas_json ?? [],
+  })
+
   // 1. Criar nova Quote independente para a versão restaurada
   const newQuotePayload: any = {
     numero: currentProposal.numero,
@@ -162,14 +191,7 @@ export async function restoreProposalVersion(params: {
       restoredData.forma_pagamento_tipo || currentProposal.forma_pagamento_tipo || '',
     forma_pagamento_detalhe:
       restoredData.forma_pagamento_detalhe ?? currentProposal.forma_pagamento_detalhe ?? '',
-    parcelas_json: resolveParcelasJsonForProposal({
-      forma_pagamento_tipo:
-        restoredData.forma_pagamento_tipo ?? currentProposal.forma_pagamento_tipo ?? '',
-      forma_pagamento_detalhe:
-        restoredData.forma_pagamento_detalhe ?? currentProposal.forma_pagamento_detalhe ?? '',
-      valor: finalRestoredValue,
-      parcelas_json: restoredData.parcelas_json ?? currentProposal.parcelas_json ?? [],
-    }),
+    parcelas_json: parcelasJsonRestauradas,
     contato_aos_cuidados:
       restoredData.contato_aos_cuidados || currentProposal.contato_aos_cuidados || '',
     prazo_execucao: restoredData.prazo_execucao || currentProposal.prazo_execucao || '',
@@ -183,7 +205,6 @@ export async function restoreProposalVersion(params: {
 
   // 2. Criar quote_items vinculados à nova quote
   const flatSavedItems: any[] = []
-  let calculatedRestoredTotal = 0
 
   for (const it of restoredItems) {
     const pu = Number(it.preco_unitario !== undefined ? it.preco_unitario : it.preco) || 0
@@ -194,8 +215,6 @@ export async function restoreProposalVersion(params: {
       it.subtotal !== undefined && Number(it.subtotal) > 0
         ? Number(it.subtotal)
         : pu * qtd * (1 - desc / 100)
-
-    calculatedRestoredTotal += subtotal
 
     const createdQi = await pb.collection('quote_items').create({
       orcamento: newQuoteId,
@@ -228,8 +247,6 @@ export async function restoreProposalVersion(params: {
       tipo_item: it.tipo_item || it.tipo || 'produto',
     })
   }
-
-  const finalRestoredValue = flatSavedItems.length > 0 ? calculatedRestoredTotal : restoredValue
 
   // 3. Montar histórico resumido da nova versão
   const existingHistory = Array.isArray(currentProposal.historico_versoes)
@@ -270,6 +287,7 @@ export async function restoreProposalVersion(params: {
       restoredData.forma_pagamento_tipo ?? currentProposal.forma_pagamento_tipo ?? '',
     forma_pagamento_detalhe:
       restoredData.forma_pagamento_detalhe ?? currentProposal.forma_pagamento_detalhe ?? '',
+    parcelas_json: parcelasJsonRestauradas,
     condicoes_garantia_texto:
       restoredData.condicoes_garantia_texto ?? currentProposal.condicoes_garantia_texto ?? '',
     observacoes_padrao_texto:
@@ -726,7 +744,6 @@ export async function createProposalVariation(
       'percentual',
     frete: customFormData?.frete ?? originalProposal.frete ?? 0,
     parcelas_json: resolveParcelasJsonForProposal({
-      parcelas_json: customFormData?.parcelas_json ?? originalProposal.parcelas_json ?? [],
       forma_pagamento_tipo:
         customFormData?.forma_pagamento_tipo || originalProposal.forma_pagamento_tipo || '',
       forma_pagamento_detalhe:

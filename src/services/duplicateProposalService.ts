@@ -1,6 +1,7 @@
 import pb from '@/lib/pocketbase/client'
 import { ProposalModel, QuoteModel, QuoteItemModel, CustomerModel } from '@/types/erp'
 import { getNextProposalNumber } from './proposalNumberService'
+import { resolveParcelasJsonForProposal } from '@/lib/proposalParcelas'
 
 export interface DuplicateProposalOptions {
   sourceProposalId: string
@@ -127,6 +128,14 @@ export async function duplicateProposal(
     meios_pagamento: sourceProp.meios_pagamento,
     forma_pagamento_tipo: sourceProp.forma_pagamento_tipo,
     forma_pagamento_detalhe: sourceProp.forma_pagamento_detalhe,
+    // REGRA ESTRUTURAL (Sinal + Parcelas): copiar parcelas_json da origem ou derivar
+    // da condição gravada (v0.0.1062) — nunca duplicar proposta sem o parcelamento.
+    parcelas_json: resolveParcelasJsonForProposal({
+      forma_pagamento_tipo: sourceProp.forma_pagamento_tipo,
+      forma_pagamento_detalhe: sourceProp.forma_pagamento_detalhe,
+      valor: sourceProp.valor,
+      parcelas_json: sourceProp.parcelas_json,
+    }),
     condicoes_garantia_texto: sourceProp.condicoes_garantia_texto || '',
     observacoes_padrao_texto: sourceProp.observacoes_padrao_texto || '',
     prazo_execucao: sourceProp.prazo_execucao || '',

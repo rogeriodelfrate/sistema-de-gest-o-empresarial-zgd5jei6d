@@ -452,6 +452,61 @@ routerAdd(
           'forma_pagamento_detalhe',
           originalProposal.getString('forma_pagamento_detalhe'),
         )
+        // REGRA ESTRUTURAL (Sinal + Parcelas): copiar parcelas_json da origem ou derivar
+        // da condição gravada (v0.0.1062). Valor gravado = JSON.stringify de array (nunca
+        // objeto Go cru — lição v0.0.1039).
+        var parcelasJsonOrigem = originalProposal.get('parcelas_json')
+        var parcelasArray = []
+        if (Array.isArray(parcelasJsonOrigem)) {
+          parcelasArray = parcelasJsonOrigem
+        } else if (typeof parcelasJsonOrigem === 'string' && parcelasJsonOrigem.trim()) {
+          try {
+            var parsedParcelas = JSON.parse(parcelasJsonOrigem)
+            if (Array.isArray(parsedParcelas)) parcelasArray = parsedParcelas
+          } catch (_) {}
+        }
+        if (parcelasArray.length === 0) {
+          var fpt = String(originalProposal.getString('forma_pagamento_tipo') || '').trim()
+          var fpd = String(originalProposal.getString('forma_pagamento_detalhe') || '').trim()
+          if (fpt === 'Sinal (30% a 50%) + Parcelas (2 a 5)') {
+            var mPct = fpd.match(/(\d{1,2})\s*%/)
+            var pctSinal = mPct ? Math.min(95, Math.max(5, parseInt(mPct[1], 10))) : 30
+            var nParc = 0
+            var mParc = fpd.match(/(\d+)\s*(?:x|vezes|parcelas?)/i)
+            if (mParc) {
+              nParc = Math.min(24, Math.max(1, parseInt(mParc[1], 10)))
+            } else {
+              var nums = fpd.match(/\d+/g)
+              if (nums && nums.length >= 2) nParc = Math.min(24, Math.max(1, parseInt(nums[1], 10)))
+            }
+            if (nParc >= 1 && finalTotal > 0) {
+              var vSinal = Math.round(finalTotal * (pctSinal / 100) * 100) / 100
+              var restante = Math.round((finalTotal - vSinal) * 100) / 100
+              var vParcela = Math.round((restante / nParc) * 100) / 100
+              var acc = 0
+              parcelasArray.push({
+                descricao: 'Sinal (' + pctSinal + '%)',
+                valor: vSinal,
+                dias: 0,
+                tipo: 'sinal',
+              })
+              for (var pi = 1; pi <= nParc; pi++) {
+                var isLast = pi === nParc
+                var val = isLast ? Math.round((restante - acc) * 100) / 100 : vParcela
+                acc += val
+                parcelasArray.push({
+                  descricao: 'Parcela ' + pi + '/' + nParc + ' (mensal)',
+                  valor: val,
+                  dias: pi * 30,
+                  tipo: 'parcela',
+                })
+              }
+            }
+          }
+        }
+        if (parcelasArray.length > 0) {
+          newProposal.set('parcelas_json', JSON.stringify(parcelasArray))
+        }
         newProposal.set(
           'condicoes_garantia_texto',
           originalProposal.getString('condicoes_garantia_texto'),
@@ -490,6 +545,7 @@ routerAdd(
             meios_pagamento: newProposal.get('meios_pagamento'),
             forma_pagamento_tipo: newProposal.getString('forma_pagamento_tipo'),
             forma_pagamento_detalhe: newProposal.getString('forma_pagamento_detalhe'),
+            parcelas_json: parcelasArray,
             condicoes_garantia_texto: newProposal.getString('condicoes_garantia_texto'),
             observacoes_padrao_texto: newProposal.getString('observacoes_padrao_texto'),
             prazo_execucao: newProposal.getString('prazo_execucao'),
