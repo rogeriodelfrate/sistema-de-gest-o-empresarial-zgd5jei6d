@@ -41,6 +41,7 @@ import {
   Receipt,
   MoreVertical,
   Printer,
+  Package,
   Calendar,
   Building2,
   FileCheck2,
@@ -62,6 +63,7 @@ import { GerarCoberturaModal } from '@/components/proposals/GerarCoberturaModal'
 import { AtualizarPropostaButton } from '@/components/proposals/AtualizarPropostaButton'
 import { parseProposalNumber } from '@/services/proposalNumberService'
 import { discardProposalVersion } from '@/services/proposalVersionService'
+import { generateProposalMaterialsPdfBlob } from '@/services/proposalMaterialsPdfExport'
 import { ProposalAuditTrailModal } from '@/components/proposals/ProposalAuditTrailModal'
 import {
   MobileStickyBottomBar,
@@ -349,6 +351,37 @@ export default function ProposalsList() {
       setPreviewItems([])
       setPreviewProposal(prop)
       setPreviewOpen(true)
+    }
+  }
+
+  // Gerar PDF "Lista de Materiais" (somente itens + quantidades, sem preços)
+  const [materialsPdfLoadingId, setMaterialsPdfLoadingId] = useState<string | null>(null)
+  const handleGerarListaMateriais = async (prop: ProposalModel) => {
+    setMaterialsPdfLoadingId(prop.id)
+    try {
+      const blob = await generateProposalMaterialsPdfBlob(prop.id)
+      const url = URL.createObjectURL(blob)
+      const numeroSeguro = (prop.numero || prop.id).replace(/[^\w.-]+/g, '_')
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `Lista-de-Materiais-${numeroSeguro}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 5000)
+      toast({
+        title: 'Lista de Materiais gerada',
+        description: `PDF com os itens da proposta ${prop.numero || ''} foi gerado (sem valores).`,
+      })
+    } catch (err) {
+      console.error('Erro ao gerar Lista de Materiais:', err)
+      toast({
+        title: 'Erro ao gerar Lista de Materiais',
+        description: 'Não foi possível gerar o PDF. Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setMaterialsPdfLoadingId(null)
     }
   }
 
@@ -1466,7 +1499,7 @@ export default function ProposalsList() {
                       Envio e Documento (PDF)
                     </span>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                       {/* Botão Ver / Imprimir PDF */}
                       <Button
                         type="button"
@@ -1522,6 +1555,23 @@ export default function ProposalsList() {
                       >
                         <Share2 className="h-4 w-4 text-emerald-700" />
                         <span>WhatsApp</span>
+                      </Button>
+
+                      {/* Botão Gerar Lista de Materiais (PDF somente itens, sem preços) */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={materialsPdfLoadingId === p.id}
+                        onClick={() => handleGerarListaMateriais(p)}
+                        className="h-11 text-xs font-semibold gap-2 border-indigo-300 text-indigo-800 bg-indigo-50/60 hover:bg-indigo-100"
+                        title="Gera um PDF com somente os itens (produtos e serviços) e quantidades, sem valores"
+                      >
+                        <Package className="h-4 w-4 text-indigo-700" />
+                        <span>
+                          {materialsPdfLoadingId === p.id
+                            ? 'Gerando...'
+                            : 'Gerar Lista de Materiais'}
+                        </span>
                       </Button>
                     </div>
                   </div>
