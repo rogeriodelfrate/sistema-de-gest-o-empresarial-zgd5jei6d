@@ -731,6 +731,15 @@ export async function generateProposalMaterialsPdfBlob(
     console.warn('[proposalMaterialsPdfExport] Erro ao obter logo da empresa:', err)
   }
 
+  // Descrição do projeto: MESMA cadeia do PDF oficial/prévia — primeiro o campo
+  // da própria proposta (proposal.descricao); propostas mais antigas podem ter
+  // a descrição gravada apenas no orçamento de origem (quotes.ambiente, onde o
+  // formulário espelha o mesmo texto), então cai para lá quando vier vazio.
+  const orcOrigemExpand = (proposal.expand as any)?.orcamento_origem
+  const descricaoProjeto =
+    (proposal.descricao || '').trim() ||
+    (typeof orcOrigemExpand?.ambiente === 'string' ? orcOrigemExpand.ambiente.trim() : '')
+
   const clientName = client?.nome_razao || client?.nome_fantasia || 'Cliente'
   const unidadeNome = executionAddress?.nome_unidade || ''
   const endereco = formatExecutionAddress(executionAddress)
@@ -741,7 +750,7 @@ export async function generateProposalMaterialsPdfBlob(
     clienteNome: clientName,
     unidadeNome,
     endereco,
-    descricao: proposal.descricao || '',
+    descricao: descricaoProjeto,
     itens: items,
     logoImage,
   })
