@@ -521,7 +521,7 @@ export async function generateInstallmentsAfterEmission(params: {
       proposal?.parcelas_json &&
       (Array.isArray(proposal.parcelas_json)
         ? proposal.parcelas_json.length > 0
-        : typeof proposal.parcelas_json === 'string' && proposal.parcelas_json.trim())
+        : String(proposal.parcelas_json ?? '').trim() !== '')
     ) {
       // REGRA ESTRUTURAL (Sinal + Parcelas): cada item do parcelas_json gravado na
       // proposta É um recebível (sinal + parcelas mensais com valores próprios).
