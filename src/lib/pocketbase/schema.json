@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T20:27:57.091Z",
+  "generatedAt": "2026-12-17T21:10:58.463Z",
   "collections": [
     {
       "name": "users",
@@ -13229,6 +13229,32 @@
         {
           "name": "http_listagem_nfse",
           "type": "number",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "_tmp_migration_log",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "tag",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "message",
+          "type": "text",
           "required": false,
           "system": false
         }

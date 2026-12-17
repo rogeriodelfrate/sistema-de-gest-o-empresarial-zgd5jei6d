@@ -517,23 +517,11 @@ export async function generateInstallmentsAfterEmission(params: {
           label: mi.label || `Parcela ${idx + 1}/${manualInstallments.length}`,
         })
       })
-    } else if (formaTipo === 'À Vista' || formaTipo === 'a_vista') {
-      plans.push({
-        dueDate: today.toISOString().slice(0, 10),
-        value: compValor,
-        label: 'À vista no ato da emissão',
-      })
-    } else if (formaTipo.startsWith('Faturado')) {
-      const dias = parseDays(formaDetalhe, 30)
-      plans.push({
-        dueDate: addDays(today, dias),
-        value: compValor,
-        label: `Faturado para ${dias} dias da emissão`,
-      })
     } else if (
       proposal?.parcelas_json &&
-      Array.isArray(proposal.parcelas_json) &&
-      proposal.parcelas_json.length > 0
+      (Array.isArray(proposal.parcelas_json)
+        ? proposal.parcelas_json.length > 0
+        : typeof proposal.parcelas_json === 'string' && proposal.parcelas_json.trim())
     ) {
       // REGRA ESTRUTURAL (Sinal + Parcelas): cada item do parcelas_json gravado na
       // proposta É um recebível (sinal + parcelas mensais com valores próprios).
