@@ -2099,7 +2099,7 @@ export default function InvoicesList({
                 {motivo.length > 60 ? `${motivo.slice(0, 60)}…` : motivo}
               </span>
             )}
-            {urlNota && (
+            {podeEmitir && urlNota && (
               <a
                 href={urlNota}
                 target="_blank"
@@ -2772,8 +2772,10 @@ export default function InvoicesList({
                             <LinkVerNotaNoFiscal invoice={inv} />
                           </div>
                         )}
-                        {/* GRUPO DE OPERAÇÕES FISCAIS: sempre que houver evidência de notas vinculadas */}
-                        {hasNotasFiscaisVinculadas(inv) && (
+                        {/* GRUPO DE OPERAÇÕES FISCAIS (blocos NFS-e/NF-e, DANFE/PDF, XML, consultar,
+                            cancelar, substitutiva, Notas da Fatura): SOMENTE no modo fiscal.
+                            No Financeiro a linha mantém apenas o atalho "Ver nota no Fiscal" (acima). */}
+                        {podeEmitir && hasNotasFiscaisVinculadas(inv) && (
                           <>
                             {/* OPERAÇÕES FISCAIS BIPARTIDAS (Par de notas independentes: NF-e Materiais e NFS-e Serviços) */}
                             {(() => {
@@ -3291,8 +3293,11 @@ export default function InvoicesList({
                               e recarrega o estado — quando autorizar, o registro vira Emitida/Autorizada sem duplicar.
                             - Autorizada: botão "Ver PDF (Substitutiva)" (url_pdf_provedor quando preenchido pelo
                               provedor; senão a rota url_provedor; senão o proxy /danfe por numero_provedor).
-                            - Rejeitada/Cancelada: motivo permanece visível no histórico (Notas da Fatura). */}
-                        {(inv as any).substitutiva === true &&
+                            - Rejeitada/Cancelada: motivo permanece visível no histórico (Notas da Fatura).
+                            v0.0.1058: controles da substitutiva só no módulo Fiscal (a lista do
+                            Financeiro mantém apenas "Ver nota no Fiscal"). */}
+                        {podeEmitir &&
+                          (inv as any).substitutiva === true &&
                           (() => {
                             const backendBaseSubst = (
                               import.meta.env.VITE_POCKETBASE_URL || ''
@@ -3415,14 +3420,14 @@ export default function InvoicesList({
                               <Receipt className="h-3.5 w-3.5 mr-1 text-emerald-700" />
                               Emitir Recibo
                             </Button>
-                          ) : (
+                          ) : podeEmitir ? (
                             <span
                               className="inline-flex items-center text-[10px] text-slate-400 italic px-1.5 py-0.5"
                               title="O recibo fica disponível após a quitação da parcela ou recebimento"
                             >
                               Recibo pós-quitação
                             </span>
-                          )
+                          ) : null
                         ) : (
                           /* Linha principal de faturamento (mãe): Botões de NF (juntas ou separadas).
                            Se já tiver nota vinculada ou status Emitida com notas, vira 'Ver notas'. */
@@ -3447,8 +3452,10 @@ export default function InvoicesList({
 
                             return (
                               <div className="inline-flex items-center gap-1">
-                                {/* Se tiver alguma nota já vinculada ou autorizada, botão Ver Notas fica acessível */}
-                                {hasNotas && (
+                                {/* Se tiver alguma nota já vinculada ou autorizada, botão Ver Notas fica acessível.
+                                    v0.0.1058: "Ver notas" só no modo fiscal — no Financeiro a consulta da nota
+                                    é feita pelo botão "Ver nota no Fiscal". */}
+                                {podeEmitir && hasNotas && (
                                   <Button
                                     size="sm"
                                     variant="outline"

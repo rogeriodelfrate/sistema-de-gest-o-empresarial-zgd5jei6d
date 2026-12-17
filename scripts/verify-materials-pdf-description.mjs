@@ -110,7 +110,11 @@ for (const [caseId, expect, expectEmpty] of [
   ],
   [
     'proposta-com-descricao',
-    ['Cliente Exemplo LTDA', 'Implantação de controle de acesso - Bloco B', 'Cabo de rede Cat 6 (m)'],
+    [
+      'Cliente Exemplo LTDA',
+      'Implantação de controle de acesso - Bloco B',
+      'Cabo de rede Cat 6 (m)',
+    ],
     [],
   ],
 ]) {
@@ -119,10 +123,7 @@ for (const [caseId, expect, expectEmpty] of [
   const text = extractPdfText(buf)
   check(`${caseId}: PDF gerado não vazio (${buf.length} bytes)`, buf.length > 1000)
   for (const s of expect) check(`${caseId}: contém "${s}"`, text.includes(s))
-  check(
-    `${caseId}: sem valores no PDF`,
-    !/\bR\$\s?[\d.]+,\d{2}\b/.test(text),
-  )
+  check(`${caseId}: sem valores no PDF`, !/\bR\$\s?[\d.]+,\d{2}\b/.test(text))
 }
 
 realPb // manter referência
