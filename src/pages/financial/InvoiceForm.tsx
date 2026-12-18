@@ -1029,7 +1029,6 @@ export default function InvoiceForm() {
         else calcValorProdutos += it.subtotal
       }
       const isMista = calcValorProdutos > 0 && calcValorServicos > 0
-      const temDescontoProposta = isOrigemProposta && descTotalAplic > 0
 
       // FORMATO DO ACEITE (financialReceivablesService v0.0.1081) quando a origem é
       // PROPOSTA (caminho do botão "Gerar Fatura"): itens cheios + desconto por bloco
@@ -1042,6 +1041,7 @@ export default function InvoiceForm() {
       const isMistaProp = isOrigemProposta && cheioProdProposta > 0 && calcValorServicos > 0
       const descServAplic = isOrigemProposta ? Math.min(descPropostaServicos, calcValorServicos) : 0
       const descTotalAplic = isOrigemProposta ? Math.min(descPropostaTotal, totalItens) : 0
+      const temDescontoProposta = isOrigemProposta && descTotalAplic > 0
       const descProdAplic = Math.round((descTotalAplic - descServAplic) * 100) / 100
       const liqServ = Math.round((calcValorServicos - descServAplic) * 100) / 100
       const liqProd = Math.round((cheioProdProposta - descProdAplic) * 100) / 100
