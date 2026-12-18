@@ -19,11 +19,20 @@ export interface GenerateReceivablesResult {
  * e ficar aguardando a emissão para gerar os vencimentos de acordo com o indicado
  * na proposta, separado por produtos e serviços."
  *
- * 1. Mudança de status da proposta gera SOMENTE a REC-mãe (bipartida quando houver
- *    produtos e serviços, com os dois valores separados e as duas notas a emitir),
- *    status "Aguardando Emissão" (Rascunho), SEM vencimentos (sem parcelas criadas preliminarmente).
+ * 1. Mudança de status da proposta gera SOMENTE a REC-mãe, status "Rascunho"
+ *    (Aguardando Emissão), SEM vencimentos (sem parcelas criadas preliminarmente).
  * 2. Idempotência: se já existir fatura/REC vinculada à proposta, não duplica.
  * 3. As parcelas/vencimentos nascerão SOMENTE no pós-emissão de cada nota.
+ *
+ * DESCONTO POR BLOCO EM CAMPO PRÓPRIO (v0.0.1080 — MESMO PADRÃO DO ACEITE v0.0.1073):
+ * invoice_items nasce com valor CHEIO (subtotal de tabela) e valor_desconto = 0;
+ * o desconto do bloco (serviços/materiais) fica em `desconto_itens` DA FATURA e
+ * os totais (valor/valor_produtos/valor_servicos) seguem LÍQUIDOS. A emissão
+ * NFS-e/NF-e (route_provider_emit.js) distribui o desconto por item (vDesc/
+ * vDescIncond). É o mesmo formato validado na REC-0147/REC-0147-SRV (436/26).
+ * Desdobramento CON-023: proposta mista nasce MÃE NF-e (materiais, nota_divisao
+ * 'desdobrada_produto') + FILHA NFS-e (serviços, nota_divisao 'desdobrada_servico').
+ * O botão "Gerar Fatura" da edição da proposta usa ESTE MESMO caminho.
  */
 export async function generateReceivablesForProposal(
   proposal: ProposalModel,
@@ -62,19 +71,12 @@ export async function generateReceivablesForProposal(
   const baseDate = proposal.data ? new Date(proposal.data) : new Date()
   const acceptanceDate = isNaN(baseDate.getTime()) ? new Date() : baseDate
 
-  let computedTotal = options?.customTotal ?? proposal.valor ?? 0
-  if (!computedTotal && (proposal.desconto_servicos_valor || proposal.desconto_materiais_valor)) {
-    const srvDesc = Number(proposal.desconto_servicos_valor) || 0
-    const matDesc = Number(proposal.desconto_materiais_valor) || 0
-    computedTotal = Math.max(0, computedTotal - srvDesc - matDesc)
-  }
-  const totalValue = computedTotal
-
-  // 2. Analisar se o orçamento/proposta tem produtos, serviços ou ambos e carregar itens estruturados
+  // 2. Analisar se o orçamento/proposta tem produtos, serviços ou ambos e carregar
+  //    itens estruturados (valores CHEIOS de tabela — o desconto não é assado no item)
   let hasProdutos = false
   let hasServicos = false
-  let orcProdutosTotal = 0
-  let orcServicosTotal = 0
+  let cheioProdutos = 0
+  let cheioServicos = 0
 
   const quoteItemsList: any[] = []
 
@@ -87,13 +89,14 @@ export async function generateReceivablesForProposal(
       quoteItemsList.push(...qItems)
       for (const qi of qItems as any[]) {
         const itemTipo = qi.tipo_item || 'produto'
-        const sub = qi.subtotal || (qi.quantidade || 1) * (qi.preco_unitario || 0)
+        const sub =
+          Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
         if (itemTipo === 'servico') {
           hasServicos = true
-          orcServicosTotal += sub
+          cheioServicos += sub
         } else {
           hasProdutos = true
-          orcProdutosTotal += sub
+          cheioProdutos += sub
         }
       }
     } catch (qErr) {
@@ -128,41 +131,58 @@ export async function generateReceivablesForProposal(
   // Fallback com base em options
   if (options?.valorServicos && options.valorServicos > 0) {
     hasServicos = true
-    if (!orcServicosTotal) orcServicosTotal = options.valorServicos
+    if (!cheioServicos) cheioServicos = options.valorServicos
   }
   if (options?.custoMateriais && options.custoMateriais > 0) {
     hasProdutos = true
-    if (!orcProdutosTotal) orcProdutosTotal = options.custoMateriais
+    if (!cheioProdutos) cheioProdutos = options.custoMateriais
   }
 
   // Se houver frete cadastrado na proposta, soma na parte de produtos/transporte
-  if ((proposal.frete || 0) > 0) {
+  const freteVal = Number(proposal.frete) || 0
+  if (freteVal > 0) {
     hasProdutos = true
-    orcProdutosTotal += proposal.frete || 0
+    cheioProdutos += freteVal
   }
 
   // Se nada foi discriminado mas há valor total na proposta, fallback para serviços
-  if (!hasProdutos && !hasServicos && totalValue > 0) {
+  if (!hasProdutos && !hasServicos && (Number(proposal.valor) || 0) > 0) {
     hasServicos = true
-    orcServicosTotal = totalValue
+    cheioServicos = Number(proposal.valor) || 0
   }
 
-  // Ajuste proporcional fino para que a soma de produtos e serviços bata com o total líquido da proposta
-  const somaPartes = orcProdutosTotal + orcServicosTotal
-  if (somaPartes > 0 && Math.abs(somaPartes - totalValue) > 0.05) {
-    const fator = totalValue / somaPartes
-    orcProdutosTotal = Math.round(orcProdutosTotal * fator * 100) / 100
-    orcServicosTotal = Math.round((totalValue - orcProdutosTotal) * 100) / 100
+  // DESCONTO POR BLOCO (mesma matemática de calculateProposalTotals):
+  // tipo 'percentual' incide sobre o cheio do bloco; tipo 'valor' é absoluto.
+  const calcDescBloco = (cheio: number, valor: unknown, tipo: unknown): number => {
+    if (!(cheio > 0)) return 0
+    const v = Number(valor) || 0
+    const desc = String(tipo || 'percentual') === 'percentual' ? (cheio * v) / 100 : v
+    return Math.round(Math.min(Math.max(desc, 0), cheio) * 100) / 100
   }
+  // Frete não sofre desconto: o desconto de materiais incide só sobre os itens
+  const descServicos = calcDescBloco(
+    cheioServicos,
+    (proposal as any).desconto_servicos_valor,
+    (proposal as any).desconto_servicos_tipo,
+  )
+  const descMateriais = calcDescBloco(
+    Math.max(0, cheioProdutos - freteVal),
+    (proposal as any).desconto_materiais_valor,
+    (proposal as any).desconto_materiais_tipo,
+  )
 
-  const isBipartida = orcProdutosTotal > 0 && orcServicosTotal > 0
-  const defaultTipo: 'servico' | 'produto' =
-    orcProdutosTotal > 0 && orcServicosTotal === 0 ? 'produto' : 'servico'
-  const notaDivisao = isBipartida
-    ? 'mae'
-    : orcProdutosTotal > 0
-      ? 'desdobrada_produto'
-      : 'desdobrada_servico'
+  const liqProdutos = Math.round((cheioProdutos - descMateriais) * 100) / 100
+  const liqServicos = Math.round((cheioServicos - descServicos) * 100) / 100
+
+  // Total líquido: proposal.valor é a autoridade (já gravado líquido pela ProposalForm);
+  // fallback = soma dos blocos líquidos (frete já está dentro de liqProdutos).
+  const totalValue =
+    Number(options?.customTotal ?? proposal.valor) ||
+    Math.round((liqProdutos + liqServicos) * 100) / 100
+
+  // Desdobramento CON-023: mista = MÃE NF-e (materiais) + FILHA NFS-e (serviços)
+  const isBipartida = cheioProdutos > 0 && cheioServicos > 0
+  const defaultTipo: 'servico' | 'produto' = cheioProdutos > 0 ? 'produto' : 'servico'
 
   const seqNumero = await getNextSequence('invoices', 'REC')
 
@@ -175,23 +195,33 @@ export async function generateReceivablesForProposal(
     data_emissao: acceptanceDate.toISOString().slice(0, 10),
     data_vencimento: undefined, // Sem vencimento preliminar
     status: 'Rascunho', // Aguardando emissão
-    valor: totalValue,
-    valor_produtos: orcProdutosTotal,
-    valor_servicos: orcServicosTotal,
-    status_produto: orcProdutosTotal > 0 ? 'Pendente' : undefined,
-    status_servico: orcServicosTotal > 0 ? 'Pendente' : undefined,
+    valor: isBipartida ? liqProdutos : totalValue,
+    valor_produtos: defaultTipo === 'produto' ? liqProdutos : 0,
+    valor_servicos: defaultTipo === 'servico' ? liqServicos : 0,
+    desconto_itens:
+      (defaultTipo === 'produto' ? descMateriais : descServicos) > 0
+        ? defaultTipo === 'produto'
+          ? descMateriais
+          : descServicos
+        : 0,
+    status_produto: defaultTipo === 'produto' ? 'Pendente' : undefined,
+    status_servico: defaultTipo === 'servico' ? 'Pendente' : undefined,
     custo_total: 0,
     margem: 100,
     provedor: 'manual',
     link_proposta: proposal.id,
     link_orcamento: proposal.orcamento_origem || null,
-    nota_divisao: notaDivisao,
+    nota_divisao: isBipartida
+      ? 'desdobrada_produto'
+      : defaultTipo === 'produto'
+        ? 'desdobrada_produto'
+        : 'desdobrada_servico',
     tipo_documento_financeiro: 'fatura_mae',
     financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
     observacoes:
       `Faturamento da Proposta ${proposal.numero} — Aguardando emissão fiscal para gerar vencimentos de acordo com a proposta.${
         isBipartida
-          ? ` Fatura bipartida: Produtos R$ ${orcProdutosTotal.toFixed(2)} e Serviços R$ ${orcServicosTotal.toFixed(2)}.`
+          ? ` Desdobrada (CON-023): NF-e de Materiais R$ ${liqProdutos.toFixed(2)} e NFS-e de Serviços R$ ${liqServicos.toFixed(2)} (fatura-filha ${seqNumero}-SRV).`
           : ''
       } ${proposal.descricao ? `Assunto: ${proposal.descricao}` : ''}`.trim(),
     historico_status: [
@@ -199,12 +229,57 @@ export async function generateReceivablesForProposal(
         data: new Date().toISOString(),
         status_anterior: '',
         novo_status: 'Rascunho',
-        motivo: `Faturamento gerado a partir do aceite da Proposta ${proposal.numero} (status: Aguardando Emissão, sem vencimentos prévios)`,
+        motivo: `Faturamento gerado a partir da Proposta ${proposal.numero} (status: Aguardando Emissão, sem vencimentos prévios)`,
       },
     ],
   })
 
-  // Gravar os itens em invoice_items para manter memória dos materiais e serviços a emitir
+  // Fatura-filha NFS-e (padrão CON-023) para proposta mista: o valor de serviços
+  // nunca fica dentro da NF-e de materiais.
+  let filhaSrvId: string | undefined
+  if (isBipartida && liqServicos > 0) {
+    try {
+      const filha = await pb.collection('invoices').create({
+        numero: `${seqNumero}-SRV`,
+        cliente: proposal.cliente,
+        endereco_execucao: (proposal as any).endereco_execucao || undefined,
+        tipo: 'servico',
+        data_emissao: acceptanceDate.toISOString().slice(0, 10),
+        status: 'Rascunho',
+        valor: liqServicos,
+        valor_produtos: 0,
+        valor_servicos: liqServicos,
+        desconto_itens: descServicos > 0 ? descServicos : 0,
+        status_servico: 'Pendente',
+        custo_total: 0,
+        margem: 100,
+        provedor: 'manual',
+        link_proposta: proposal.id,
+        link_orcamento: proposal.orcamento_origem || null,
+        fatura_pai: invoiceMae.id,
+        nota_divisao: 'desdobrada_servico',
+        tipo_documento_financeiro: 'fatura_mae',
+        financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
+        observacoes: `Faturamento da Proposta ${proposal.numero} — bloco de SERVIÇOS (NFS-e) de R$ ${liqServicos.toFixed(2)}, desdobramento da fatura-mãe ${seqNumero} (padrão CON-023).`,
+        historico_status: [
+          {
+            data: new Date().toISOString(),
+            status_anterior: '',
+            novo_status: 'Rascunho',
+            motivo: `Fatura-filha NFS-e de serviços gerada a partir da Proposta ${proposal.numero} (desdobramento padrão CON-023 da fatura-mãe ${seqNumero})`,
+          },
+        ],
+      })
+      filhaSrvId = filha.id
+    } catch (eFilha) {
+      console.warn('[generateReceivablesForProposal] Erro ao criar fatura-filha NFS-e:', eFilha)
+      filhaSrvId = undefined
+    }
+  }
+
+  // Gravar os itens em invoice_items para manter memória dos materiais e serviços a
+  // emitir — SEMPRE com valor CHEIO (subtotal de tabela) e valor_desconto = 0; o
+  // desconto do bloco vive em desconto_itens da fatura e a emissão distribui por item.
   for (const qi of quoteItemsList) {
     const prodId = qi.produto || ''
     const prodMeta = prodId
@@ -216,15 +291,27 @@ export async function generateReceivablesForProposal(
       Number(qi.preco_unitario) || (Number(qi.quantidade) ? sub / Number(qi.quantidade) : sub)
     const isSrv = (qi.tipo_item || 'produto') === 'servico'
 
+    // Roteamento por tipo (CON-023): na mista, serviços vão para a filha NFS-e e
+    // produtos ficam na mãe NF-e; na unipartida, tudo fica na fatura única.
+    const maeIsProduto = defaultTipo === 'produto'
+    let faturaAlvoId: string | undefined
+    if (isSrv) {
+      faturaAlvoId = filhaSrvId || (!maeIsProduto ? invoiceMae.id : undefined)
+    } else {
+      faturaAlvoId = maeIsProduto ? invoiceMae.id : undefined
+    }
+    if (!faturaAlvoId) continue
+
     await pb
       .collection('invoice_items')
       .create({
-        fatura: invoiceMae.id,
+        fatura: faturaAlvoId,
         produto: sanitizeRelation(prodId),
         nome_item: qi.nome_item || prodMeta?.nome || (isSrv ? 'Serviço' : 'Material'),
         quantidade: Number(qi.quantidade) || 1,
         preco_unitario: unit,
         subtotal: sub,
+        valor_desconto: 0,
         custo_unitario: Number(prodMeta?.custo_unitario) || 0,
         ncm: isSrv ? '' : sanitizeText(prodMeta?.ncm),
         cfop: isSrv ? '' : sanitizeText(prodMeta?.cfop || '5.102'),
@@ -250,10 +337,12 @@ export async function generateReceivablesForProposal(
 
   return {
     generated: true,
-    count: 1,
+    count: filhaSrvId ? 2 : 1,
     total: totalValue,
     invoiceMaeId: invoiceMae.id,
-    message: `Faturamento gerado com sucesso: REC ${seqNumero} criada com status 'Aguardando Emissão' (sem vencimentos antecipados). Os vencimentos nascerão da emissão efetiva das notas.`,
+    message: filhaSrvId
+      ? `Faturamento gerado: REC ${seqNumero} (NF-e, Materiais) + REC ${seqNumero}-SRV (NFS-e, Serviços), status 'Aguardando Emissão' com desconto do bloco gravado em campo próprio (sem vencimentos antecipados).`
+      : `Faturamento gerado com sucesso: REC ${seqNumero} criada com status 'Aguardando Emissão' (sem vencimentos antecipados). Os vencimentos nascerão da emissão efetivas das notas.`,
   }
 }
 
