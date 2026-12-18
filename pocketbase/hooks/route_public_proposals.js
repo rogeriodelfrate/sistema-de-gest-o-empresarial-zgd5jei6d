@@ -1387,6 +1387,11 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       // REC-069 (fix estrutural): guardar os itens lidos para gravá-los em invoice_items
       // na fatura criada — a fatura-mãe nasce COM itens, nunca vazia.
       let qItems = []
+      // v0.0.1073: brutos de leitura (antes do desconto) — alimentam desconto_itens
+      // da fatura. Escopo: função do gerador (o else do desconto morre antes).
+      let vCheiaMae = 0
+      let vCheiaSrv = 0
+      let freteEfetivoCalcRef = 0
       if (quoteId) {
         try {
           qItems = app.findRecordsByFilter('quote_items', `orcamento = "${quoteId}"`, '', 500, 0)
@@ -1425,8 +1430,10 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
               (!ncm && (it.getString('nome_item') || '').toLowerCase().includes('serviço'))
             if (isSrv) {
               valorServicosIntegral += sub
+              vCheiaSrv += sub
             } else {
               valorProdutosIntegral += sub
+              vCheiaMae += sub
             }
             totalItensLidos++
           }
@@ -1475,6 +1482,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
           Math.round((valorTotal - valorProdutosIntegral - valorServicosIntegral) * 100) / 100
         const freteEfetivo = Math.max(0, Math.min(freteBruto, folgaItens))
         valorProdutosIntegral = Math.round((valorProdutosIntegral + freteEfetivo) * 100) / 100
+        freteEfetivoCalcRef = freteEfetivo
 
         // Conciliação proporcional dos blocos de ITENS (frete fixo) para bater com o total
         const baseItens =
@@ -1612,6 +1620,14 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         })
       }
 
+      // DESCONTO POR BLOCO EM CAMPO PRÓPRIO (v0.0.1073 — regra permanente):
+      // invoice_items nasce com valor CHEIO (subtotal/preco_unitario de tabela);
+      // o desconto do bloco (materiais −5% / serviços −10%) NÃO é mais assado no
+      // unitário — cada fatura guarda o desconto do SEU bloco em desconto_itens e
+      // os totais (valor/valor_produtos/valor_servicos) seguem LÍQUIDOS. A emissão
+      // distribui o desconto por item (vDesc/vDescIncond). Itens antigos (subtotal
+      // já líquido) continuam funcionando: sem desconto_itens (> 0), a emissão
+      // trata subtotal como cheio sem desconto (comportamento anterior).
       // Próximo número sequencial
       let nextSeqNum = 1
       try {
@@ -1667,6 +1683,23 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       maeInv.set('valor', valorTotal)
       maeInv.set('valor_produtos', valorProdutosIntegral)
       maeInv.set('valor_servicos', valorServicosIntegral)
+      // DESCONTO POR BLOCO EM CAMPO PRÓPRIO (v0.0.1073 — regra permanente):
+      // invoice_items nasce com valor CHEIO (subtotal/preco_unitario de tabela);
+      // o desconto do bloco (materiais −5% / serviços −10%) NÃO é mais assado no
+      // unitário — cada fatura guarda o desconto do SEU bloco em desconto_itens e
+      // os totais (valor/valor_produtos/valor_servicos) seguem LÍQUIDOS. A emissão
+      // distribui o desconto por item (vDesc/vDescIncond). Itens antigos (subtotal
+      // já líquido) continuam funcionando: sem desconto_itens (> 0), a emissão
+      // trata subtotal como cheio sem desconto (comportamento anterior).
+      // descontoItensMae = desconto de MATERIAIS apenas (frete não é desconto);
+      // vCheiaMae/vCheiaSrv são os brutos de leitura (antes de aplicarDescontoBloco).
+      // Frete do lado produto (freteEfetivoCalcRef) não é desconto.
+      const descontoItensMae =
+        Math.round((vCheiaMae - (valorProdutosIntegral - freteEfetivoCalcRef)) * 100) / 100
+      const descontoItensSrv = Math.round((vCheiaSrv - valorServicosIntegral) * 100) / 100
+      maeInv.set('desconto_itens', descontoItensMae > 0 ? descontoItensMae : 0)
+      if (isMista && filhaSrv)
+        filhaSrv.set('desconto_itens', descontoItensSrv > 0 ? descontoItensSrv : 0)
       if (valorProdutosIntegral > 0) maeInv.set('status_produto', 'Pendente')
       if (valorServicosIntegral > 0) maeInv.set('status_servico', 'Pendente')
       maeInv.set('custo_total', 0)
@@ -1716,6 +1749,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
           filhaSrv.set('valor', valorServicosIntegral)
           filhaSrv.set('valor_produtos', 0)
           filhaSrv.set('valor_servicos', valorServicosIntegral)
+          filhaSrv.set('desconto_itens', descontoItensSrv > 0 ? descontoItensSrv : 0)
           filhaSrv.set('status_servico', 'Pendente')
           filhaSrv.set('custo_total', 0)
           filhaSrv.set('margem', 100)
@@ -1804,6 +1838,10 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
             novoItem.set('quantidade', qIt.getFloat('quantidade') || 1)
             novoItem.set('preco_unitario', qIt.getFloat('preco_unitario') || subIt)
             novoItem.set('subtotal', subIt)
+            // v0.0.1073: item nasce com valor CHEIO (subtotal de tabela, sem assar
+            // desconto no unitário) — o desconto do bloco fica em desconto_itens da
+            // fatura e a emissão distribui por item (vDesc/vDescIncond).
+            novoItem.set('valor_desconto', 0)
             novoItem.set(
               'custo_unitario',
               prodRecIt ? prodRecIt.getFloat('custo_unitario') || 0 : 0,
