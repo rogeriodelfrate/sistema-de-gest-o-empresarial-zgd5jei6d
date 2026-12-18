@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T13:40:29.391Z",
+  "generatedAt": "2026-12-18T14:21:26.807Z",
   "collections": [
     {
       "name": "users",
@@ -3092,6 +3092,12 @@
         {
           "name": "lc116_codigo6",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_desconto",
+          "type": "number",
           "required": false,
           "system": false
         }
@@ -13286,6 +13292,39 @@
         }
       ],
       "indexes": []
+    },
+    {
+      "name": "tmp_migration_log_v55",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "tag",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "message",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_tmp_log_v55_tag ON tmp_migration_log_v55 (tag)"]
     }
   ]
 }
