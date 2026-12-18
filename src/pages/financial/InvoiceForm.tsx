@@ -1115,7 +1115,12 @@ export default function InvoiceForm() {
             ? effectiveTipo === 'produto'
               ? 'desdobrada_produto'
               : 'desdobrada_servico'
-            : notaDivisao || 'unica',
+            : // REC-149: fatura criada manualmente (Nova Fatura) com proposta vinculada
+              // (link_orcamento) e só de serviço NASCE com o lado fiscal NFS-e,
+              // igual ao formato do aceite — sem isso ela não abre a emissão.
+              !isEditing && (linkOrcamento || '') !== '' && effectiveTipo === 'servico'
+              ? 'desdobrada_servico'
+              : notaDivisao || 'unica',
         valor_produtos:
           isOrigemProposta && cheioProdProposta > 0
             ? liqProd
@@ -1137,13 +1142,21 @@ export default function InvoiceForm() {
             : 'Pendente' // só de serviço: lado fiscal NFS-e pendente de emissão
           : isMista
             ? statusServico
-            : undefined,
+            : // REC-149: fatura manual com proposta de serviços vinculada também nasce
+              // com o lado fiscal NFS-e pendente de emissão (padrão do aceite).
+              !isEditing && (linkOrcamento || '') !== '' && effectiveTipo === 'servico'
+              ? 'Pendente'
+              : undefined,
         desconto_itens: isOrigemProposta
           ? isMistaProp
             ? descProdAplic
             : descTotalAplic
           : undefined,
-        tipo_documento_financeiro: isOrigemProposta ? 'fatura_mae' : undefined,
+        tipo_documento_financeiro:
+          isOrigemProposta ||
+          (!isEditing && (linkOrcamento || '') !== '' && effectiveTipo === 'servico')
+            ? 'fatura_mae'
+            : undefined,
         financeiro_status_detalhe: isOrigemProposta
           ? 'Aguardando emissão de nota para gerar vencimentos'
           : undefined,
