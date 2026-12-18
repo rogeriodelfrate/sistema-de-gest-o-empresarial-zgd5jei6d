@@ -97,15 +97,25 @@ export type InvoicesListModo = 'fiscal' | 'financeiro'
  * fatura/recebimento REC sem protocolo fiscal fica exclusivamente no Financeiro.
  * NFS-e substitutiva em processamento (substitutiva === true) é documento fiscal
  * em curso e permanece visível (é onde ficam Consultar / Ver PDF).
+ *
+ * v0.0.1092 — exceção única ao prefixo REC: fatura/rec REC que JÁ TEM lado
+ * fiscal preparado (status_servico = 'Pendente' OU status_produto = 'Pendente')
+ * entra na listagem do Fiscal como rascunho pronto para emissão (gravação do
+ * lado fiscal v0.0.1091). REC sem lado fiscal nenhum (antigas, exclusivamente
+ * financeiras) continua de fora.
  */
 export const isNotaFiscalParaModoFiscal = (inv: {
   numero?: string
   numero_provedor?: string
   substitutiva?: boolean
+  status_servico?: string
+  status_produto?: string
 }): boolean => {
   if (inv.substitutiva === true) return true
   if (String(inv.numero_provedor || '').trim() !== '') return true
-  return !/^REC/i.test(String(inv.numero || '').trim())
+  if (!/^REC/i.test(String(inv.numero || '').trim())) return true
+  const ladoFiscalPendente = (v?: string) => String(v || '').trim().toLowerCase() === 'pendente'
+  return ladoFiscalPendente(inv.status_servico) || ladoFiscalPendente(inv.status_produto)
 }
 
 // Fase 2 da reestruturação fiscal: no modo "financeiro" o ATO de emitir nota sai do

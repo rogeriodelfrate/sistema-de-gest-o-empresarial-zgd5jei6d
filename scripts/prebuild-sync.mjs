@@ -20,7 +20,17 @@ async function repairConflicts() {
       cwd: process.cwd(),
       encoding: 'utf8',
     })
+    // Reparo do cabeçalho de InvoicesList.tsx (colisão patch_file + '=======')
+    const outHeader = execFileSync(
+      process.execPath,
+      ['scripts/repair-invoiceslist-header.mjs', '--apply'],
+      {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      },
+    )
     process.stdout.write(out)
+    process.stdout.write(outHeader || '')
     console.log('[prebuild-sync] Reparo de conflitos: OK.')
   } catch (err) {
     // Fail-fast: o repair-conflicts sai com código 1 se o resultado ficar com
