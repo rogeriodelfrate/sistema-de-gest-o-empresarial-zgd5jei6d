@@ -60,6 +60,8 @@ import { NegociarOrcamentoQuadroDialog } from '@/components/service-orders/Negoc
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { ServiceQuoteRequestModel, listServiceQuoteRequests } from '@/services/serviceQuoteService'
 import { formatCurrency } from '@/lib/formatters'
+import { buildOsAddressLine, buildNavigationUrl } from '@/lib/osNavigation'
+import { MapPin, Navigation } from 'lucide-react'
 import {
   MobileStickyBottomBar,
   MOBILE_PAGE_CONTAINER_CLASS,
@@ -1116,6 +1118,12 @@ export default function ServiceOrdersList() {
                 const dotInfo = getOrderStatusDotInfo(o)
                 const nomeCliente = o.expand?.cliente?.nome_razao || 'Cliente não identificado'
                 const nomeUnidade = o.expand?.endereco_execucao?.nome_unidade
+                // Endereço de execução do serviço (unidade vinculada) com fallback
+                // ao endereço do cliente, para consulta e navegação do técnico.
+                const enderecoLinha = buildOsAddressLine(
+                  o.expand?.endereco_execucao,
+                  o.expand?.cliente,
+                )
                 const rawDesc =
                   o.descricao?.trim() ||
                   o.motivo_abertura?.trim() ||
@@ -1152,11 +1160,9 @@ export default function ServiceOrdersList() {
                   o.expand?.responsavel?.name || o.expand?.responsavel?.email || null
 
                 return (
-                  <button
-                    type="button"
+                  <div
                     key={`mobile-so-${o.id}`}
-                    onClick={() => navigate(`/ordens-servico/${o.id}/editar`)}
-                    className="w-full max-w-full text-left px-3.5 py-3 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] text-white flex flex-col gap-2.5 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50 box-border"
+                    className="relative w-full max-w-full text-left px-3.5 py-3 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 text-white flex flex-col gap-2.5 shadow-md transition-all box-border"
                   >
                     {/* Cabeçalho do card: Ícone + Nome do Cliente / Unidade + Número OS / Seta */}
                     <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
@@ -1197,6 +1203,14 @@ export default function ServiceOrdersList() {
                         <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
                       </div>
                     </div>
+                    {/* Link esticado: todo o card navega para a OS, sem aninhar interativos */}
+                    <Link
+                      to={`/ordens-servico/${o.id}/editar`}
+                      className="absolute inset-0 after:absolute after:inset-0"
+                      aria-label={`Abrir OS ${o.numero} - ${nomeCliente}`}
+                    >
+                      <span className="sr-only">Abrir OS {o.numero}</span>
+                    </Link>
 
                     {/* Proposta Vinculada (linha própria logo após o bloco do título) */}
                     {propostaNumero && (
@@ -1229,6 +1243,43 @@ export default function ServiceOrdersList() {
                       )}
                     </div>
 
+                    {/* Endereço de execução com navegação Waze / Google Maps */}
+                    {enderecoLinha && (
+                      <div className="w-full min-w-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Endereço
+                        </span>
+                        <div className="flex items-start gap-2 mt-0.5">
+                          <MapPin
+                            className="h-4 w-4 text-teal-300 shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                          <p className="text-sm text-slate-200 leading-snug break-words [overflow-wrap:anywhere] flex-1">
+                            {enderecoLinha}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-2">
+                          {[
+                            { provider: 'waze' as const, label: 'Waze' },
+                            { provider: 'google' as const, label: 'Google Maps' },
+                          ].map(({ provider, label }) => (
+                            <a
+                              key={provider}
+                              href={buildNavigationUrl(provider, enderecoLinha)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="relative z-10 inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-1 rounded-lg border border-teal-500/50 bg-teal-950/60 text-xs font-semibold text-teal-200 hover:bg-teal-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-500/60"
+                              aria-label={`Navegar até o endereço no ${label}`}
+                            >
+                              <Navigation className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              {label}
+                              <span className="sr-only">(abre em nova aba)</span>
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Rodapé do card: STATUS com bolinha colorida e nome por extenso em linha limpa */}
                     <div className="pt-2 border-t border-slate-700/70 w-full min-w-0 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1254,7 +1305,7 @@ export default function ServiceOrdersList() {
                         {o.numero}
                       </span>
                     </div>
-                  </button>
+                  </div>
                 )
               })}
             </div>
