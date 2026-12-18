@@ -923,12 +923,12 @@ export default function MobileMenuPage() {
           </div>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2.5">
-              {/* v0.0.1089: letras −30% em todos os cards de submenu (pedido do usuário):
-                  contagem simples: 2.25rem × 0.7 = 1.575rem | 1.6875rem × 0.7 = 1.18125rem
-                  card Contabilidade (compactText, já tinha −15%): 1.9125rem × 0.7 = 1.33875rem | 1.434375rem × 0.7 = 1.0041rem */}
+              {/* v0.0.1090: letras −20% nos cards de submenu (pedido do usuário):
+                  contagem simples: 1.575rem × 0.8 = 1.26rem | 1.18125rem × 0.8 = 0.945rem
+                  card Contabilidade (compactText): 1.33875rem × 0.8 = 1.071rem | 1.0041rem × 0.8 = 0.80328rem */}
               <span
                 className={`${
-                  item.compactText ? 'text-[1.33875rem]' : 'text-[1.575rem]'
+                  item.compactText ? 'text-[1.071rem]' : 'text-[1.26rem]'
                 } font-bold text-white tracking-tight leading-none line-clamp-2 break-words [overflow-wrap:anywhere]`}
               >
                 {item.label}
@@ -946,7 +946,7 @@ export default function MobileMenuPage() {
             {item.sublabel && (
               <span
                 className={`${
-                  item.compactText ? 'text-[1.0041rem]' : 'text-[1.18125rem]'
+                  item.compactText ? 'text-[0.80328rem]' : 'text-[0.945rem]'
                 } text-slate-400 font-medium leading-none line-clamp-2 break-words [overflow-wrap:anywhere]`}
               >
                 {item.sublabel}
@@ -980,7 +980,7 @@ export default function MobileMenuPage() {
 
   // Renderizador de listagem vertical (usado em Veículos/Frota)
   // Card compacto (−60% pedido): sem min-h, py-1, sem flex-1 (não estica);
-  // v0.0.1089: título text-[1.575rem] e subtítulo text-[1.18125rem] (letras −30%).
+  // v0.0.1090: título text-[1.26rem] e subtítulo text-[0.945rem] (letras −20%).
   const renderVerticalCard = (item: SubModuleCard) => {
     const Icon = item.icon
     if (!canAccessModule(item.module)) return null
@@ -997,7 +997,7 @@ export default function MobileMenuPage() {
           </div>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2.5">
-              <span className="text-[1.575rem] font-bold text-white tracking-tight leading-none line-clamp-2 break-words [overflow-wrap:anywhere]">
+              <span className="text-[1.26rem] font-bold text-white tracking-tight leading-none line-clamp-2 break-words [overflow-wrap:anywhere]">
                 {item.label}
               </span>
               {item.badge && (
@@ -1007,7 +1007,7 @@ export default function MobileMenuPage() {
               )}
             </div>
             {item.sublabel && (
-              <span className="text-[1.18125rem] text-slate-400 font-medium leading-none line-clamp-2 break-words [overflow-wrap:anywhere]">
+              <span className="text-[0.945rem] text-slate-400 font-medium leading-none line-clamp-2 break-words [overflow-wrap:anywhere]">
                 {item.sublabel}
               </span>
             )}
@@ -1237,7 +1237,9 @@ export default function MobileMenuPage() {
                   </div>
                   <div className="flex flex-col">
                     <div className="flex items-center gap-2.5">
-                      <span className="text-lg font-bold text-teal-200">Assistente IA</span>
+                      <span className="text-[0.7875rem] font-bold text-teal-200">
+                        Assistente IA
+                      </span>
                       <Badge
                         variant="outline"
                         className="text-xs px-2 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
@@ -1261,7 +1263,7 @@ export default function MobileMenuPage() {
                 <div className="h-14 w-14 rounded-xl bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
                   <Info className="h-7 w-7" />
                 </div>
-                <span className="text-lg font-bold text-white">Sobre o Sistema</span>
+                <span className="text-[0.7875rem] font-bold text-white">Sobre o Sistema</span>
               </div>
               <span className="text-xs bg-slate-900 text-teal-300 px-2.5 py-1 rounded font-mono border border-teal-500/30">
                 v{BUILD_INFO.version}
@@ -1276,6 +1278,10 @@ export default function MobileMenuPage() {
         /* Operacional, Clientes, LGPD & Privacidade, Configurações + Rodapé fixo   */
         /* ========================================================================= */
         <main className="flex-1 flex flex-col p-4 pb-12 w-full space-y-2.5">
+          {/* v0.0.1090: letras dos cards do menu principal −20% (pedido do usuário):
+              título 1.89rem × 0.8 = 1.512rem | subtítulo 1.4175rem × 0.8 = 1.134rem.
+              v0.0.1090: letras dos cards do rodapé −30% (×0.7): text-lg→0.7875rem,
+              text-sm→0.6125rem, text-base→0.7rem, text-xs→0.525rem. Sem tocar em min-h/tile. */}
           {/* 1. Dashboard — "Visão consolidada da empresa" */}
           {canAccessModule('dashboard') && (
             <Link
@@ -1287,10 +1293,10 @@ export default function MobileMenuPage() {
                   <LayoutDashboard className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[1.89rem] font-bold text-white tracking-tight leading-none">
+                  <span className="text-[1.512rem] font-bold text-white tracking-tight leading-none">
                     Dashboard
                   </span>
-                  <span className="text-[1.4175rem] text-slate-400 font-medium truncate leading-none">
+                  <span className="text-[1.134rem] text-slate-400 font-medium truncate leading-none">
                     Visão consolidada da empresa
                   </span>
                 </div>
@@ -1314,7 +1320,7 @@ export default function MobileMenuPage() {
                 </div>
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2.5">
-                    <span className="text-[1.89rem] font-bold text-white tracking-tight leading-none">
+                    <span className="text-[1.512rem] font-bold text-white tracking-tight leading-none">
                       Administrativo
                     </span>
                     {totalDprhAcervo > 0 && (
@@ -1323,7 +1329,7 @@ export default function MobileMenuPage() {
                       </span>
                     )}
                   </div>
-                  <span className="text-[1.4175rem] text-slate-400 font-medium truncate leading-none">
+                  <span className="text-[1.134rem] text-slate-400 font-medium truncate leading-none">
                     Fiscal, Financeiro, DP/RH e Documentos
                   </span>
                 </div>
@@ -1344,10 +1350,10 @@ export default function MobileMenuPage() {
                   <FileText className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[1.89rem] font-bold text-white tracking-tight leading-none">
+                  <span className="text-[1.512rem] font-bold text-white tracking-tight leading-none">
                     Comercial
                   </span>
-                  <span className="text-[1.4175rem] text-slate-400 font-medium truncate leading-none">
+                  <span className="text-[1.134rem] text-slate-400 font-medium truncate leading-none">
                     Propostas, Contratos, Produtos, Serviços e Tabelas
                   </span>
                 </div>
@@ -1371,10 +1377,10 @@ export default function MobileMenuPage() {
                   <Truck className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[1.89rem] font-bold text-white tracking-tight leading-none">
+                  <span className="text-[1.512rem] font-bold text-white tracking-tight leading-none">
                     Operacional
                   </span>
-                  <span className="text-[1.4175rem] text-slate-400 font-medium truncate leading-none">
+                  <span className="text-[1.134rem] text-slate-400 font-medium truncate leading-none">
                     Veículos/Frota, Ordens de Serviço, Estoque e Obras
                   </span>
                 </div>
@@ -1394,10 +1400,10 @@ export default function MobileMenuPage() {
                   <Users className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[1.89rem] font-bold text-white tracking-tight leading-none">
+                  <span className="text-[1.512rem] font-bold text-white tracking-tight leading-none">
                     Clientes
                   </span>
-                  <span className="text-[1.4175rem] text-slate-400 font-medium truncate leading-none">
+                  <span className="text-[1.134rem] text-slate-400 font-medium truncate leading-none">
                     clientes
                   </span>
                 </div>
@@ -1419,10 +1425,10 @@ export default function MobileMenuPage() {
                   <Settings className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[1.89rem] font-bold text-white tracking-tight leading-none">
+                  <span className="text-[1.512rem] font-bold text-white tracking-tight leading-none">
                     Configurações
                   </span>
-                  <span className="text-[1.4175rem] text-slate-400 font-medium truncate leading-none">
+                  <span className="text-[1.134rem] text-slate-400 font-medium truncate leading-none">
                     Parâmetros, combinados e equipe
                   </span>
                 </div>
@@ -1448,7 +1454,9 @@ export default function MobileMenuPage() {
                   </div>
                   <div className="flex flex-col">
                     <div className="flex items-center gap-2.5">
-                      <span className="text-lg font-bold text-teal-200">Assistente IA</span>
+                      <span className="text-[0.7875rem] font-bold text-teal-200">
+                        Assistente IA
+                      </span>
                       <Badge
                         variant="outline"
                         className="text-xs px-2 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
@@ -1456,7 +1464,7 @@ export default function MobileMenuPage() {
                         Agente
                       </Badge>
                     </div>
-                    <span className="text-sm text-slate-400">
+                    <span className="text-[0.6125rem] text-slate-400">
                       Comandos rápidos de propostas, OS e relatórios
                     </span>
                   </div>
@@ -1483,10 +1491,10 @@ export default function MobileMenuPage() {
                     <Download className="h-7 w-7" />
                   </div>
                   <div className="flex flex-col">
-                    <span className="text-lg font-bold text-amber-200">
+                    <span className="text-[0.7875rem] font-bold text-amber-200">
                       Instalar aplicativo no celular
                     </span>
-                    <span className="text-sm text-amber-400/80">
+                    <span className="text-[0.6125rem] text-amber-400/80">
                       Acesso direto pela tela de início (PWA)
                     </span>
                   </div>
@@ -1508,8 +1516,8 @@ export default function MobileMenuPage() {
                   <Info className="h-7 w-7" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-lg font-bold text-white">Sobre o Sistema</span>
-                  <span className="text-sm text-slate-400">
+                  <span className="text-[0.7875rem] font-bold text-white">Sobre o Sistema</span>
+                  <span className="text-[0.6125rem] text-slate-400">
                     Informações técnicas e versão do build
                   </span>
                 </div>
@@ -1530,10 +1538,10 @@ export default function MobileMenuPage() {
                   <RefreshCw className="h-6 w-6" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-base font-bold text-white">
+                  <span className="text-[0.7rem] font-bold text-white">
                     Forçar atualização do sistema
                   </span>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-[0.525rem] text-slate-400">
                     Limpa caches e busca a versão mais recente
                   </span>
                 </div>
