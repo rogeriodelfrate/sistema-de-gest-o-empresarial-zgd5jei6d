@@ -1398,13 +1398,30 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
               0
             const ncm = it.getString('ncm') || ''
             const lc116 = it.getString('lc116') || ''
+            const lc116Cod6 = it.getString('lc116_codigo6') || ''
             const codMun = it.getString('codigo_servico_municipal') || ''
             const tipoFiscal = it.getString('tipo_item_fiscal') || ''
+            const tipoItem = it.getString('tipo_item') || ''
+            // Classificação idêntica à da cópia de itens (abaixo): o tipo do produto
+            // cadastrado também é fonte — itens de instalação/montagem podem ter NCM
+            // preenchido e nenhum campo municipal (caso 436/26, que somava tudo como produto).
+            let prodTipo = ''
+            const prodIdSrv = it.getString('produto') || ''
+            if (prodIdSrv) {
+              try {
+                const prodRecSrv = app.findRecordById('products', prodIdSrv)
+                if (prodRecSrv) prodTipo = (prodRecSrv.getString('tipo') || '').toLowerCase().trim()
+              } catch (_) {}
+            }
 
             const isSrv =
               tipoFiscal === 'servico' ||
+              tipoItem === 'servico' ||
               Boolean(lc116) ||
+              Boolean(lc116Cod6) ||
               Boolean(codMun) ||
+              prodTipo === 'servico' ||
+              prodTipo === 'serviço' ||
               (!ncm && (it.getString('nome_item') || '').toLowerCase().includes('serviço'))
             if (isSrv) {
               valorServicosIntegral += sub
@@ -1418,16 +1435,57 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         }
       }
 
-      // Se não havia itens discriminados ou o total zerou, tratar tudo conforme o total da proposta
+      // Rateio por blocos da própria proposta (padrão CON-023):
+      // desconto de materiais × desconto de serviços aplicados separadamente,
+      // frete no lado produto (NF-e); conciliação proporcional fecha no total.
+      const aplicarDescontoBloco = function (bruto, valorDesc, tipoDesc) {
+        const b = Math.round(Math.max(0, Number(bruto) || 0) * 100) / 100
+        if (b <= 0) return 0
+        const v = Math.max(0, Number(valorDesc) || 0)
+        if (v <= 0) return b
+        const desc =
+          tipoDesc === 'valor'
+            ? Math.min(b, v)
+            : Math.min(b, Math.round(((b * v) / 100) * 100) / 100)
+        return Math.round((b - desc) * 100) / 100
+      }
+
       if (totalItensLidos === 0 || (valorProdutosIntegral === 0 && valorServicosIntegral === 0)) {
         valorServicosIntegral = valorTotal
       } else {
-        // Ajuste proporcional para bater com o valor da proposta caso haja descontos na proposta
-        const somaItens = valorProdutosIntegral + valorServicosIntegral
-        if (somaItens > 0 && Math.abs(somaItens - valorTotal) > 0.05) {
-          const fator = valorTotal / somaItens
-          valorProdutosIntegral = Math.round(valorProdutosIntegral * fator * 100) / 100
-          valorServicosIntegral = Math.round((valorTotal - valorProdutosIntegral) * 100) / 100
+        const freteBruto = proposal.getFloat('frete') || 0
+        const descMatValor = proposal.getFloat('desconto_materiais_valor') || 0
+        const descMatTipo = proposal.getString('desconto_materiais_tipo') || 'percentual'
+        const descSrvValor = proposal.getFloat('desconto_servicos_valor') || 0
+        const descSrvTipo = proposal.getString('desconto_servicos_tipo') || 'percentual'
+
+        valorProdutosIntegral = aplicarDescontoBloco(
+          valorProdutosIntegral,
+          descMatValor,
+          descMatTipo,
+        )
+        valorServicosIntegral = aplicarDescontoBloco(
+          valorServicosIntegral,
+          descSrvValor,
+          descSrvTipo,
+        )
+
+        // Frete entra no lado produto, sem estourar o total da proposta
+        const folgaItens =
+          Math.round((valorTotal - valorProdutosIntegral - valorServicosIntegral) * 100) / 100
+        const freteEfetivo = Math.max(0, Math.min(freteBruto, folgaItens))
+        valorProdutosIntegral = Math.round((valorProdutosIntegral + freteEfetivo) * 100) / 100
+
+        // Conciliação proporcional dos blocos de ITENS (frete fixo) para bater com o total
+        const baseItens =
+          Math.round((valorProdutosIntegral + valorServicosIntegral - freteEfetivo) * 100) / 100
+        const alvoItens = Math.round((valorTotal - freteEfetivo) * 100) / 100
+        if (baseItens > 0 && Math.abs(baseItens - alvoItens) > 0.05) {
+          const fator = alvoItens / baseItens
+          const novoProdItens =
+            Math.round((valorProdutosIntegral - freteEfetivo) * fator * 100) / 100
+          valorProdutosIntegral = Math.round((novoProdItens + freteEfetivo) * 100) / 100
+          valorServicosIntegral = Math.round((alvoItens - novoProdItens) * 100) / 100
         }
       }
 
@@ -1592,14 +1650,18 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       // O aceite/mudança de status da proposta gera SOMENTE a REC-mãe aguardando emissão,
       // sem vencimentos prévios (vencimentos nascem na emissão efetiva da nota fiscal).
       const isMista = valorProdutosIntegral > 0 && valorServicosIntegral > 0
-      const defaultTipo =
-        valorProdutosIntegral > 0 && valorServicosIntegral === 0 ? 'produto' : 'servico'
+      // Padrão CON-023: a mãe de proposta mista é a NF-e de materiais (produtos + frete);
+      // os serviços saem na fatura-filha NFS-e criada abaixo.
+      const defaultTipo = valorProdutosIntegral > 0 ? 'produto' : 'servico'
       const maeNum = 'REC-' + String(nextSeqNum++).padStart(4, '0')
       const maeInv = new Record(colInvoices)
       maeInv.set('numero', maeNum)
       maeInv.set('cliente', clienteId)
       maeInv.set('tipo', defaultTipo)
       maeInv.set('data_emissao', todayDate)
+      // Mãe mista é a NF-e de materiais: a nota_divisao de desdobramento de
+      // produto é dela (a filha NFS-e criada abaixo recebe 'desdobrada_servico').
+      if (isMista) maeInv.set('nota_divisao', 'desdobrada_produto')
       // SEM vencimento prévio
       maeInv.set('status', 'Rascunho')
       maeInv.set('valor', valorTotal)
@@ -1612,10 +1674,12 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       maeInv.set('provedor', 'manual')
       maeInv.set('link_proposta', proposal.id)
       if (quoteId) maeInv.set('link_orcamento', quoteId)
-      maeInv.set(
-        'nota_divisao',
-        isMista ? 'mae' : valorProdutosIntegral > 0 ? 'desdobrada_produto' : 'desdobrada_servico',
-      )
+      if (!isMista) {
+        maeInv.set(
+          'nota_divisao',
+          valorProdutosIntegral > 0 ? 'desdobrada_produto' : 'desdobrada_servico',
+        )
+      }
       maeInv.set('tipo_documento_financeiro', 'fatura_mae')
       maeInv.set('financeiro_status_detalhe', 'Aguardando emissão de nota para gerar vencimentos')
       maeInv.set(
@@ -1635,6 +1699,56 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         },
       ])
       app.save(maeInv)
+
+      // Padrão CON-023 (desdobramento de proposta mista): mãe NF-e (produtos + frete)
+      // + fatura-filha NFS-e (serviços) — o valor de serviços nunca fica dentro da NF-e.
+      let filhaSrv = null
+      if (isMista && valorServicosIntegral > 0) {
+        try {
+          const srvNum = maeNum + '-SRV'
+          filhaSrv = new Record(colInvoices)
+          filhaSrv.set('fatura_pai', maeInv.id)
+          filhaSrv.set('numero', srvNum)
+          filhaSrv.set('cliente', clienteId)
+          filhaSrv.set('tipo', 'servico')
+          filhaSrv.set('data_emissao', todayDate)
+          filhaSrv.set('status', 'Rascunho')
+          filhaSrv.set('valor', valorServicosIntegral)
+          filhaSrv.set('valor_produtos', 0)
+          filhaSrv.set('valor_servicos', valorServicosIntegral)
+          filhaSrv.set('status_servico', 'Pendente')
+          filhaSrv.set('custo_total', 0)
+          filhaSrv.set('margem', 100)
+          filhaSrv.set('provedor', 'manual')
+          if (quoteId) filhaSrv.set('link_orcamento', quoteId)
+          filhaSrv.set('link_proposta', proposal.id)
+          filhaSrv.set('nota_divisao', 'desdobrada_servico')
+          filhaSrv.set(
+            'financeiro_status_detalhe',
+            'Aguardando emissão de nota para gerar vencimentos',
+          )
+          filhaSrv.set(
+            'observacoes',
+            `Faturamento da Proposta ${proposal.getString('numero')} — bloco de SERVIÇOS (NFS-e) de R$ ${valorServicosIntegral.toFixed(2)}, desdobramento da fatura-mãe ${maeNum} (padrão CON-023). [Aprovado por: ${nomeAprovador}]`,
+          )
+          filhaSrv.set('historico_status', [
+            {
+              data: nowIso,
+              status_anterior: '',
+              novo_status: 'Rascunho',
+              motivo: `Fatura-filha NFS-e de serviços gerada pelo aceite da Proposta ${proposal.getString('numero')} (desdobramento padrão CON-023 da fatura-mãe ${maeNum})`,
+            },
+          ])
+          app.save(filhaSrv)
+          generatedInvoicesCount++
+          console.log(
+            `[route_public_proposals] Fatura-filha NFS-e ${srvNum} criada (R$ ${valorServicosIntegral.toFixed(2)}) para proposta mista ${proposal.getString('numero')}`,
+          )
+        } catch (eFilha) {
+          console.warn('[route_public_proposals] Erro ao criar fatura-filha NFS-e:', eFilha)
+          filhaSrv = null
+        }
+      }
 
       // REC-069 (fix estrutural): copiar os itens do orçamento para invoice_items
       // vinculados à fatura criada. Itens de serviço vão para fatura de serviço,
@@ -1670,12 +1784,21 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
               prodTipoIt === 'serviço'
 
             // Só grava o item na fatura correspondente ao seu tipo
-            if (isSrvIt && faturaTipo !== 'servico') continue
-            if (!isSrvIt && faturaTipo !== 'produto') continue
+            // (mista: itens de serviço vão para a filha NFS-e; produtos ficam na mãe NF-e)
+            const isMaeProduto = (maeInv.getString('tipo') || '') === 'produto'
+            let faturaAlvoId = null
+            if (isSrvIt && filhaSrv) {
+              faturaAlvoId = filhaSrv.id
+            } else if (isSrvIt && !isMaeProduto) {
+              faturaAlvoId = maeInv.id
+            } else if (!isSrvIt && isMaeProduto) {
+              faturaAlvoId = maeInv.id
+            }
+            if (!faturaAlvoId) continue
 
             // Disciplina fiscal: serviço NUNCA leva NCM/CFOP; produto NUNCA leva campos municipais
             const novoItem = new Record(colInvItems)
-            novoItem.set('fatura', maeInv.id)
+            novoItem.set('fatura', faturaAlvoId)
             novoItem.set('produto', prodIdIt || '')
             novoItem.set('nome_item', qIt.getString('nome_item') || 'Item da Fatura')
             novoItem.set('quantidade', qIt.getFloat('quantidade') || 1)
@@ -1727,7 +1850,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
             app.save(novoItem)
           }
           console.log(
-            `[route_public_proposals] Itens copiados para invoice_items da fatura ${maeInv.getString('numero')}`,
+            `[route_public_proposals] Itens copiados para invoice_items — mãe ${maeInv.getString('numero')}${filhaSrv ? ' + filha ' + filhaSrv.getString('numero') : ''}`,
           )
         }
       } catch (eItens) {
