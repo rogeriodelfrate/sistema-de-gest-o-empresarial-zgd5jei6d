@@ -1369,6 +1369,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           quantidade: it.getFloat('quantidade') || 1,
           preco_unitario: it.getFloat('preco_unitario') || sub,
           subtotal: sub,
+          // DESCONTO EM CAMPO PRÓPRIO (v0.0.1073): valor cheio + desconto separado
+          // (invoice_items.valor_desconto) — alimenta a guarda vProd−vDesc da NF-e
+          // e o desconto incondicionado da NFS-e.
+          valor_desconto: Number(it.getFloat('valor_desconto')) || 0,
           ncm: ncmItem,
           cfop: cfopItem,
           codigo_emissao: codEmissao,
