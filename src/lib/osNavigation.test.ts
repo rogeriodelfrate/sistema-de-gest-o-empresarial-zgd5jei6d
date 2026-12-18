@@ -37,6 +37,27 @@ describe('buildOsAddressLine', () => {
     expect(buildOsAddressLine(undefined, {} as any)).toBe('')
   })
 
+  it('retorna vazio quando unidade e cliente existem mas não têm campos de endereço', () => {
+    // Caso do card: buildOsAddressLine vazio ⇒ o card exibe o aviso
+    // "Endereço não informado" no lugar do bloco de endereço.
+    const unidadeSemEndereco = { nome_unidade: 'Matriz' } as any
+    const clienteSemEndereco = { nome_razao: 'Cliente X' } as any
+    expect(buildOsAddressLine(unidadeSemEndereco, clienteSemEndereco)).toBe('')
+    expect(buildOsAddressLine({} as any, clienteSemEndereco)).toBe('')
+  })
+
+  it('cliente só com campos vazios não gera linha de endereço', () => {
+    const clienteVazio = {
+      logradouro: '',
+      numero: '',
+      complemento: '',
+      bairro: '',
+      cidade: '',
+      uf: '',
+    } as any
+    expect(buildOsAddressLine(null, clienteVazio)).toBe('')
+  })
+
   it('não deixa partes vazias virarem vírgulas soltas', () => {
     const linha = buildOsAddressLine({ logradouro: 'Rua X' } as any, null)
     expect(linha).toBe('Rua X')

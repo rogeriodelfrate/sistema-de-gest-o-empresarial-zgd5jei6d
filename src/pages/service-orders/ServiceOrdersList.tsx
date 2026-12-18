@@ -1243,8 +1243,9 @@ export default function ServiceOrdersList() {
                       )}
                     </div>
 
-                    {/* Endereço de execução com navegação Waze / Google Maps */}
-                    {enderecoLinha && (
+                    {/* Endereço de execução com navegação Waze / Google Maps; sem
+                        endereço nenhum (unidade e cliente), aviso discreto no lugar */}
+                    {enderecoLinha ? (
                       <div className="w-full min-w-0">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                           Endereço
@@ -1276,6 +1277,21 @@ export default function ServiceOrdersList() {
                               <span className="sr-only">(abre em nova aba)</span>
                             </a>
                           ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="w-full min-w-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Endereço
+                        </span>
+                        <div className="flex items-start gap-2 mt-0.5">
+                          <MapPin
+                            className="h-4 w-4 text-slate-500 shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                          <p className="text-sm text-slate-400 italic leading-snug break-words [overflow-wrap:anywhere] flex-1">
+                            Endereço não informado
+                          </p>
                         </div>
                       </div>
                     )}
