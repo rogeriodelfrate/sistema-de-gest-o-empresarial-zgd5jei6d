@@ -1460,8 +1460,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             const itemObj = {
               item: qi.getString('nome_item') || 'Item',
               quantidade: qi.getFloat('quantidade') || 1,
+              // v0.0.1074 — valor CHEIO do item: preco_unitario/subtotal nunca são
+              // líquidos; o desconto do bloco viaja em campo próprio (valor_desconto)
+              // e chega ao payload como vDesc / desconto_incondicionado.
               preco_unitario: qi.getFloat('preco_unitario') || sub,
               subtotal: sub,
+              valor_desconto: Math.round((Number(qi.getFloat('valor_desconto')) || 0) * 100) / 100,
               ncm: ncmItem,
               cfop: cfopItem,
               codigo_servico_municipal: codMunicipal,
@@ -3105,6 +3109,64 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         listaProdComFrete = ratearFreteLocal(freteTotalEmitNfe, listaProd)
       }
 
+      // ORDEM CORRIGIDA (v0.0.1074): a distribuição do desconto roda ANTES da
+      // montagem do payload. Antes, o map de itemsNfe lia it.valor_desconto ANTES
+      // da distribuição mutar listaProdComFrete — vDesc saía ZERADO em todo item
+      // e a guarda vProd−vDesc bloquearia toda emissão NF-e com desconto.
+      let somaDescItensNfe = 0
+      // DESCONTO EM CAMPO PRÓPRIO (v0.0.1073 — proposta 436/26 e demais):
+      // itens da fatura guardam valor CHEIO; o desconto do bloco de materiais sai
+      // por item em valor_desconto (tag vDesc do ItemNotaFiscalXML da Focus —
+      // fonte oficial: campos.focusnfe.com.br/nfe/ItemNotaFiscalXML.html).
+      // ICMS NÃO MUDA: base continua o líquido (vProd − vDesc), igual a antes.
+      const somaCheiaNfeEmit = listaProdComFrete.reduce(
+        (acc, it) => acc + (Number(it.subtotal) || 0),
+        0,
+      )
+      // Frete NÃO integra o desconto: comparar itens cheios com o PRODUTO líquido
+      // (total da chamada − frete), senão o frete viraria desconto (436/26:
+      // 98.558,06 cheios − 93.630,16 líquidos = 4.927,90 de desconto real).
+      const descontoCalcBaseNfe = Number(valorTotalProd || 0) - (Number(freteTotalEmitNfe) || 0)
+      const descCalcNfeEmit = Math.round((somaCheiaNfeEmit - descontoCalcBaseNfe) * 100) / 100
+      if (descCalcNfeEmit < -0.02) {
+        const msgDescNfe =
+          'Guarda de coerência de desconto (NF-e): soma dos itens com valor cheio (R$ ' +
+          somaCheiaNfeEmit.toFixed(2) +
+          ') é MENOR que o total de produtos líquido da nota (R$ ' +
+          descontoCalcBaseNfe.toFixed(2) +
+          ') — emissão dessincronizada, BLOQUEADA antes do Focus NFe. Verifique os itens da fatura (valor cheio x desconto).'
+        try {
+          registrarFalhaFatura(invoice, 'Guarda de Desconto NF-e', msgDescNfe, true)
+        } catch (_) {}
+        throw new Error(msgDescNfe)
+      }
+      const descontoItensNfe = descCalcNfeEmit > 0.005 ? descCalcNfeEmit : 0
+      if (descontoItensNfe > 0 && listaProdComFrete.length > 0) {
+        // Distribui o desconto proporcionalmente ao subtotal cheio, com o último
+        // item absorvendo o resíduo de arredondamento (soma exata do bloco).
+        let acumDescNfe = 0
+        for (let di = 0; di < listaProdComFrete.length; di++) {
+          const itD = listaProdComFrete[di]
+          if (di === listaProdComFrete.length - 1) {
+            itD.valor_desconto = Math.round((descontoItensNfe - acumDescNfe) * 100) / 100
+          } else {
+            const propD = somaCheiaNfeEmit > 0 ? (Number(itD.subtotal) || 0) / somaCheiaNfeEmit : 0
+            const vD = Math.round(descontoItensNfe * propD * 100) / 100
+            itD.valor_desconto = vD
+            acumDescNfe = Math.round((acumDescNfe + vD) * 100) / 100
+          }
+        }
+        console.log(
+          '[DESCONTO][NF-e] itens cheios R$ ' +
+            somaCheiaNfeEmit.toFixed(2) +
+            ' | produtos líquido R$ ' +
+            descontoCalcBaseNfe.toFixed(2) +
+            ' | valor_desconto distribuído por item (vDesc) R$ ' +
+            descontoItensNfe.toFixed(2) +
+            ' (ICMS continua sobre o líquido)',
+        )
+      }
+
       const itemsNfe = listaProdComFrete.map((it, idx) => {
         // RODADA 4 — item de LOCAÇÃO de bens móveis (CFOP 5949 intra-UF / 6949 interestadual,
         // nascido fixo na origem no cron): sai como NF-e com CST 40 (ICMS não incidente),
@@ -3283,9 +3345,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // GUARDA DE COERÊNCIA vProd − vDesc = total (v0.0.1073): soma dos itens
       // (valor_bruto − valor_desconto) tem que bater com o total líquido da nota.
       // Bloqueia emissão dessincronizada ANTES do Focus NFe (padrão guarda LC 116).
+      // somaDescItensNfe é declarado no escopo do handler (junto da distribuição,
+      // ANTES do map de itemsNfe) — era let de bloco aqui e o payload top-level
+      // (~valor_desconto do payload) não o via: ReferenceError em toda emissão.
       {
         let somaLiquidaItensNfe = 0
-        let somaDescItensNfe = 0
+        somaDescItensNfe = 0
         for (let gi = 0; gi < itemsNfe.length; gi++) {
           const itG = itemsNfe[gi]
           // Fallback idêntico ao do ratearFreteLocal: item sem subtotal usa
