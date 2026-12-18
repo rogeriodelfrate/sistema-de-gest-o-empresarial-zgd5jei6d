@@ -916,9 +916,9 @@ export default function MobileMenuPage() {
     }
 
     const content = (
-      <div className="w-full min-h-[115px] px-3 py-3 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] transition-all text-left shadow-sm flex items-center justify-between gap-4">
+      <div className="w-full px-3 py-1 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] transition-all text-left shadow-sm flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-20 w-20 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+          <div className="h-11 w-11 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
             <Icon className="h-11 w-11" />
           </div>
           <div className="flex flex-col min-w-0">
@@ -928,7 +928,7 @@ export default function MobileMenuPage() {
               <span
                 className={`${
                   item.compactText ? 'text-[1.9125rem]' : 'text-4xl'
-                } font-bold text-white tracking-tight line-clamp-2 break-words [overflow-wrap:anywhere]`}
+                } font-bold text-white tracking-tight leading-none line-clamp-2 break-words [overflow-wrap:anywhere]`}
               >
                 {item.label}
               </span>
@@ -946,7 +946,7 @@ export default function MobileMenuPage() {
               <span
                 className={`${
                   item.compactText ? 'text-[1.4344rem]' : 'text-[1.6875rem]'
-                } text-slate-400 font-medium line-clamp-2 break-words [overflow-wrap:anywhere] mt-1`}
+                } text-slate-400 font-medium leading-none line-clamp-2 break-words [overflow-wrap:anywhere]`}
               >
                 {item.sublabel}
               </span>
@@ -978,8 +978,8 @@ export default function MobileMenuPage() {
   }
 
   // Renderizador de listagem vertical (usado em Veículos/Frota)
-  // Card baixo (−50%): min-h-[115px], py-3, sem flex-1 (não estica mais);
-  // ícone h-20, título text-4xl e subtítulo text-[1.6875rem] mantidos.
+  // Card compacto (−60% pedido): sem min-h, py-1, sem flex-1 (não estica);
+  // glifo do ícone h-11, título text-4xl e subtítulo text-[1.6875rem] mantidos.
   const renderVerticalCard = (item: SubModuleCard) => {
     const Icon = item.icon
     if (!canAccessModule(item.module)) return null
@@ -988,15 +988,15 @@ export default function MobileMenuPage() {
       <Link
         key={item.label}
         to={item.path}
-        className="w-full min-h-[115px] px-3 py-3 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm transition-all"
+        className="w-full px-3 py-1 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm transition-all"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-20 w-20 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+          <div className="h-11 w-11 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
             <Icon className="h-11 w-11" />
           </div>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2.5">
-              <span className="text-4xl font-bold text-white tracking-tight line-clamp-2 break-words [overflow-wrap:anywhere]">
+              <span className="text-4xl font-bold text-white tracking-tight leading-none line-clamp-2 break-words [overflow-wrap:anywhere]">
                 {item.label}
               </span>
               {item.badge && (
@@ -1006,7 +1006,7 @@ export default function MobileMenuPage() {
               )}
             </div>
             {item.sublabel && (
-              <span className="text-[1.6875rem] text-slate-400 font-medium line-clamp-2 break-words [overflow-wrap:anywhere] mt-1">
+              <span className="text-[1.6875rem] text-slate-400 font-medium leading-none line-clamp-2 break-words [overflow-wrap:anywhere]">
                 {item.sublabel}
               </span>
             )}
@@ -1206,10 +1206,10 @@ export default function MobileMenuPage() {
             <p className="text-xs text-slate-400 mt-0.5">{safeBlockHeaderInfo.sub}</p>
           </div>
 
-          {/* Subitens em DUAS COLUNAS (grade 2 colunas — v0.0.1054): cards −50% de
-              altura (min-h-[115px], py-3, sem flex-1/auto-rows-fr para não esticar);
-              letras, ícones e quebra de título em 2 linhas (v0.0.1055) mantidos.
-              Sem esticamento: cada linha tem a altura do conteúdo (min 115px). */}
+          {/* Subitens em DUAS COLUNAS (grade 2 colunas — v0.0.1054): cards compactos
+              (sem min-h, py-1, sem flex-1/auto-rows-fr para não esticar);
+              letras, glifos de ícone e quebra de título em 2 linhas mantidos —
+              só padding/margens internos e leading reduzidos. */}
           {safeBlockHeaderInfo.isGrid ? (
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               {safeBlockHeaderInfo.cards.map((card) => renderGridCard(card))}
@@ -1279,17 +1279,17 @@ export default function MobileMenuPage() {
           {canAccessModule('dashboard') && (
             <Link
               to="/dashboard"
-              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-teal-500/50 bg-gradient-to-r from-teal-950/80 via-slate-800 to-slate-900 text-white flex items-center justify-between gap-4 shadow-sm hover:border-teal-400 active:scale-[0.99] transition-all"
+              className="w-full px-6 py-1 rounded-xl border border-teal-500/50 bg-gradient-to-r from-teal-950/80 via-slate-800 to-slate-900 text-white flex items-center justify-between gap-4 shadow-sm hover:border-teal-400 active:scale-[0.99] transition-all"
             >
               <div className="flex items-center gap-5 min-w-0">
-                <div className="h-20 w-20 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
+                <div className="h-11 w-11 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
                   <LayoutDashboard className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[2.7rem] font-bold text-white tracking-tight">
+                  <span className="text-[2.7rem] font-bold text-white tracking-tight leading-none">
                     Dashboard
                   </span>
-                  <span className="text-[2.025rem] text-slate-400 font-medium truncate mt-1">
+                  <span className="text-[2.025rem] text-slate-400 font-medium truncate leading-none">
                     Visão consolidada da empresa
                   </span>
                 </div>
@@ -1305,15 +1305,15 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('administrativo')}
-              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full px-6 py-1 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
-                <div className="h-20 w-20 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                <div className="h-11 w-11 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
                   <DollarSign className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2.5">
-                    <span className="text-[2.7rem] font-bold text-white tracking-tight">
+                    <span className="text-[2.7rem] font-bold text-white tracking-tight leading-none">
                       Administrativo
                     </span>
                     {totalDprhAcervo > 0 && (
@@ -1322,7 +1322,7 @@ export default function MobileMenuPage() {
                       </span>
                     )}
                   </div>
-                  <span className="text-[2.025rem] text-slate-400 font-medium truncate mt-1">
+                  <span className="text-[2.025rem] text-slate-400 font-medium truncate leading-none">
                     Fiscal, Financeiro, DP/RH e Documentos
                   </span>
                 </div>
@@ -1336,17 +1336,17 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('comercial')}
-              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full px-6 py-1 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
-                <div className="h-20 w-20 rounded-xl bg-sky-500/20 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
+                <div className="h-11 w-11 rounded-xl bg-sky-500/20 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
                   <FileText className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[2.7rem] font-bold text-white tracking-tight">
+                  <span className="text-[2.7rem] font-bold text-white tracking-tight leading-none">
                     Comercial
                   </span>
-                  <span className="text-[2.025rem] text-slate-400 font-medium truncate mt-1">
+                  <span className="text-[2.025rem] text-slate-400 font-medium truncate leading-none">
                     Propostas, Contratos, Produtos, Serviços e Tabelas
                   </span>
                 </div>
@@ -1363,17 +1363,17 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('operacional')}
-              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full px-6 py-1 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
-                <div className="h-20 w-20 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shrink-0">
+                <div className="h-11 w-11 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shrink-0">
                   <Truck className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[2.7rem] font-bold text-white tracking-tight">
+                  <span className="text-[2.7rem] font-bold text-white tracking-tight leading-none">
                     Operacional
                   </span>
-                  <span className="text-[2.025rem] text-slate-400 font-medium truncate mt-1">
+                  <span className="text-[2.025rem] text-slate-400 font-medium truncate leading-none">
                     Veículos/Frota, Ordens de Serviço, Estoque e Obras
                   </span>
                 </div>
@@ -1386,17 +1386,17 @@ export default function MobileMenuPage() {
           {canAccessModule('clientes') && (
             <Link
               to="/clientes"
-              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all"
+              className="w-full px-6 py-1 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all"
             >
               <div className="flex items-center gap-5 min-w-0">
-                <div className="h-20 w-20 rounded-xl bg-indigo-500/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
+                <div className="h-11 w-11 rounded-xl bg-indigo-500/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
                   <Users className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[2.7rem] font-bold text-white tracking-tight">
+                  <span className="text-[2.7rem] font-bold text-white tracking-tight leading-none">
                     Clientes
                   </span>
-                  <span className="text-[2.025rem] text-slate-400 font-medium truncate mt-1">
+                  <span className="text-[2.025rem] text-slate-400 font-medium truncate leading-none">
                     clientes
                   </span>
                 </div>
@@ -1411,17 +1411,17 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('configuracoes')}
-              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full px-6 py-1 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
-                <div className="h-20 w-20 rounded-xl bg-slate-700/60 border border-slate-600 text-slate-300 flex items-center justify-center shrink-0">
+                <div className="h-11 w-11 rounded-xl bg-slate-700/60 border border-slate-600 text-slate-300 flex items-center justify-center shrink-0">
                   <Settings className="h-11 w-11" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-[2.7rem] font-bold text-white tracking-tight">
+                  <span className="text-[2.7rem] font-bold text-white tracking-tight leading-none">
                     Configurações
                   </span>
-                  <span className="text-[2.025rem] text-slate-400 font-medium truncate mt-1">
+                  <span className="text-[2.025rem] text-slate-400 font-medium truncate leading-none">
                     Parâmetros, combinados e equipe
                   </span>
                 </div>
