@@ -1407,7 +1407,7 @@ export function DashboardOperacionalView() {
                     setDivergenciaVeiculoSelecionadoId(v.veiculoId)
                     setDivergenciasModalOpen(true)
                   }}
-                  className={`w-full h-11 ${MOBILE_TOUCH_TARGET} bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-xs rounded-lg flex items-center justify-center gap-1.5 active:scale-95 transition-transform`}
+                  className="w-full h-8 min-h-[31px] bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-xs rounded-lg flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
                 >
                   <Eye className="h-4 w-4 text-indigo-700" />
                   Ver Histórico & Ocorrências da Viatura

@@ -769,7 +769,7 @@ export default function ServiceOrdersList() {
                             setSelectedQuoteForNegotiation(q)
                             setNegotiationDialogOpen(true)
                           }}
-                          className={`w-full min-h-[44px] text-xs font-semibold gap-1.5 shadow-2xs ${
+                          className={`w-full min-h-[31px] text-xs font-semibold gap-1.5 shadow-2xs ${
                             isPendenteAcaoAtual
                               ? 'bg-amber-600 hover:bg-amber-700 text-white'
                               : 'text-slate-700 border border-slate-300 bg-white hover:bg-slate-50'
@@ -1269,7 +1269,7 @@ export default function ServiceOrdersList() {
                               href={buildNavigationUrl(provider, enderecoLinha)}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="relative z-10 inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-1 rounded-lg border border-teal-500/50 bg-teal-950/60 text-xs font-semibold text-teal-200 hover:bg-teal-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-500/60"
+                              className="relative z-10 inline-flex items-center gap-1.5 min-h-[31px] min-w-[31px] px-2.5 py-0.5 rounded-lg border border-teal-500/50 bg-teal-950/60 text-xs font-semibold text-teal-200 hover:bg-teal-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-500/60"
                               aria-label={`Navegar até o endereço no ${label}`}
                             >
                               <Navigation className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

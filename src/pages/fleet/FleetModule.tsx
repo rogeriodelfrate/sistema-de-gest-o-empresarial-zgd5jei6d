@@ -1848,7 +1848,7 @@ export default function FleetModule() {
                           type="button"
                           variant="outline"
                           onClick={() => handleOpenResetOdometerDialog(v)}
-                          className={`min-h-[44px] border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5 rounded-lg`}
+                          className={`min-h-[31px] border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5 rounded-lg`}
                         >
                           <RotateCcw className="h-4 w-4 text-slate-500" /> Zerar Km
                         </Button>
@@ -1856,7 +1856,7 @@ export default function FleetModule() {
                           type="button"
                           variant="outline"
                           onClick={() => handleOpenVehicleDialog(v)}
-                          className={`min-h-[44px] border-slate-300 text-slate-800 hover:bg-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5 rounded-lg`}
+                          className={`min-h-[31px] border-slate-300 text-slate-800 hover:bg-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5 rounded-lg`}
                         >
                           Editar Cadastro
                         </Button>

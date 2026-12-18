@@ -197,7 +197,7 @@ export const PainelAprovacaoDespesas: React.FC<{ onDecisao: () => void }> = ({ o
                 <Button
                   type="button"
                   size="sm"
-                  className="flex-1 min-h-[44px] text-xs font-bold bg-emerald-700 hover:bg-emerald-800"
+                  className="flex-1 min-h-[31px] text-xs font-bold bg-emerald-700 hover:bg-emerald-800"
                   disabled={decidindoId === d.id}
                   onClick={() => abrirDecisao(d, 'aprovada')}
                 >
@@ -212,7 +212,7 @@ export const PainelAprovacaoDespesas: React.FC<{ onDecisao: () => void }> = ({ o
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="flex-1 min-h-[44px] text-xs font-bold text-red-700 border-red-300 hover:bg-red-50"
+                  className="flex-1 min-h-[31px] text-xs font-bold text-red-700 border-red-300 hover:bg-red-50"
                   disabled={decidindoId === d.id}
                   onClick={() => abrirDecisao(d, 'rejeitada')}
                 >
