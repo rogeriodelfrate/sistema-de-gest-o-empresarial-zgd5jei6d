@@ -1248,8 +1248,9 @@ export default function FiscalModule() {
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
               Notas fiscais (Rascunho ou Emitidas sem registro fiscal) prontas para transmissão ao
-              provedor. Faturas/recebimentos REC-xxxx são emitidos pelo Financeiro ("Notas da
-              Fatura").
+              provedor. REC com lado fiscal preparado (status Pendente) aparece aqui para emissão
+              direta; REC antiga sem lado fiscal nenhum segue exclusivamente no Financeiro ("Notas
+              da Fatura").
             </CardDescription>
           </div>
           <span className="text-xs font-semibold text-slate-600">

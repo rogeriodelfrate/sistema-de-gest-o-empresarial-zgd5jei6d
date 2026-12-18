@@ -114,7 +114,10 @@ export const isNotaFiscalParaModoFiscal = (inv: {
   if (inv.substitutiva === true) return true
   if (String(inv.numero_provedor || '').trim() !== '') return true
   if (!/^REC/i.test(String(inv.numero || '').trim())) return true
-  const ladoFiscalPendente = (v?: string) => String(v || '').trim().toLowerCase() === 'pendente'
+  const ladoFiscalPendente = (v?: string) =>
+    String(v || '')
+      .trim()
+      .toLowerCase() === 'pendente'
   return ladoFiscalPendente(inv.status_servico) || ladoFiscalPendente(inv.status_produto)
 }
 
