@@ -1116,10 +1116,13 @@ export default function InvoiceForm() {
               ? 'desdobrada_produto'
               : 'desdobrada_servico'
             : // REC-149: fatura criada manualmente (Nova Fatura) com proposta vinculada
-              // (link_orcamento) e só de serviço NASCE com o lado fiscal NFS-e,
-              // igual ao formato do aceite — sem isso ela não abre a emissão.
-              !isEditing && (linkOrcamento || '') !== '' && effectiveTipo === 'servico'
-              ? 'desdobrada_servico'
+              // (link_orcamento) NASCE com o lado fiscal no formato do aceite —
+              // só de serviço → NFS-e (desdobrada_servico); só de produto → NF-e
+              // (desdobrada_produto). Sem isso ela não abre a emissão.
+              !isEditing && (linkOrcamento || '') !== ''
+              ? effectiveTipo === 'produto'
+                ? 'desdobrada_produto'
+                : 'desdobrada_servico'
               : notaDivisao || 'unica',
         valor_produtos:
           isOrigemProposta && cheioProdProposta > 0
@@ -1135,11 +1138,21 @@ export default function InvoiceForm() {
             ? calcValorServicos
             : undefined,
         valor_frete: valorFrete > 0 ? valorFrete : null,
-        status_produto: isMistaProp ? statusProduto || 'Pendente' : undefined,
+        // Lado fiscal por bloco (formato do aceite): só de produto → NF-e pendente
+        // (status_produto); só de serviço → NFS-e pendente (status_servico); mista →
+        // mãe NF-e pendente e lado serviço na filha. Fatura avulsa pura não grava lado fiscal.
+        status_produto:
+          isMistaProp || (isOrigemProposta && effectiveTipo === 'produto')
+            ? statusProduto || 'Pendente'
+            : !isEditing && (linkOrcamento || '') !== '' && effectiveTipo === 'produto'
+              ? 'Pendente'
+              : undefined,
         status_servico: isOrigemProposta
           ? isMistaProp
             ? undefined // lado serviço vive na filha NFS-e
-            : 'Pendente' // só de serviço: lado fiscal NFS-e pendente de emissão
+            : effectiveTipo === 'produto'
+              ? undefined // só de produto: o lado fiscal é a NF-e (status_produto)
+              : 'Pendente' // só de serviço: lado fiscal NFS-e pendente de emissão
           : isMista
             ? statusServico
             : // REC-149: fatura manual com proposta de serviços vinculada também nasce
@@ -1153,13 +1166,13 @@ export default function InvoiceForm() {
             : descTotalAplic
           : undefined,
         tipo_documento_financeiro:
-          isOrigemProposta ||
-          (!isEditing && (linkOrcamento || '') !== '' && effectiveTipo === 'servico')
+          isOrigemProposta || (!isEditing && (linkOrcamento || '') !== '')
             ? 'fatura_mae'
             : undefined,
-        financeiro_status_detalhe: isOrigemProposta
-          ? 'Aguardando emissão de nota para gerar vencimentos'
-          : undefined,
+        financeiro_status_detalhe:
+          isOrigemProposta || (!isEditing && (linkOrcamento || '') !== '')
+            ? 'Aguardando emissão de nota para gerar vencimentos'
+            : undefined,
         provedor: isOrigemProposta && !provedor ? 'manual' : provedor || undefined,
         data_vencimento_produto:
           isMista && dataVencimentoProduto
@@ -1227,6 +1240,8 @@ export default function InvoiceForm() {
             nota_divisao: 'desdobrada_servico',
             tipo_documento_financeiro: 'fatura_mae',
             financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
+            // Coerência fiscal: itens de serviço da filha NFS-e nunca levam NCM/CFOP,
+            // e itens de produto da mãe NF-e nunca levam campos municipais.
             observacoes: `Faturamento da Proposta ${
               propostasList.find((p) => p.id === selectedPropostaId)?.numero || ''
             } — bloco de SERVIÇOS (NFS-e) de R$ ${liqServ.toFixed(2)}, desdobramento da fatura-mãe ${seqMae} (padrão CON-023).`,
