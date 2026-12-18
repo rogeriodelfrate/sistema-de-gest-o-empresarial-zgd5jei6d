@@ -916,8 +916,8 @@ export default function MobileMenuPage() {
     }
 
     const content = (
-      <div className="h-full w-full min-h-[230px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] transition-all text-left shadow-sm flex items-center justify-between gap-4">
-        <div className="flex items-center gap-5 min-w-0">
+      <div className="w-full min-h-[115px] px-3 py-3 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] transition-all text-left shadow-sm flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="h-20 w-20 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
             <Icon className="h-11 w-11" />
           </div>
@@ -978,8 +978,8 @@ export default function MobileMenuPage() {
   }
 
   // Renderizador de listagem vertical (usado em Veículos/Frota)
-  // Card alto com flex-1 (v0.0.1053): min-h-[230px], ícone h-20,
-  // título text-4xl, subtítulo text-[1.6875rem] — coluna única, largura total.
+  // Card baixo (−50%): min-h-[115px], py-3, sem flex-1 (não estica mais);
+  // ícone h-20, título text-4xl e subtítulo text-[1.6875rem] mantidos.
   const renderVerticalCard = (item: SubModuleCard) => {
     const Icon = item.icon
     if (!canAccessModule(item.module)) return null
@@ -988,9 +988,9 @@ export default function MobileMenuPage() {
       <Link
         key={item.label}
         to={item.path}
-        className="h-full w-full min-h-[230px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] text-white flex items-center justify-between gap-4 shadow-sm transition-all"
+        className="w-full min-h-[115px] px-3 py-3 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm transition-all"
       >
-        <div className="flex items-center gap-5 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="h-20 w-20 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
             <Icon className="h-11 w-11" />
           </div>
@@ -1206,16 +1206,16 @@ export default function MobileMenuPage() {
             <p className="text-xs text-slate-400 mt-0.5">{safeBlockHeaderInfo.sub}</p>
           </div>
 
-          {/* Subitens em DUAS COLUNAS (grade 2 colunas — v0.0.1054): altura do card
-              (min-h-[230px]) e letras da v0.0.1053 mantidas; só a disposição muda.
-              auto-rows-fr: cada linha de 2 cards recebe a mesma fatia da altura
-              disponível da viewport; com mais linhas do que cabe, a tela rola. */}
+          {/* Subitens em DUAS COLUNAS (grade 2 colunas — v0.0.1054): cards −50% de
+              altura (min-h-[115px], py-3, sem flex-1/auto-rows-fr para não esticar);
+              letras, ícones e quebra de título em 2 linhas (v0.0.1055) mantidos.
+              Sem esticamento: cada linha tem a altura do conteúdo (min 115px). */}
           {safeBlockHeaderInfo.isGrid ? (
-            <div className="grid grid-cols-2 gap-2.5 auto-rows-fr flex-1 pt-1">
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
               {safeBlockHeaderInfo.cards.map((card) => renderGridCard(card))}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 auto-rows-fr flex-1 pt-1">
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
               {safeBlockHeaderInfo.cards.map((card) => renderVerticalCard(card))}
             </div>
           )}
@@ -1279,7 +1279,7 @@ export default function MobileMenuPage() {
           {canAccessModule('dashboard') && (
             <Link
               to="/dashboard"
-              className="w-full min-h-[172px] flex-1 px-6 py-8 rounded-xl border border-teal-500/50 bg-gradient-to-r from-teal-950/80 via-slate-800 to-slate-900 text-white flex items-center justify-between gap-4 shadow-sm hover:border-teal-400 active:scale-[0.99] transition-all"
+              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-teal-500/50 bg-gradient-to-r from-teal-950/80 via-slate-800 to-slate-900 text-white flex items-center justify-between gap-4 shadow-sm hover:border-teal-400 active:scale-[0.99] transition-all"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
@@ -1305,7 +1305,7 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('administrativo')}
-              className="w-full min-h-[172px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
@@ -1336,7 +1336,7 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('comercial')}
-              className="w-full min-h-[172px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-sky-500/20 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
@@ -1363,7 +1363,7 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('operacional')}
-              className="w-full min-h-[172px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shrink-0">
@@ -1386,7 +1386,7 @@ export default function MobileMenuPage() {
           {canAccessModule('clientes') && (
             <Link
               to="/clientes"
-              className="w-full min-h-[172px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all"
+              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-indigo-500/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
@@ -1411,7 +1411,7 @@ export default function MobileMenuPage() {
             <button
               type="button"
               onClick={() => openBlock('configuracoes')}
-              className="w-full min-h-[172px] flex-1 px-6 py-8 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
+              className="w-full min-h-[120px] px-6 py-5 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-4 shadow-sm active:scale-[0.99] transition-all text-left"
             >
               <div className="flex items-center gap-5 min-w-0">
                 <div className="h-20 w-20 rounded-xl bg-slate-700/60 border border-slate-600 text-slate-300 flex items-center justify-center shrink-0">
