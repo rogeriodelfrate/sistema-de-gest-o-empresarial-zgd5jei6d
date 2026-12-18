@@ -1512,7 +1512,53 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           100,
       ) / 100
     const totalProdutos = itensProdutos.reduce((acc, it) => acc + it.subtotal, 0)
-    const totalServicos = itensServicos.reduce((acc, it) => acc + it.subtotal, 0)
+    // DESCONTO FISCAL EM CAMPO PRÓPRIO (v0.0.1077, NFS-e): desde v0.0.1073 os
+    // itens gravam subtotal CHEIO + valor_desconto separado. O total de serviços
+    // da NFS-e passa a ser LÍQUIDO (cheio − soma dos descontos dos itens); para
+    // itens sem valor_desconto o desconto é 0 e nada muda. Lado NF-e intocado.
+    const somaCheiaSrvTotal = itensServicos.reduce((acc, it) => acc + it.subtotal, 0)
+    const descontoSrvTotal =
+      Math.round(
+        itensServicos.reduce((acc, it) => acc + (Number(it.valor_desconto) || 0), 0) * 100,
+      ) / 100
+    // GUARDA FAIL-FAST (v0.0.1077): cheio − desconto nunca pode ser negativo
+    // (dados dessincronizados) — erro 400 ANTES de qualquer chamada ao provedor.
+    if (somaCheiaSrvTotal - descontoSrvTotal < -0.02) {
+      console.error(
+        '[route_provider_emit][DESCONTO][GUARDA] soma cheia dos serviços (R$ ' +
+          somaCheiaSrvTotal.toFixed(2) +
+          ') é MENOR que a soma dos valor_desconto dos itens (R$ ' +
+          descontoSrvTotal.toFixed(2) +
+          ') — emissão bloqueada antes do provedor.',
+      )
+      return e.json(400, {
+        ok: false,
+        error:
+          'Itens de serviço com desconto maior que o valor cheio (R$ ' +
+          somaCheiaSrvTotal.toFixed(2) +
+          ' < R$ ' +
+          descontoSrvTotal.toFixed(2) +
+          '). Corrija os itens da fatura antes de emitir.',
+      })
+    }
+    const totalServicos = Math.round((somaCheiaSrvTotal - descontoSrvTotal) * 100) / 100
+    // CÓPIA LÍQUIDA só para a verificação prévia (CERBERA compara soma dos itens
+    // x total da nota): itensServicos permanece CHEIO — é a fonte do desconto
+    // incondicionado dentro de emitirNfseFocus (v0.0.1076, intocado).
+    var __itensSrvPreFlight = itensServicos
+    if (descontoSrvTotal > 0) {
+      __itensSrvPreFlight = []
+      for (var ipfIdx = 0; ipfIdx < itensServicos.length; ipfIdx++) {
+        var itPfBase = itensServicos[ipfIdx]
+        var itPfLiquido = {}
+        for (var kPf in itPfBase) itPfLiquido[kPf] = itPfBase[kPf]
+        itPfLiquido.subtotal =
+          Math.round(
+            ((Number(itPfBase.subtotal) || 0) - (Number(itPfBase.valor_desconto) || 0)) * 100,
+          ) / 100
+        __itensSrvPreFlight.push(itPfLiquido)
+      }
+    }
     // Total da NF-e de materiais = itens + frete (frete via campo próprio)
     const totalNfeComFrete =
       Math.round((totalProdutos + (globalThis.__freteNfeValorEmit || 0)) * 100) / 100
@@ -1557,7 +1603,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           ordemChaves.push(chaveA)
         }
         porChave[chaveA].itens.push(itens[iA])
-        porChave[chaveA].total += Number(itens[iA] && itens[iA].subtotal) || 0
+        // v0.0.1077: total do grupo LÍQUIDO (subtotal cheio − valor_desconto do
+        // item) — os grupos precisam conciliar com o total líquido da fatura.
+        porChave[chaveA].total +=
+          (Number(itens[iA] && itens[iA].subtotal) || 0) -
+          (Number(itens[iA] && itens[iA].valor_desconto) || 0)
       }
       const gruposA = []
       for (let gA = 0; gA < ordemChaves.length; gA++) {
@@ -1905,7 +1955,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         tipoNota: 'nfse',
         rota: 'route_provider_emit/transmissao-nfse',
         faturaNumero: invoice.getString('numero'),
-        itens: itensServicos,
+        itens: __itensSrvPreFlight,
         totalNota: totalServicos,
         faturaInteira: !hasAmbos && !(Number(invoice.getFloat('valor_frete')) > 0),
         valorFatura: Number(invoice.getFloat('valor')) || 0,
@@ -4703,8 +4753,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         const gSrv2 = gruposSrv[gi2]
         if (!gSrv2.itens || gSrv2.itens.length === 0) continue
         const refGrupo2 = invoice.id + '_SRV_LC' + String(gi2 + 1)
+        // v0.0.1077: valor LÍQUIDO do grupo (cheio − soma dos valor_desconto)
         const valGrupo2 = gSrv2.itens.reduce(function (acc, itG) {
-          return acc + (Number(itG.subtotal) || 0)
+          return acc + (Number(itG.subtotal) || 0) - (Number(itG.valor_desconto) || 0)
         }, 0)
         let rGrupo2 = null
         try {
@@ -5117,9 +5168,18 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
 
     const valorCalculadoItens = itensPayloadFinal.reduce((acc, it) => acc + (it.subtotal || 0), 0)
+    // v0.0.1077 (NFS-e): itens CHEIO + valor_desconto → total LÍQUIDO da nota
+    // (desconto incondicionado sai da diferença dentro de emitirNfseFocus).
+    // Lado NF-e intocado: continua com o total cheio (+ frete); o vDesc por item
+    // é distribuído dentro de emitirNfeFocus (v0.0.1076).
+    const descontoItensFinal = isServico
+      ? Math.round(
+          itensPayloadFinal.reduce((acc, it) => acc + (Number(it.valor_desconto) || 0), 0) * 100,
+        ) / 100
+      : 0
     let valorNotaFinal = isServico
       ? valorCalculadoItens > 0
-        ? valorCalculadoItens
+        ? Math.round((valorCalculadoItens - descontoItensFinal) * 100) / 100
         : invoice.getFloat('valor_servicos') || invoice.getFloat('valor') || 0
       : valorCalculadoItens > 0
         ? valorCalculadoItens
