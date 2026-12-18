@@ -1698,8 +1698,10 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         Math.round((vCheiaMae - (valorProdutosIntegral - freteEfetivoCalcRef)) * 100) / 100
       const descontoItensSrv = Math.round((vCheiaSrv - valorServicosIntegral) * 100) / 100
       maeInv.set('desconto_itens', descontoItensMae > 0 ? descontoItensMae : 0)
-      if (isMista && filhaSrv)
-        filhaSrv.set('desconto_itens', descontoItensSrv > 0 ? descontoItensSrv : 0)
+      // (v0.0.1074) set de desconto_itens da FILHA era feito aqui com filhaSrv ainda
+      // não declarada (TDZ/ReferenceError quebrava TODO aceite com fatura). O set
+      // equivalente existe no bloco de criação da filha (logo abaixo, junto dos
+      // demais campos) — aqui é apenas a MÃE.
       if (valorProdutosIntegral > 0) maeInv.set('status_produto', 'Pendente')
       if (valorServicosIntegral > 0) maeInv.set('status_servico', 'Pendente')
       maeInv.set('custo_total', 0)
