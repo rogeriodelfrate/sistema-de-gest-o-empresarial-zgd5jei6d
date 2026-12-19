@@ -2147,6 +2147,30 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // continua JAMAIS regrindo o contador, piso 1630 intacto).
       // =========================================================================
       let rpsReservado = Number(nfseNumberingInfo.usedRpsNumero) || 1
+      // TRAVA DE FAIXA (v0.0.1096 — lib_rps_faixa_guard): candidato em 1590-1699
+      // (zona de aproximação da faixa 1600-1699 queimada) salta para 1700.
+      try {
+        var __guardRpsEmit0 = null
+        try {
+          __guardRpsEmit0 = require(__hooks + '/lib_rps_faixa_guard.js')
+        } catch (errReqGuardEmit0) {}
+        if (!__guardRpsEmit0 && typeof globalThis !== 'undefined') {
+          __guardRpsEmit0 = globalThis.__rpsFaixaGuard
+        }
+        if (__guardRpsEmit0 && __guardRpsEmit0.aplicarTravaFaixaRps) {
+          var resGuardEmit0 = __guardRpsEmit0.aplicarTravaFaixaRps($app, rpsReservado)
+          if (resGuardEmit0 && resGuardEmit0.numero > 0) rpsReservado = resGuardEmit0.numero
+        }
+      } catch (errGuardFaixaEmit0) {
+        console.warn(
+          '[RPS_FAIXA_GUARD] (manual/pré) falha nao-bloqueante: ' +
+            String(
+              errGuardFaixaEmit0 && errGuardFaixaEmit0.message
+                ? errGuardFaixaEmit0.message
+                : errGuardFaixaEmit0,
+            ),
+        )
+      }
       // PISO LOCAL (v0.0.901 — RPS ÚNICO, causa raiz [E0014] REC-099/REC-117_SRV):
       // maior numero_rps JÁ GRAVADO em invoices (qualquer estado, incluindo
       // canceladas/rejeitadas) + 1. Sem isto, uma rota cuja reserva própria falhou
@@ -2168,6 +2192,32 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
         if (pisoLocalRpe + 1 > rpsReservado) rpsReservado = pisoLocalRpe + 1
         if (!(rpsReservado > 1629)) rpsReservado = 1630
+        // TRAVA DE FAIXA (v0.0.1096 — lib_rps_faixa_guard): a faixa 1600-1699 foi
+        // queimada no provedor (Portal Nacional iniciou 11/2026 e zerou a sequência).
+        // Candidato em 1590-1699 salta para 1700 (grava o salto em fiscal_settings).
+        // Carga INLINE da lib no callback (padrão JSVM v0.0.942) com fallback globalThis.
+        try {
+          let __guardRpsEmit = null
+          try {
+            __guardRpsEmit = require(__hooks + '/lib_rps_faixa_guard.js')
+          } catch (errReqGuardEmit) {}
+          if (!__guardRpsEmit && typeof globalThis !== 'undefined') {
+            __guardRpsEmit = globalThis.__rpsFaixaGuard
+          }
+          if (__guardRpsEmit && __guardRpsEmit.aplicarTravaFaixaRps) {
+            const resGuardEmit = __guardRpsEmit.aplicarTravaFaixaRps($app, rpsReservado)
+            if (resGuardEmit && resGuardEmit.numero > 0) rpsReservado = resGuardEmit.numero
+          }
+        } catch (errGuardFaixaEmit) {
+          console.warn(
+            '[RPS_FAIXA_GUARD] (manual) falha nao-bloqueante: ' +
+              String(
+                errGuardFaixaEmit && errGuardFaixaEmit.message
+                  ? errGuardFaixaEmit.message
+                  : errGuardFaixaEmit,
+              ),
+          )
+        }
       } catch (errPisoRpe) {
         console.warn(
           '[PROVA_NUMERACAO] (manual) falha ao calcular piso local (segue com o contador): ' +
@@ -2179,6 +2229,32 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         if (fsReserva) {
           const atualReserva = fsReserva.getInt('proximo_numero_nfse') || 0
           rpsReservado = Math.max(atualReserva, rpsReservado, 1630)
+          // TRAVA DE FAIXA (v0.0.1096) aplicada ao RESERVAR: no banco, o contador
+          // ainda pode estar em 1610 (piso 94 + faixa queimada) — o max() acima
+          // promove isso a rpsReservado=1610 e gravaria 1611, herdando a faixa
+          // queimada. Guarda ANTES da gravação: candidato em 1590-1699 -> 1700.
+          try {
+            let __guardRpsEmit2 = null
+            try {
+              __guardRpsEmit2 = require(__hooks + '/lib_rps_faixa_guard.js')
+            } catch (errReqGuardEmit2) {}
+            if (!__guardRpsEmit2 && typeof globalThis !== 'undefined') {
+              __guardRpsEmit2 = globalThis.__rpsFaixaGuard
+            }
+            if (__guardRpsEmit2 && __guardRpsEmit2.aplicarTravaFaixaRps) {
+              const resGuardEmit2 = __guardRpsEmit2.aplicarTravaFaixaRps($app, rpsReservado)
+              if (resGuardEmit2 && resGuardEmit2.numero > 0) rpsReservado = resGuardEmit2.numero
+            }
+          } catch (errGuardFaixaEmit2) {
+            console.warn(
+              '[RPS_FAIXA_GUARD] (manual/reserva) falha nao-bloqueante: ' +
+                String(
+                  errGuardFaixaEmit2 && errGuardFaixaEmit2.message
+                    ? errGuardFaixaEmit2.message
+                    : errGuardFaixaEmit2,
+                ),
+            )
+          }
           fsReserva.set('proximo_numero_nfse', rpsReservado + 1)
           $app.save(fsReserva)
           if (fsReserva.getInt('proximo_numero_nfse') > (fs.getInt('proximo_numero_nfse') || 0)) {
