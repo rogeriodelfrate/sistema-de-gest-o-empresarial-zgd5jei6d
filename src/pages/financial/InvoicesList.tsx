@@ -584,11 +584,16 @@ export default function InvoicesList({
       }
     }
 
-    // GUARDA FISCAL PRÉ-TRANSMISSÃO: Se envolver NF-e (produto/ambos/auto), validar IE x Contribuinte ICMS
+    // GUARDA FISCAL PRÉ-TRANSMISSÃO: validar IE x Contribuinte ICMS SOMENTE quando a
+    // fatura tem LADO DE PRODUTO (NF-e) — a guarda é de ICMS/IE e não participa da NFS-e.
+    // v0.0.1099 (REC-157): antes, finalTargetTipo 'produto'/'ambos' acionava a guarda
+    // mesmo em fatura de SERVIÇO PURO (valor_produtos=0), travando a emissão da NFS-e
+    // com "cliente possui IE mas está classificado como NÃO CONTRIBUINTE". A condição
+    // de lado de produto é a mesma que o ramo 'auto' já usava.
+    const temLadoProduto = (inv.valor_produtos || 0) > 0 || inv.tipo === 'produto'
     const vaiEmitirProduto =
-      finalTargetTipo === 'produto' ||
-      finalTargetTipo === 'ambos' ||
-      (finalTargetTipo === 'auto' && ((inv.valor_produtos || 0) > 0 || inv.tipo === 'produto'))
+      temLadoProduto &&
+      (finalTargetTipo === 'produto' || finalTargetTipo === 'ambos' || finalTargetTipo === 'auto')
 
     if (vaiEmitirProduto) {
       let clienteObj = inv.expand?.cliente
