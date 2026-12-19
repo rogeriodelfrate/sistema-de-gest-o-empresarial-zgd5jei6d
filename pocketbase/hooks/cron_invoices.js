@@ -4515,6 +4515,32 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           if (fsReservaCron) {
             const atualReservaCron = fsReservaCron.getInt('proximo_numero_nfse') || 0
             usedRpsNum = Math.max(atualReservaCron, usedRpsNum, 1630)
+            // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard): candidato em 1590-1699
+            // (zona de aproximação da faixa 1600-1699 queimada) salta para 1700, ANTES
+            // de gravar o contador e transmitir. Carga INLINE da lib no callback
+            // (padrão JSVM v0.0.942) com fallback globalThis.
+            try {
+              var __guardCron1 = null
+              try {
+                __guardCron1 = require(__hooks + '/lib_rps_faixa_guard.js')
+              } catch (errReqGuardCron1) {}
+              if (!__guardCron1 && typeof globalThis !== 'undefined') {
+                __guardCron1 = globalThis.__rpsFaixaGuard
+              }
+              if (__guardCron1 && __guardCron1.aplicarTravaFaixaRps) {
+                var resGuardCron1 = __guardCron1.aplicarTravaFaixaRps($app, usedRpsNum)
+                if (resGuardCron1 && resGuardCron1.numero > 0) usedRpsNum = resGuardCron1.numero
+              }
+            } catch (errGuardFaixaCron1) {
+              console.warn(
+                '[RPS_FAIXA_GUARD] (rotina/reserva) falha nao-bloqueante: ' +
+                  String(
+                    errGuardFaixaCron1 && errGuardFaixaCron1.message
+                      ? errGuardFaixaCron1.message
+                      : errGuardFaixaCron1,
+                  ),
+              )
+            }
             fsReservaCron.set('proximo_numero_nfse', usedRpsNum + 1)
             $app.save(fsReservaCron)
             freshFs = fsReservaCron
@@ -4938,6 +4964,31 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           let proxLivreCron = freshFs.getInt('proximo_numero_nfse') || 1
           if (proxLivreCron <= 1629) proxLivreCron = 1630
           usedRpsNum = proxLivreCron
+          // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard) na RENUMERAÇÃO automática:
+          // proxLivreCron <= 1629 vira 1630 aqui, mas o contador pode apontar para a
+          // faixa queimada 1600-1699 — candidato em 1590-1699 salta para 1700.
+          try {
+            var __guardCron2 = null
+            try {
+              __guardCron2 = require(__hooks + '/lib_rps_faixa_guard.js')
+            } catch (errReqGuardCron2) {}
+            if (!__guardCron2 && typeof globalThis !== 'undefined') {
+              __guardCron2 = globalThis.__rpsFaixaGuard
+            }
+            if (__guardCron2 && __guardCron2.aplicarTravaFaixaRps) {
+              var resGuardCron2 = __guardCron2.aplicarTravaFaixaRps($app, usedRpsNum)
+              if (resGuardCron2 && resGuardCron2.numero > 0) usedRpsNum = resGuardCron2.numero
+            }
+          } catch (errGuardFaixaCron2) {
+            console.warn(
+              '[RPS_FAIXA_GUARD] (rotina/renumeracao) falha nao-bloqueante: ' +
+                String(
+                  errGuardFaixaCron2 && errGuardFaixaCron2.message
+                    ? errGuardFaixaCron2.message
+                    : errGuardFaixaCron2,
+                ),
+            )
+          }
           try {
             freshFs.set('proximo_numero_nfse', usedRpsNum + 1)
             $app.save(freshFs)
@@ -5030,6 +5081,30 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                   pisoLocalE0014Cron = vE0014Cron
               }
               usedRpsNum = Math.max(usedRpsNum, pisoLocalE0014Cron + 1, 1630)
+              // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard) no RETRY E0014:
+              // candidato em 1590-1699 salta para 1700 antes da gravação/retransmissão.
+              try {
+                var __guardCron3 = null
+                try {
+                  __guardCron3 = require(__hooks + '/lib_rps_faixa_guard.js')
+                } catch (errReqGuardCron3) {}
+                if (!__guardCron3 && typeof globalThis !== 'undefined') {
+                  __guardCron3 = globalThis.__rpsFaixaGuard
+                }
+                if (__guardCron3 && __guardCron3.aplicarTravaFaixaRps) {
+                  var resGuardCron3 = __guardCron3.aplicarTravaFaixaRps($app, usedRpsNum)
+                  if (resGuardCron3 && resGuardCron3.numero > 0) usedRpsNum = resGuardCron3.numero
+                }
+              } catch (errGuardFaixaCron3) {
+                console.warn(
+                  '[RPS_FAIXA_GUARD] (rotina/retry E0014) falha nao-bloqueante: ' +
+                    String(
+                      errGuardFaixaCron3 && errGuardFaixaCron3.message
+                        ? errGuardFaixaCron3.message
+                        : errGuardFaixaCron3,
+                    ),
+                )
+              }
               fsReE0014Cron.set('proximo_numero_nfse', usedRpsNum + 1)
               $app.save(fsReE0014Cron)
               freshFs = fsReE0014Cron

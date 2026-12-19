@@ -1410,6 +1410,35 @@ routerAdd(
           proxRps = maxRpsLocal + 1
           fonteRps = 'piso local (maior numero_rps gravado em invoices, qualquer estado) + 1'
         }
+        // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard): candidato em 1590-1699
+        // (zona de aproximação da faixa 1600-1699 queimada) salta para 1700, ANTES
+        // de reservar o contador e montar o payload. Carga INLINE da lib no callback
+        // (padrão JSVM v0.0.942) com fallback globalThis.
+        try {
+          var __guardSub1 = null
+          try {
+            __guardSub1 = require(__hooks + '/lib_rps_faixa_guard.js')
+          } catch (errReqGuardSub1) {}
+          if (!__guardSub1 && typeof globalThis !== 'undefined') {
+            __guardSub1 = globalThis.__rpsFaixaGuard
+          }
+          if (__guardSub1 && __guardSub1.aplicarTravaFaixaRps) {
+            var resGuardSub1 = __guardSub1.aplicarTravaFaixaRps($app, proxRps)
+            if (resGuardSub1 && resGuardSub1.numero > 0 && resGuardSub1.numero !== proxRps) {
+              proxRps = resGuardSub1.numero
+              fonteRps = 'trava de faixa (lib_rps_faixa_guard): salto para fora da faixa 1600-1699'
+            }
+          }
+        } catch (errGuardFaixaSub1) {
+          console.warn(
+            '[RPS_FAIXA_GUARD] (substitutiva/reserva) falha nao-bloqueante: ' +
+              String(
+                errGuardFaixaSub1 && errGuardFaixaSub1.message
+                  ? errGuardFaixaSub1.message
+                  : errGuardFaixaSub1,
+              ),
+          )
+        }
       } catch (errRpsLocal) {
         console.error(
           '[NFSE_SUBSTITUTIVA][RPS] falha ao calcular piso local: ' +
@@ -2331,6 +2360,30 @@ routerAdd(
               if (!isNaN(vE0014Sub) && vE0014Sub > pisoLocalE0014Sub) pisoLocalE0014Sub = vE0014Sub
             }
             novoRpsSub = Math.max(novoRpsSub, pisoLocalE0014Sub + 1, 1630)
+            // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard) no RETRY E0014:
+            // candidato em 1590-1699 salta para 1700 antes da gravação/retransmissão.
+            try {
+              var __guardSub2 = null
+              try {
+                __guardSub2 = require(__hooks + '/lib_rps_faixa_guard.js')
+              } catch (errReqGuardSub2) {}
+              if (!__guardSub2 && typeof globalThis !== 'undefined') {
+                __guardSub2 = globalThis.__rpsFaixaGuard
+              }
+              if (__guardSub2 && __guardSub2.aplicarTravaFaixaRps) {
+                var resGuardSub2 = __guardSub2.aplicarTravaFaixaRps($app, novoRpsSub)
+                if (resGuardSub2 && resGuardSub2.numero > 0) novoRpsSub = resGuardSub2.numero
+              }
+            } catch (errGuardFaixaSub2) {
+              console.warn(
+                '[RPS_FAIXA_GUARD] (substitutiva/retry E0014) falha nao-bloqueante: ' +
+                  String(
+                    errGuardFaixaSub2 && errGuardFaixaSub2.message
+                      ? errGuardFaixaSub2.message
+                      : errGuardFaixaSub2,
+                  ),
+              )
+            }
             fsReE0014Sub.set('proximo_numero_nfse', novoRpsSub + 1)
             $app.save(fsReE0014Sub)
           }
