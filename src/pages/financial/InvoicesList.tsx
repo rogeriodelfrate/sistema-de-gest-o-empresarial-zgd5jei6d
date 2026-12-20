@@ -211,9 +211,8 @@ export default function InvoicesList({
   const [centros, setCentros] = useState<CostCenterModel[]>([])
   // v0.0.989: herança do centro do contrato vai direto para detalheInputs no
   // handleOpenPayModal — sem estado extra aqui (era gravado e nunca lido).
-  const valorEfetivoCalculado = invoiceToPay
-    ? calcularValorEfetivo(invoiceToPay.valor || 0, detalheInputs)
-    : 0
+  // v0.0.1117: valorEfetivoCalculado/baseBaixaAtual movidos para depois de
+  // getSplitBlockStatus — a base da baixa é o LÍQUIDO (cheio − valor_desconto).
   const houveDiferenca = temDetalhamento(detalheInputs)
 
   // Modal de Emissão de Recibo
@@ -1183,6 +1182,36 @@ export default function InvoicesList({
     return Boolean(pai && isBipartidaMae(pai))
   }
 
+  // Líquido simples: cheio − desconto do cabeçalho gravado no registro
+  // (invoices.valor_desconto, fonte verdadeira — nunca recalculado da
+  // proposta). Desconto ausente/zero: devolve o cheio (exibição e
+  // comportamento idênticos aos de hoje — v0.0.1117).
+  const liquidoComDesconto = (cheio: number, descontoBruto: unknown): number => {
+    const d = Number(descontoBruto ?? 0)
+    const desc = Number.isFinite(d) && d > 0 ? Math.min(d, cheio) : 0
+    return Math.round((cheio - desc) * 100) / 100
+  }
+
+  // Líquido de um bloco NA PRÓPRIA mãe (v0.0.1117). Mãe que segura os DOIS
+  // lados: rateio proporcional ao cheio com resíduo no lado serviços (espelho
+  // de __ratearDescontoCabecalhoGrupos do backend). Lado único: desconto
+  // inteiro no lado existente. Sem desconto: devolve o cheio.
+  const liquidoBlocoMae = (inv: InvoiceModel, bloco: 'produto' | 'servico'): number => {
+    const cheio = (bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos) || 0
+    if (!(cheio > 0)) return 0
+    const d = Number((inv as any).valor_desconto ?? 0)
+    if (!(Number.isFinite(d) && d > 0)) return cheio
+    const outro = (bloco === 'produto' ? inv.valor_servicos : inv.valor_produtos) || 0
+    let desc: number
+    if (outro > 0) {
+      const descEste = Math.round(((d * cheio) / (cheio + outro)) * 100) / 100
+      desc = bloco === 'produto' ? descEste : Math.round((d - descEste) * 100) / 100
+    } else {
+      desc = d
+    }
+    return liquidoComDesconto(cheio, desc)
+  }
+
   const getSplitBlockStatus = (inv: InvoiceModel, bloco: 'produto' | 'servico') => {
     // 1. Procurar filho com fatura_pai (recebível nunca é bloco de nota;
     //    substitutiva também não — é documento fiscal próprio, não bloco da mãe)
@@ -1204,12 +1233,21 @@ export default function InvoicesList({
         st !== 'Cancelada' &&
         dtVenc &&
         dtVenc < new Date().toISOString().slice(0, 10)
+      const valorCheio =
+        child.valor || (bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos) || 0
+      // LÍQUIDO do bloco (v0.0.1117): mãe e filha de desdobramento carregam a
+      // parte do desconto no PRÓPRIO registro — lê o campo gravado de quem tem
+      // o valor; fallback sem child.valor usa o rateio da mãe.
+      const valorLiquidoBloco = child.valor
+        ? liquidoComDesconto(valorCheio, (child as any).valor_desconto)
+        : liquidoBlocoMae(inv, bloco)
       return {
         status: isVencida ? 'Vencida' : st,
         isPago: st === 'Paga',
         dataVencimento: dtVenc,
         dataPagamento: (child as any).data_pagamento || child.updated?.slice(0, 10),
-        valor: child.valor || (bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos) || 0,
+        valor: valorCheio,
+        valorLiquido: valorLiquidoBloco,
         childRecord: child,
       }
     }
@@ -1244,9 +1282,32 @@ export default function InvoicesList({
       dataVencimento: dataVenc,
       dataPagamento: dataPag,
       valor: valorGravado,
+      valorLiquido: liquidoBlocoMae(inv, bloco),
       childRecord: null,
     }
   }
+
+  // Base da baixa/quitação (v0.0.1117): o cliente deve o LÍQUIDO. Fatura
+  // bipartida: soma dos líquidos dos dois blocos (mãe NF-e + filha NFS-e de
+  // desdobramento). Demais faturas (comum, recebível): cheio −
+  // invoices.valor_desconto do próprio registro. Fonte única: campo gravado —
+  // nunca recalculado da proposta. Sem desconto: liquido === cheio.
+  const baseBaixa = (inv: InvoiceModel): { cheio: number; liquido: number } => {
+    if (isBipartidaMae(inv)) {
+      const p = getSplitBlockStatus(inv, 'produto')
+      const s = getSplitBlockStatus(inv, 'servico')
+      const cheio = Math.round(((p?.valor ?? 0) + (s?.valor ?? 0)) * 100) / 100
+      const liquido = Math.round(((p?.valorLiquido ?? 0) + (s?.valorLiquido ?? 0)) * 100) / 100
+      if (cheio > 0) return { cheio, liquido }
+    }
+    const cheio = Math.round((inv.valor || 0) * 100) / 100
+    return { cheio, liquido: liquidoComDesconto(cheio, (inv as any).valor_desconto) }
+  }
+
+  const baseBaixaAtual = invoiceToPay ? baseBaixa(invoiceToPay) : { cheio: 0, liquido: 0 }
+  const valorEfetivoCalculado = invoiceToPay
+    ? calcularValorEfetivo(baseBaixaAtual.liquido, detalheInputs)
+    : 0
 
   // Abertura do modal de baixa para bloco bipartido
   const handleOpenBlockPaymentModal = (inv: InvoiceModel, bloco: 'produto' | 'servico') => {
@@ -1301,8 +1362,8 @@ export default function InvoicesList({
           novo_status: newChildStatus,
           motivo:
             action === 'baixar'
-              ? `Pagamento confirmado ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)}`
-              : `Estorno de baixa ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)}`,
+              ? `Pagamento confirmado ${labelBloco} — ${formatCurrency(currentBlockInfo.valorLiquido)}`
+              : `Estorno de baixa ${labelBloco} — ${formatCurrency(currentBlockInfo.valorLiquido)}`,
         })
 
         const childUpdatePayload: any = {
@@ -1339,8 +1400,8 @@ export default function InvoicesList({
         novo_status: newMaeStatus,
         motivo:
           action === 'baixar'
-            ? `Pagamento confirmado ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)} (${thisWillBePaid && otherIsPaid ? 'Fatura quitada 2/2' : '1/2 pago'})`
-            : `Estorno de recebimento ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)}`,
+            ? `Pagamento confirmado ${labelBloco} — ${formatCurrency(currentBlockInfo.valorLiquido)} (${thisWillBePaid && otherIsPaid ? 'Fatura quitada 2/2' : '1/2 pago'})`
+            : `Estorno de recebimento ${labelBloco} — ${formatCurrency(currentBlockInfo.valorLiquido)}`,
       })
 
       const maeUpdatePayload: any = {
@@ -1440,7 +1501,10 @@ export default function InvoicesList({
       const temDetalhe = temDetalhamento(detalheInputs)
       let detalhe: PagamentoDetalhe | null = null
       if (temDetalhe) {
-        detalhe = montarDetalhe(inv, detalheInputs, {
+        // Base do detalhe = LÍQUIDO (cheio − valor_desconto do cabeçalho,
+        // v0.0.1117): valor_emissao/valor_efetivo gravados são o que o cliente
+        // realmente deve.
+        detalhe = montarDetalhe({ valor: baseBaixa(inv).liquido }, detalheInputs, {
           id: user?.id,
           nome: user?.name || user?.email,
         })
@@ -3631,7 +3695,7 @@ export default function InvoicesList({
                                         className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
                                       >
                                         <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
-                                        Mat. Pago ({formatCurrency(pInf.valor)}) — Estornar
+                                        Mat. Pago ({formatCurrency(pInf.valorLiquido)}) — Estornar
                                       </Button>
                                     ) : (
                                       <Button
@@ -3643,7 +3707,7 @@ export default function InvoicesList({
                                         className="h-6 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
                                       >
                                         <CheckCircle className="h-3 w-3 mr-1 text-amber-700" />
-                                        Baixar Materiais (NF-e): {formatCurrency(pInf.valor)}
+                                        Baixar Materiais (NF-e): {formatCurrency(pInf.valorLiquido)}
                                       </Button>
                                     ))}
                                 </div>
@@ -3663,7 +3727,7 @@ export default function InvoicesList({
                                         className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
                                       >
                                         <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
-                                        Serv. Pago ({formatCurrency(sInf.valor)}) — Estornar
+                                        Serv. Pago ({formatCurrency(sInf.valorLiquido)}) — Estornar
                                       </Button>
                                     ) : (
                                       <Button
@@ -3675,7 +3739,7 @@ export default function InvoicesList({
                                         className="h-6 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
                                       >
                                         <CheckCircle className="h-3 w-3 mr-1 text-blue-700" />
-                                        Baixar Serviços (NFS-e): {formatCurrency(sInf.valor)}
+                                        Baixar Serviços (NFS-e): {formatCurrency(sInf.valorLiquido)}
                                       </Button>
                                     ))}
                                 </div>
@@ -3692,7 +3756,21 @@ export default function InvoicesList({
                                       className="text-[10px] text-slate-500 hover:text-emerald-700 underline pr-1"
                                       title="Quitar ambos os blocos simultaneamente com seleção de carteira"
                                     >
-                                      Quitar Ambos de uma vez
+                                      {(() => {
+                                        const cheioTot =
+                                          Math.round(
+                                            ((pInf?.valor ?? 0) + (sInf?.valor ?? 0)) * 100,
+                                          ) / 100
+                                        const liqTot =
+                                          Math.round(
+                                            ((pInf?.valorLiquido ?? 0) +
+                                              (sInf?.valorLiquido ?? 0)) *
+                                              100,
+                                          ) / 100
+                                        return liqTot !== cheioTot
+                                          ? `Quitar Ambos de uma vez (líquido: ${formatCurrency(liqTot)})`
+                                          : 'Quitar Ambos de uma vez'
+                                      })()}
                                     </button>
                                   )}
                               </div>
@@ -4429,9 +4507,25 @@ export default function InvoicesList({
               <div className="flex justify-between">
                 <span className="text-slate-500">Valor Total:</span>
                 <span className="font-bold text-slate-900 font-mono">
-                  {formatCurrency(invoiceToPay?.valor)}
+                  {formatCurrency(baseBaixaAtual.cheio)}
                 </span>
               </div>
+              {baseBaixaAtual.cheio - baseBaixaAtual.liquido > 0 && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Desconto do cabeçalho:</span>
+                    <span className="font-semibold text-rose-700 font-mono">
+                      - {formatCurrency(baseBaixaAtual.cheio - baseBaixaAtual.liquido)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Valor líquido a receber:</span>
+                    <span className="font-bold text-emerald-800 font-mono">
+                      {formatCurrency(baseBaixaAtual.liquido)}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Detalhamento do pagamento (v0.0.981) — emissão + acréscimos − retenções.
@@ -4444,9 +4538,13 @@ export default function InvoicesList({
                 </div>
 
                 <div className="flex justify-between items-center">
-                  <span className="text-slate-600">Valor da emissão</span>
+                  <span className="text-slate-600">
+                    {baseBaixaAtual.liquido !== baseBaixaAtual.cheio
+                      ? 'Valor da emissão (líquido)'
+                      : 'Valor da emissão'}
+                  </span>
                   <span className="font-mono font-semibold text-slate-900">
-                    {formatCurrency(invoiceToPay.valor || 0)}
+                    {formatCurrency(baseBaixaAtual.liquido)}
                   </span>
                 </div>
 
@@ -4661,16 +4759,35 @@ export default function InvoicesList({
                   {invoiceForBlockPay?.expand?.cliente?.nome_razao || '-'}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Valor do Bloco:</span>
-                <span className="font-bold text-slate-900 font-mono">
-                  {formatCurrency(
-                    blockPayTipo === 'produto'
-                      ? invoiceForBlockPay?.valor_produtos || 0
-                      : invoiceForBlockPay?.valor_servicos || 0,
-                  )}
-                </span>
-              </div>
+              {(() => {
+                const bInfo = invoiceForBlockPay
+                  ? getSplitBlockStatus(invoiceForBlockPay, blockPayTipo)
+                  : null
+                const cheioBloco =
+                  bInfo?.valor ??
+                  (blockPayTipo === 'produto'
+                    ? invoiceForBlockPay?.valor_produtos || 0
+                    : invoiceForBlockPay?.valor_servicos || 0)
+                const liquidoBloco = bInfo ? bInfo.valorLiquido : cheioBloco
+                return (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Valor do Bloco:</span>
+                      <span className="font-bold text-slate-900 font-mono">
+                        {formatCurrency(liquidoBloco)}
+                      </span>
+                    </div>
+                    {liquidoBloco !== cheioBloco && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Desconto do cabeçalho:</span>
+                        <span className="font-semibold text-rose-700 font-mono">
+                          - {formatCurrency(cheioBloco - liquidoBloco)}
+                        </span>
+                      </div>
+                    )}
+                  </>
+                )
+              })()}
             </div>
 
             <div className="space-y-1.5">

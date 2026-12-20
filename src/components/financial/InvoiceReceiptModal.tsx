@@ -42,7 +42,16 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
   // Detalhamento do pagamento (v0.0.981): composição quando houve diferença
   const detalhe = lerDetalhe(invoice)
   const temDiferenca = detalhe ? detalheTemDiferenca(detalhe) : false
-  const valorRecebido = detalhe && temDiferenca ? detalhe.valor_efetivo : invoice?.valor || 0
+  // v0.0.1117: sem detalhamento, o recebido é o LÍQUIDO (cheio −
+  // invoices.valor_desconto do cabeçalho, fonte verdadeira) — mesmo valor
+  // usado na baixa. Sem desconto: idêntico ao cheio de antes.
+  const cheio = invoice?.valor || 0
+  const dCab = Number((invoice as any)?.valor_desconto ?? 0)
+  const liquidoCabecalho =
+    Number.isFinite(dCab) && dCab > 0
+      ? Math.round((cheio - Math.min(dCab, cheio)) * 100) / 100
+      : cheio
+  const valorRecebido = detalhe && temDiferenca ? detalhe.valor_efetivo : liquidoCabecalho
   const linhasComposicao: Array<{ rotulo: string; valor: number; sinal: '+' | '-' }> = []
   if (detalhe && temDiferenca) {
     const { multa, juros_mora, outras_taxas } = detalhe.acrescimos
