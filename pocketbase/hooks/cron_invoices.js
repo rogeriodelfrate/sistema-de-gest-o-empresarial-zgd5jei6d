@@ -1034,6 +1034,67 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     const invoicesCol = $app.findCollectionByNameOrId('invoices')
     const invoiceItemsCol = $app.findCollectionByNameOrId('invoice_items')
 
+    // =========================================================================
+    // FONTE ÚNICA da montagem (regra permanente: tratativas financeiras na
+    // estrutura TODA) — o cron passa a classificar lados e distribuir desconto
+    // pela MESMA lib do aceite e do frontend (lib_invoice_document_assembly.js,
+    // espelho de src/services/invoiceDocumentAssembly.ts). Carregamento INLINE
+    // no callback (JSVM: handler não vê globais top-level de outros arquivos —
+    // padrão prova v0.0.942), require do arquivo local do pb_hooks com fallback
+    // globalThis, nunca null-silencioso. Mesmo padrão do caminho de emissão
+    // manual já convertido.
+    // =========================================================================
+    let libAssemblyCron = null
+    try {
+      if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+        libAssemblyCron = require(__hooks + '/lib_invoice_document_assembly.js') || null
+      }
+    } catch (errLibAsmCron) {
+      console.warn(
+        '[CRON_LIB] require lib_invoice_document_assembly indisponível: ' + String(errLibAsmCron),
+      )
+    }
+    if (!libAssemblyCron) {
+      libAssemblyCron =
+        (typeof globalThis !== 'undefined' && globalThis.__libInvoiceDocumentAssembly) || null
+    }
+    if (!libAssemblyCron) {
+      console.error(
+        '[CRON_LIB] lib_invoice_document_assembly NÃO carregada — montagem usaria classificação local de contingência (regra anterior do cron).',
+      )
+    }
+    // Classificação do LADO (serviço/produto) de um item — lib compartilhada.
+    // Contingência (lib ausente): reproduz EXATAMENTE os filtros anteriores do
+    // cron (tipo_item/tipo === 'servico' | 'produto'; outro valor fica fora dos
+    // dois blocos, como antes).
+    const cronClassificarLado = function (it) {
+      const subIt = Number(it && it.subtotal) || 0
+      if (libAssemblyCron && typeof libAssemblyCron.calcClassificacao === 'function') {
+        const rLado = libAssemblyCron.calcClassificacao(it, [])
+        return { lado: rLado && rLado.lado ? rLado.lado : 'produto', subtotal: subIt }
+      }
+      const tLado = String((it && (it.tipo_item || it.tipo)) || '')
+        .toLowerCase()
+        .trim()
+      if (tLado === 'servico') return { lado: 'servico', subtotal: subIt }
+      if (tLado === 'produto') return { lado: 'produto', subtotal: subIt }
+      return { lado: 'outro', subtotal: subIt }
+    }
+    // Distribuição de desconto por item do bloco — SEMPRE pela lib. Contrato não
+    // tem desconto de proposta: desconto dos blocos = 0 por construção (no-op que
+    // mantém o caminho ÚNICO; os itens saem intactos, subtotal cheio).
+    const cronDistribuirDesconto = function (itens) {
+      if (
+        libAssemblyCron &&
+        typeof libAssemblyCron.distribuirDescontoPorBloco === 'function' &&
+        Array.isArray(itens) &&
+        itens.length > 0
+      ) {
+        return libAssemblyCron.distribuirDescontoPorBloco(itens, cronClassificarLado, 0, 0, 0, 0)
+      }
+      return itens
+    }
+
     for (let i = 0; i < contracts.length; i++) {
       const contract = contracts[i]
       const cNum = contract.getString('numero') || contract.id
@@ -1366,12 +1427,20 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         const contractItems = (validation.items || []).filter(
           (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
         )
-        let serviceItems = contractItems.filter(
-          (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
-        )
-        let productItems = contractItems.filter(
-          (it) => it && (it.tipo_item === 'produto' || it.tipo === 'produto'),
-        )
+        // FONTE ÚNICA: lado de cada item vem da lib compartilhada
+        // (calcClassificacao — espelho de invoiceDocumentAssembly.ts), mesma regra
+        // do aceite e do frontend. Para itens normalizados do contrato (tipo_item
+        // sempre 'servico'/'produto', e produto só chega aqui com NCM — a
+        // validação bloqueia o resto) o resultado é idêntico ao filtro anterior.
+        let serviceItems = []
+        let productItems = []
+        for (let ciIdx = 0; ciIdx < contractItems.length; ciIdx++) {
+          const itCi = contractItems[ciIdx]
+          if (!itCi) continue
+          const ladoCi = cronClassificarLado(itCi).lado
+          if (ladoCi === 'servico') serviceItems.push(itCi)
+          else if (ladoCi === 'produto') productItems.push(itCi)
+        }
 
         if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
           if (contract.getString('documento_fiscal_tipo') === 'nfe') {
@@ -1544,6 +1613,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
       for (let g = 0; g < groupsToCreate.length; g++) {
         const grp = groupsToCreate[g]
+        // FONTE ÚNICA: todo grupo de montagem (normal, -SRV/-PRD, encerramento)
+        // passa pela lib para o desconto por item — zero por construção em
+        // contrato, logo no-op, mas garante caminho único com os demais.
+        grp.items = cronDistribuirDesconto(grp.items || [])
         const nextRecNum = getNextRecInvoiceNumber()
 
         const inv = new Record(invoicesCol)
@@ -1614,6 +1687,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           invItem.set('quantidade', qtd)
           invItem.set('preco_unitario', precoUnit)
           invItem.set('subtotal', subtotal)
+          // FONTE ÚNICA: desconto por item nasce da lib (contrato = zero por
+          // construção) — subtotal cheio + valor_desconto 0, igual aos demais
+          // caminhos de geração de documento.
+          invItem.set('valor_desconto', Number(it.valor_desconto) || 0)
           if (it.produtoId) invItem.set('produto', it.produtoId)
           if (it.ncm) invItem.set('ncm', it.ncm)
           if (it.cfop) invItem.set('cfop', it.cfop)
