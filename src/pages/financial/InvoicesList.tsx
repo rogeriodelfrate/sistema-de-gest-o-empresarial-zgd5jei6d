@@ -750,12 +750,19 @@ export default function InvoicesList({
       }
     }
 
-    // Bloqueio de emissão manual sem itens: verificar se a fatura possui linhas de invoice_items
+    // Bloqueio de emissão manual sem itens: verificar se a fatura possui linhas de invoice_items.
+    // EXCEÇÃO (par bipartido CON-023): fatura-filha desdobrada_servico — os itens podem estar
+    // registrados sob a fatura-mãe; a filha carrega o valor do lado de serviços e precisa
+    // poder ser emitida pelo mesmo fluxo do provedor.
+    const isFilhaDesdobradaServico =
+      Boolean(inv.fatura_pai) && inv.nota_divisao === 'desdobrada_servico'
     try {
-      const itemsCount = await pb.collection('invoice_items').getList(1, 1, {
-        filter: `fatura = "${inv.id}"`,
-        $autoCancel: false,
-      })
+      const itemsCount = isFilhaDesdobradaServico
+        ? { totalItems: 1 }
+        : await pb.collection('invoice_items').getList(1, 1, {
+            filter: `fatura = "${inv.id}"`,
+            $autoCancel: false,
+          })
       if (itemsCount.totalItems === 0) {
         toast({
           title: 'Emissão Não Permitida',
@@ -3028,6 +3035,35 @@ export default function InvoicesList({
                                       const isProd = r.includes('_PRD_')
                                       const sInfo = subNotesStatus[r]
 
+                                      // v0.0.1120 FIX (par bipartido CON-023): o estado real da
+                                      // metade NFS-e de uma fatura desdobrada vive na FATURA-FILHA
+                                      // (nota_divisao 'desdobrada_servico', buscada por fatura_pai).
+                                      // O historico_status da MÃE carrega a autorização da NF-e de
+                                      // materiais e, pelo fallback (histSit), marcava a NFS-e como
+                                      // "Autorizada" sem nenhuma emissão — escondendo o fluxo de
+                                      // emissão da filha. Nunca usar campo da mãe como fonte do
+                                      // status da metade de serviços.
+                                      const filhaSrv = !isProd
+                                        ? invoices.find(
+                                            (c) =>
+                                              c.fatura_pai === inv.id &&
+                                              c.nota_divisao === 'desdobrada_servico',
+                                          )
+                                        : undefined
+                                      const filhaAutorizada = Boolean(
+                                        filhaSrv &&
+                                        (filhaSrv.numero_nfse ||
+                                          filhaSrv.status_servico === 'Autorizada' ||
+                                          filhaSrv.status_servico === 'autorizada'),
+                                      )
+                                      const filhaAguardandoEmissao = Boolean(
+                                        filhaSrv &&
+                                        !filhaAutorizada &&
+                                        !filhaSrv.numero_provedor &&
+                                        filhaSrv.status !== 'Cancelada' &&
+                                        filhaSrv.status_servico !== 'Cancelada',
+                                      )
+
                                       // Priorizar a entrada mais recente do historico_status para não exibir badge desatualizado de rejeição
                                       const latestHist =
                                         Array.isArray(inv.historico_status) &&
@@ -3048,7 +3084,7 @@ export default function InvoicesList({
                                           '',
                                       ).toLowerCase()
 
-                                      const isProcessando =
+                                      let isProcessando =
                                         sInfo?.status === 'processando_autorizacao' ||
                                         sInfo?.status === 'processando' ||
                                         histSit === 'processando_autorizacao' ||
@@ -3059,7 +3095,7 @@ export default function InvoicesList({
                                           sInfo?.status !== 'autorizado' &&
                                           sInfo?.status !== 'erro_autorizacao')
 
-                                      const isAutorizada =
+                                      let isAutorizada =
                                         !isProcessando &&
                                         (sInfo?.autorizada ||
                                           sInfo?.status === 'autorizado' ||
@@ -3073,6 +3109,16 @@ export default function InvoicesList({
                                             (inv.status_servico === 'Autorizada' ||
                                               inv.status_servico === 'autorizada' ||
                                               Boolean(inv.numero_nfse))))
+
+                                      // FONTE DA VERDADE da metade NFS-e = fatura-filha
+                                      // desdobrada_servico (via fatura_pai). O histórico da mãe
+                                      // (autorização da NF-e de materiais) NÃO autoriza a NFS-e.
+                                      if (filhaSrv) {
+                                        isAutorizada = filhaAutorizada
+                                        isProcessando =
+                                          !filhaAutorizada &&
+                                          filhaSrv.status_servico === 'processando_autorizacao'
+                                      }
 
                                       const isCancelada =
                                         !isProcessando &&
@@ -3143,11 +3189,48 @@ export default function InvoicesList({
                                               <CheckCircle className="h-2.5 w-2.5 text-emerald-600" />
                                               Autorizada
                                             </span>
+                                          ) : filhaAguardandoEmissao ? (
+                                            <span
+                                              className="text-[10px] text-amber-800 bg-amber-100 font-semibold px-1.5 py-0.5 rounded border border-amber-300"
+                                              title={`NFS-e de serviços ainda NÃO emitida — fatura-filha ${filhaSrv?.numero || 'desdobrada_servico'} aguardando emissão`}
+                                            >
+                                              Aguardando emissão
+                                            </span>
                                           ) : (
                                             <span className="text-[10px] text-slate-500 bg-white px-1 py-0.5 rounded border border-slate-200">
                                               {sInfo?.status || 'Pendente'}
                                             </span>
                                           )}
+
+                                          {/* EMITIR a NFS-e da fatura-filha (par bipartido CON-023):
+                                              quando a filha desdobrada_servico ainda não foi emitida,
+                                              oferecer aqui a emissão pelo mesmo fluxo do provedor
+                                              (prévia → /backend/v1/fiscal/emit, target 'servico'). */}
+                                          {filhaSrv &&
+                                            filhaAguardandoEmissao &&
+                                            podeEmitir &&
+                                            hasPermission('financeiro', 'editar') && (
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() =>
+                                                  handleEmitInvoice(filhaSrv, 'servico')
+                                                }
+                                                disabled={
+                                                  emittingId === inv.id ||
+                                                  emittingId === filhaSrv.id
+                                                }
+                                                className="h-5 px-1.5 text-[10px] font-bold border-blue-400 text-blue-950 bg-blue-100 hover:bg-blue-200"
+                                                title={`Emitir a NFS-e de serviços da fatura-filha ${filhaSrv.numero || ''} via Focus NFe`}
+                                              >
+                                                {emittingId === filhaSrv.id ? (
+                                                  <Loader2 className="h-2.5 w-2.5 animate-spin mr-0.5" />
+                                                ) : (
+                                                  <Receipt className="h-2.5 w-2.5 mr-0.5 text-blue-700" />
+                                                )}
+                                                Emitir NFS-e
+                                              </Button>
+                                            )}
 
                                           {/* Ações da parte: DANFE/PDF apenas se autorizada (não exibir DANFE para rejeitada) */}
                                           {isAutorizada && (
