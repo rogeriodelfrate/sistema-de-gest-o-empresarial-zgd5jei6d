@@ -1491,6 +1491,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
     }
 
+    // DESCONTO DO CABEÇALHO (modelo permanente v0.0.1111): o desconto TOTAL da
+    // fatura vive em invoices.valor_desconto (cabeçalho) e o desconto fiscal de
+    // cada lado NF-e/NFS-e sai dele, SEM rateio item a item. Itens cheios com
+    // valor_desconto residual (0 ou faturamento legado) mantêm o comportamento
+    // antigo via fallback de diferença. Fatura sem desconto: nada muda.
+    var descontoCabecalhoEmit = 0
+    try {
+      const dcRaw = invoice.get('valor_desconto')
+      descontoCabecalhoEmit = Math.round((Number(dcRaw) || 0) * 100) / 100
+    } catch (_) {
+      descontoCabecalhoEmit = 0
+    }
+
     // BLOQUEIO DE EMISSÃO SEM ITENS:
     // Nenhuma chamada ao Focus deve prosseguir quando a fatura não tiver itens
     if (itensProdutos.length === 0 && itensServicos.length === 0) {
@@ -2137,7 +2150,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // FUNÇÃO AUXILIAR DE EMISSÃO DE NFS-e NO PADRÃO NACIONAL (/v2/nfsen)
     // O Ambiente Nacional da NFS-e (SNNFSe / CNC) é obrigatório a partir de 01/11/2026
     // Substitui o endpoint municipal /v2/nfse pelo endpoint nacional /v2/nfsen da Focus NFe.
-    function emitirNfseFocus(refNota, valorTotalSrv, listaSrv) {
+    function emitirNfseFocus(refNota, valorTotalSrv, listaSrv, descontoCabecalhoSrv) {
       // =========================================================================
       // ALOCAÇÃO ATÔMICA DE RPS (fix v0.0.642 — bug REC-0056/REC-0057 com o MESMO
       // RPS 1641): o contador antigo só avançava APÓS a autorização, então duas
@@ -2554,10 +2567,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         : isOrgaoPublicoComRetencao
           ? true
           : false
+      // BASE DE CÁLCULO DO ISS = LÍQUIDO (v0.0.1111, modelo de cabeçalho): com
+      // desconto do cabeçalho a base da retenção é o líquido do lado (cheio −
+      // desconto), nunca o cheio. Sem desconto: valorTotalSrv, como antes.
+      const baseLiquidaIssSrv =
+        descontoCabecalhoSrv > 0
+          ? Math.round((valorTotalSrv - descontoCabecalhoSrv) * 100) / 100
+          : valorTotalSrv
       let aliquotaRetidaCalculada = deveReterIss ? aliquotaIssEfetiva || 2.0 : null
-      let baseCalculoRetidaCalculada = deveReterIss ? valorTotalSrv : null
+      let baseCalculoRetidaCalculada = deveReterIss ? baseLiquidaIssSrv : null
       let valorRetidoCalculado = deveReterIss
-        ? parseFloat(((valorTotalSrv * (aliquotaRetidaCalculada || 2.0)) / 100).toFixed(2))
+        ? parseFloat(((baseLiquidaIssSrv * (aliquotaRetidaCalculada || 2.0)) / 100).toFixed(2))
         : null
 
       // OVERRIDE MANUAL POR NOTA (se informado explicitamente no corpo da requisição)
@@ -2675,7 +2695,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // ISS NÃO MUDA: a base continua o LÍQUIDO (valor_servico - desconto_incondicionado),
       // exatamente como antes — nenhum imposto altera de valor.
       const somaCheiaSrvEmit = listaSrv.reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0)
-      const descCalcSrvEmit = Math.round((somaCheiaSrvEmit - valorTotalSrv) * 100) / 100
+      // FONTE PRIMÁRIA = CABEÇALHO (v0.0.1111): o desconto incondicionado sai de
+      // invoices.valor_desconto (desconto TOTAL da fatura, campo próprio do
+      // cabeçalho — modelo permanente), atribuído AO LADO SERVIÇO desta emissão.
+      // Fallback (faturamento legado sem valor_desconto no cabeçalho): diferença
+      // cheio − líquido, como antes. Fatura sem desconto: ambos os caminhos dão 0.
+      const descCabecalhoSrv =
+        Number(descontoCabecalhoSrv) > 0 ? Math.round(Number(descontoCabecalhoSrv) * 100) / 100 : 0
+      const descDiffSrvEmit = Math.round((somaCheiaSrvEmit - valorTotalSrv) * 100) / 100
+      const descCalcSrvEmit = descCabecalhoSrv > 0 ? descCabecalhoSrv : descDiffSrvEmit
       if (descCalcSrvEmit < -0.02) {
         const msgDescSrv =
           'Guarda de coerência de desconto (NFS-e): soma dos itens com valor cheio (R$ ' +
@@ -2690,13 +2718,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
       const descontoIncondNfse = descCalcSrvEmit > 0.005 ? descCalcSrvEmit : 0
       console.log(
-        '[DESCONTO][NFS-e] itens cheios R$ ' +
+        '[DESCONTO][NFS-e] fonte desconto=' +
+          (descCabecalhoSrv > 0 ? 'CABEÇALHO (valor_desconto)' : 'diferença cheio−líquido') +
+          ' | itens cheios R$ ' +
           somaCheiaSrvEmit.toFixed(2) +
           ' | líquido R$ ' +
           Number(valorTotalSrv || 0).toFixed(2) +
           ' | desconto_incondicionado R$ ' +
           descontoIncondNfse.toFixed(2) +
-          ' (ISS continua sobre o líquido)',
+          ' (ISS sobre o líquido: valor_servico CHEIO − desconto_incondicionado)',
       )
 
       // PAYLOAD PLANO OFICIAL FOCUS NFE (/v2/nfsen)
@@ -2751,7 +2781,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // sem retenção NEM o campo novo NEM valor_iss vão (E0625).
         percentual_aliquota_relativa_municipio: deveReterIss ? aliquotaIssEfetiva : undefined,
         valor_iss: deveReterIss
-          ? parseFloat(((valorTotalSrv * aliquotaIssEfetiva) / 100).toFixed(2))
+          ? parseFloat(((baseLiquidaIssSrv * aliquotaIssEfetiva) / 100).toFixed(2))
           : undefined,
         aliquota_simples: aliquotaSimplesTotal,
         // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN no leiaute
@@ -2784,7 +2814,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // Adiciona campos de retenção específicos se houver retenção ativa
       if (deveReterIss) {
         payload.aliquota_iss_retida = aliquotaRetidaCalculada || 2.0
-        payload.base_calculo_iss_retida = baseCalculoRetidaCalculada || valorTotalSrv
+        payload.base_calculo_iss_retida = baseCalculoRetidaCalculada || baseLiquidaIssSrv
         payload.valor_iss_retido =
           valorRetidoCalculado ||
           parseFloat(
