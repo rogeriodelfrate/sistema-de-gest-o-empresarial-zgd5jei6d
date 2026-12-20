@@ -100,6 +100,34 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
     return data
   }
 
+  // v0.0.1106 — LIB ÚNICA (invoiceDocumentAssembly): classificação e desconto SEMPRE
+  // pela lib espelho, nunca matemática local. require INLINE no callback (padrão
+  // v0.0.942: handlers não veem globais de outros arquivos), fallback globalThis.
+  // Indisponível => fail-closed (emissão negada, sem cópia local da regra).
+  let libA = null
+  try {
+    libA = require(`${__hooks}/lib_invoice_document_assembly.js`)
+  } catch (_) {
+    libA = null
+  }
+  if (!libA && typeof globalThis !== 'undefined' && globalThis.__libInvoiceDocumentAssembly) {
+    libA = globalThis.__libInvoiceDocumentAssembly
+  }
+  if (
+    !libA ||
+    typeof libA.calcClassificacao !== 'function' ||
+    typeof libA.distribuirDescontoPorBloco !== 'function'
+  ) {
+    console.error(
+      '[DEVOLUCAO][LIB] lib_invoice_document_assembly indisponível — devolução negada (fail-closed).',
+    )
+    return e.json(500, {
+      ok: false,
+      error:
+        'Lib única de montagem fiscal indisponível no servidor. Tente novamente; se persistir, acione o suporte.',
+    })
+  }
+
   try {
     const body = e.requestInfo().body || {}
     const invoiceId = String(body.invoice_id || '').trim()
@@ -223,12 +251,38 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
           prodRecord = $app.findFirstRecordByData('products', 'id', prodId)
         } catch (_) {}
       }
-      // Itens de serviço da fatura mista não entram na NF-e de devolução
-      const prodTipo = prodRecord ? (prodRecord.getString('tipo') || '').toLowerCase() : ''
-      const ehServico = prodTipo === 'servico' || prodTipo === 'serviço'
+      // Itens de serviço da fatura mista não entram na NF-e de devolução.
+      // v0.0.1106: classificação pela LIB ÚNICA (calcClassificacao) — mesma fonte do
+      // aceite/cron/emissão; produto consultado com os campos que a lib usa.
+      const listaProdDev = prodRecord
+        ? [
+            {
+              id: prodRecord.id,
+              tipo: prodRecord.getString('tipo') || '',
+              ncm: prodRecord.getString('ncm') || '',
+              lc116: prodRecord.getString('lc116') || '',
+              codigo_servico_municipal: prodRecord.getString('codigo_servico_municipal') || '',
+            },
+          ]
+        : []
       // NCM do CADASTRO ATUAL do produto (v0.0.893); valor congelado no item é fallback
       let ncmItem = prodRecord ? prodRecord.getString('ncm') || '' : ''
       if (!ncmItem) ncmItem = it.getString('ncm') || ''
+      const ladoItemDev = libA.calcClassificacao(
+        {
+          tipo_item: it.getString('tipo_item') || '',
+          produtoId: prodId,
+          ncm: ncmItem,
+          lc116: it.getString('lc116') || '',
+          codigo_municipal: it.getString('codigo_municipal') || '',
+          cnae: it.getString('cnae') || '',
+          codigo_emissao: it.getString('codigo_emissao') || '',
+        },
+        listaProdDev,
+      ).lado
+      const ehServico = ladoItemDev === 'servico'
+      // Desconto da ORIGINAL já distribuído pela LIB ÚNICA na emissão (valor_desconto)
+      const descOrigItemDev = it.getFloat('valor_desconto') || 0
       const nomeItem = it.getString('nome_item') || 'Item ' + (i + 1)
       const quantidadeOrig = it.getFloat('quantidade') || 0
       const precoUnit = it.getFloat('preco_unitario') || 0
@@ -266,6 +320,7 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
         preco_unitario: precoUnit,
         subtotal: round2(qtdDevolver * precoUnit),
         ncm: cleanDigits(ncmItem),
+        valor_desconto_original: descOrigItemDev,
         nao_movimenta_estoque: prodRecord ? !!prodRecord.getBool('nao_movimentar_estoque') : false,
       })
     }
@@ -301,6 +356,74 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
     if (valorTotalDev <= 0) {
       return e.json(400, { ok: false, error: 'Valor total da devolução está zerado.' })
     }
+
+    // ---- Desconto da devolução pela LIB ÚNICA (v0.0.1106) ----
+    // Total a estornar de desconto = soma do valor_desconto da ORIGINAL (distribuído
+    // pela lib na emissão) proporcional às quantidades devolvidas; a DISTRIBUIÇÃO item
+    // a item (proporcional ao subtotal, resíduo no último item) é feita pela
+    // distribuirDescontoPorBloco — MESMA função da emissão original. Devolução só tem
+    // bloco produto (serviços expurgados acima): classificar fixo em 'produto'
+    // (contrato da lib: nunca null).
+    let descDevolvidoTotal = 0
+    for (let d0 = 0; d0 < itensDevolucao.length; d0++) {
+      const itD0 = itensDevolucao[d0]
+      const qtdOrigD0 = Number(itD0.quantidade_original) || 0
+      const descOrigD0 = Number(itD0.valor_desconto_original) || 0
+      if (descOrigD0 > 0 && qtdOrigD0 > 0) {
+        descDevolvidoTotal += round2(descOrigD0 * (Number(itD0.quantidade) / qtdOrigD0))
+      }
+    }
+    descDevolvidoTotal = round2(Math.min(descDevolvidoTotal, valorTotalDev))
+    const itensComDescontoDev = libA.distribuirDescontoPorBloco(
+      itensDevolucao,
+      function (itC) {
+        return { lado: 'produto', subtotal: Number(itC.subtotal) || 0 }
+      },
+      0,
+      0,
+      descDevolvidoTotal,
+      valorTotalDev,
+    )
+    for (let d1 = 0; d1 < itensDevolucao.length; d1++) {
+      itensDevolucao[d1].valor_desconto = round2(itensComDescontoDev[d1].valor_desconto || 0)
+    }
+    let somaDescontosDev = 0
+    for (let d2 = 0; d2 < itensDevolucao.length; d2++) {
+      somaDescontosDev += Number(itensDevolucao[d2].valor_desconto) || 0
+    }
+    somaDescontosDev = round2(somaDescontosDev)
+    const valorLiquidoDev = round2(valorTotalDev - somaDescontosDev)
+
+    // ---- GUARDA vProd − vDesc (auditoria de emissão 2026-12-19, v0.0.1106) — ANTES de
+    // reservar número e pré-gravar: nenhum item com desconto negativo ou maior que o
+    // valor cheio (vProd − vDesc ≥ 0 em cada item da NF-e).
+    for (let g = 0; g < itensDevolucao.length; g++) {
+      const itG = itensDevolucao[g]
+      const vProdG = round2(Number(itG.subtotal) || 0)
+      const vDescG = round2(Number(itG.valor_desconto) || 0)
+      if (vDescG < 0 || vDescG > vProdG || round2(vProdG - vDescG) < 0) {
+        return e.json(422, {
+          ok: false,
+          error:
+            'Guarda vProd−vDesc falhou no item "' +
+            (itG.nome || 'Item') +
+            '": vProd=R$ ' +
+            vProdG.toFixed(2) +
+            ', vDesc=R$ ' +
+            vDescG.toFixed(2) +
+            '. Devolução BLOQUEADA.',
+        })
+      }
+    }
+    console.log(
+      '[DEVOLUCAO][GUARDA_VPROD_VDESC] ok — cheio=R$ ' +
+        valorTotalDev.toFixed(2) +
+        ', desconto=R$ ' +
+        somaDescontosDev.toFixed(2) +
+        ', líquido=R$ ' +
+        valorLiquidoDev.toFixed(2) +
+        ' (lib única: calcClassificacao + distribuirDescontoPorBloco)',
+    )
 
     // ---- Chave de acesso da NF-e original ----
     // 1) tentativa no banco (verificacao_json / historico_status / campos de texto da fatura)
@@ -424,8 +547,10 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
     invDev.set('data_emissao', new Date().toISOString())
     invDev.set('status', 'Rascunho')
     invDev.set('status_produto', 'Pendente')
-    invDev.set('valor', valorTotalDev)
-    invDev.set('valor_produtos', valorTotalDev)
+    invDev.set('valor', valorLiquidoDev)
+    invDev.set('valor_produtos', valorLiquidoDev)
+    // v0.0.1106: cabeçalho no padrão da fonte única (desconto_itens explícito)
+    invDev.set('desconto_itens', somaDescontosDev)
     invDev.set('provedor', 'focus_nfe')
     invDev.set('fatura_pai', invoice.id)
     invDev.set('nota_divisao', 'unica')
@@ -471,6 +596,8 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
       recItem.set('quantidade', itDev.quantidade)
       recItem.set('preco_unitario', itDev.preco_unitario)
       recItem.set('subtotal', itDev.subtotal)
+      // v0.0.1106: valor_desconto distribuído pela LIB ÚNICA (valor cheio + desconto)
+      recItem.set('valor_desconto', round2(Number(itDev.valor_desconto) || 0))
       recItem.set('ncm', itDev.ncm)
       recItem.set('cfop', cfopDevolucao)
       $app.save(recItem)
@@ -481,7 +608,9 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
         ' (id=' +
         invDev.id +
         ') criada ANTES do envio — status=Rascunho/status_produto=Pendente, valor=R$ ' +
-        valorTotalDev.toFixed(2) +
+        valorLiquidoDev.toFixed(2) +
+        ', desconto=R$ ' +
+        somaDescontosDev.toFixed(2) +
         ', itens=' +
         itensDevolucao.length,
     )
@@ -511,6 +640,7 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
         unidade_comercial: 'UN',
         unidade_tributavel: 'UN',
         valor_bruto: itP.subtotal,
+        valor_desconto: round2(Number(itP.valor_desconto) || 0),
         codigo_ncm: itP.ncm,
         inclui_no_total: 1,
         icms_origem: 0,
@@ -560,14 +690,14 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
       municipio_destinatario: cliente.getString('cidade') || 'Sao Paulo',
       uf_destinatario: ufDestinatario || 'SP',
       cep_destinatario: cleanDigits(cliente.getString('cep')),
-      valor_total: valorTotalDev,
-      valor_produtos: valorTotalDev,
+      valor_total: valorLiquidoDev,
+      valor_produtos: valorLiquidoDev,
       modalidade_frete: 9,
       informacoes_adicionais_contribuinte: infoComplementar,
       formas_pagamento: [
         {
           forma_pagamento: '90',
-          valor_pagamento: valorTotalDev,
+          valor_pagamento: valorLiquidoDev,
         },
       ],
       items: itemsNfe,
@@ -632,7 +762,7 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
         status: 'autorizado',
         invoice_id: invDev.id,
         numero: numeroFinal,
-        valor: valorTotalDev,
+        valor: valorLiquidoDev,
         message: 'Devolução AUTORIZADA pela SEFAZ. Estorno financeiro e de estoque aplicados.',
       })
     }
@@ -688,7 +818,7 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
       pendencia: true,
       invoice_id: invDev.id,
       numero: numeroFinal,
-      valor: valorTotalDev,
+      valor: valorLiquidoDev,
       message: 'Devolução enviada à SEFAZ e em processamento. Acompanhe pela consulta.',
     })
 
