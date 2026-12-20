@@ -21,12 +21,15 @@ describe('calcDescBlocoProposta', () => {
 })
 
 describe('distribuirDescontoPorBloco', () => {
-  const mk = (nome: string, subtotal: number) => ({
+  const mk = (
+    nome: string,
+    subtotal: number,
+  ): { nome: string; subtotal: number; valor_desconto: number } => ({
     nome,
     subtotal,
     valor_desconto: 0,
   })
-  const classificar = (it: { nome: string; subtotal: number }) => ({
+  const classificar = (it: { nome: string; subtotal: number; valor_desconto?: number }) => ({
     lado: (it.nome.startsWith('S') ? 'servico' : 'produto') as 'servico' | 'produto',
     subtotal: it.subtotal,
   })

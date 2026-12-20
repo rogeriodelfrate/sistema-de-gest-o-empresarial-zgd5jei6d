@@ -1264,7 +1264,9 @@ export default function InvoiceForm() {
           preco_unitario: it.preco || 0,
           custo_unitario: it.custo || 0,
           subtotal: it.subtotal || 0,
-          valor_desconto: descPorIdx.get(idx) ?? Number(it.valor_desconto) ?? 0,
+          valor_desconto: descPorIdx.has(idx)
+            ? (descPorIdx.get(idx) as number)
+            : Number(it.valor_desconto) || 0,
           // Se for serviço, NUNCA grava NCM/CFOP
           ncm: isSrv ? null : sanitizeText(it.ncm),
           cfop: isSrv ? null : sanitizeText(it.cfop),

@@ -21,6 +21,55 @@ export interface ItemClassificado {
   subtotal: number
 }
 
+/** FONTE ÚNICA de classificação lado fiscal de um item (produto × serviço).
+ * Mesma matemática usada no aceite (financialReceivablesService) e na emissão:
+ * tipo_item 'servico', tipo do produto 'serviço/servico', ou item sem NCM mas
+ * com campos de prefeitura/LC116. Um item de frete NÃO é classificado aqui
+ * (expurgado antes — isItemFrete). */
+export function calcClassificacao(
+  item: {
+    tipo_item?: string
+    produtoId?: string
+    ncm?: string
+    lc116?: string
+    codigo_municipal?: string
+    cnae?: string
+    codigo_emissao?: string
+  },
+  productsList: {
+    id: string
+    tipo?: string
+    ncm?: string
+    lc116?: string
+    codigo_servico_municipal?: string
+  }[] = [],
+): ItemClassificado {
+  const prod = item.produtoId ? productsList.find((p) => p.id === item.produtoId) : undefined
+  const prodTipo = String(prod?.tipo ?? '')
+    .toLowerCase()
+    .trim()
+  const subtotal = Number((item as { subtotal?: number }).subtotal) || 0
+  const lado: LadoFiscal =
+    item.tipo_item === 'servico' ||
+    prodTipo === 'serviço' ||
+    prodTipo === 'servico' ||
+    Boolean(
+      !item.ncm &&
+      !prod?.ncm &&
+      Boolean(
+        item.lc116 ||
+        item.codigo_municipal ||
+        item.cnae ||
+        item.codigo_emissao ||
+        (prod as { lc116?: string } | undefined)?.lc116 ||
+        (prod as { codigo_servico_municipal?: string } | undefined)?.codigo_servico_municipal,
+      ),
+    )
+      ? 'servico'
+      : 'produto'
+  return { lado, subtotal }
+}
+
 /** MESMA MATEMÁTICA do aceite (calculateProposalTotals): tipo 'percentual' incide
  * sobre o cheio do bloco; tipo 'valor' é absoluto. Nunca negativo, nunca > cheio. */
 export function calcDescBlocoProposta(cheio: number, valor: unknown, tipo: unknown): number {
@@ -33,7 +82,9 @@ export function calcDescBlocoProposta(cheio: number, valor: unknown, tipo: unkno
 /** Distribui o desconto de cada bloco sobre os itens CHEIOS, proporcional ao
  * subtotal, com o ÚLTIMO item do bloco absorvendo o resíduo de arredondamento
  * (padrão do aceite). Itens de bloco sem desconto permanecem intocados. */
-export function distribuirDescontoPorBloco<T extends { valor_desconto?: number }>(
+export function distribuirDescontoPorBloco<
+  T extends { valor_desconto?: number } & Record<string, unknown>,
+>(
   itens: readonly T[],
   classificar: (it: T) => ItemClassificado,
   descServicos: number,
