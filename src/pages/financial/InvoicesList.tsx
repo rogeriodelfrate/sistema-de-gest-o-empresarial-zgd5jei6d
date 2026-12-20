@@ -2575,6 +2575,22 @@ export default function InvoicesList({
                       </td>
                       <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">
                         <div>{formatCurrency(inv.valor)}</div>
+                        {/* Desconto gravado no cabeçalho da fatura (fonte de verdade) —
+                            exibição pura, sem recálculo: cheio − valor_desconto = líquido */}
+                        {(inv.valor_desconto ?? 0) > 0 && (
+                          <div
+                            className="text-[10px] font-normal mt-0.5 space-y-0.5"
+                            title={`Valor cheio ${formatCurrency(inv.valor)} − desconto ${formatCurrency(inv.valor_desconto)} = líquido ${formatCurrency((inv.valor || 0) - (inv.valor_desconto || 0))}`}
+                          >
+                            <div className="text-rose-600">
+                              − {formatCurrency(inv.valor_desconto)}
+                            </div>
+                            <div className="text-slate-600">
+                              Líquido:{' '}
+                              {formatCurrency((inv.valor || 0) - (inv.valor_desconto || 0))}
+                            </div>
+                          </div>
+                        )}
                         {inv.nota_divisao === 'mae' &&
                           Boolean(inv.valor_produtos && inv.valor_servicos) && (
                             <div className="text-[10px] font-normal text-slate-500 mt-0.5 space-y-0.5">
