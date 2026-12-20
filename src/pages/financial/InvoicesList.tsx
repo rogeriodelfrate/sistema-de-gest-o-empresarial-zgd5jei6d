@@ -3339,6 +3339,81 @@ export default function InvoicesList({
                                         </div>
                                       )
                                     })}
+
+                                    {/* FIX (par bipartido CON-023 — REC-161): fatura-mãe com
+                                        SOMENTE a ref de produtos gravada (NF-e de materiais já
+                                        autorizada). Com uma única ref, o map acima não passa
+                                        pelo lado serviços e o bloco NFS-e nunca aparecia. Aqui
+                                        a filha desdobrada_servico (pré-gravada Rascunho, lado
+                                        fiscal Pendente, SEM ref de provedor — estado legítimo)
+                                        é renderizada como "Aguardando emissão", com o MESMO
+                                        botão/guards/handlers do ramo de refs. Nada muda nos
+                                        fluxos de nota única, das duas refs, substitutiva,
+                                        cancelamento ou baixa. */}
+                                    {(() => {
+                                      const unicaRefProd =
+                                        rawRefs.length === 1 && rawRefs[0].includes('_PRD_')
+                                      if (!unicaRefProd) return null
+                                      const prodAutorizada = Boolean(
+                                        inv.status_produto === 'Autorizada' ||
+                                        inv.status_produto === 'autorizada' ||
+                                        inv.numero_nfe_oficial,
+                                      )
+                                      if (!prodAutorizada) return null
+                                      const filhaSrvPendente = invoices.find(
+                                        (c) =>
+                                          c.fatura_pai === inv.id &&
+                                          c.nota_divisao === 'desdobrada_servico',
+                                      )
+                                      if (!filhaSrvPendente) return null
+                                      const filhaAutorizada = Boolean(
+                                        filhaSrvPendente.numero_nfse ||
+                                        filhaSrvPendente.status_servico === 'Autorizada' ||
+                                        filhaSrvPendente.status_servico === 'autorizada',
+                                      )
+                                      const filhaAguardandoEmissao = Boolean(
+                                        !filhaAutorizada &&
+                                        !filhaSrvPendente.numero_provedor &&
+                                        filhaSrvPendente.status !== 'Cancelada' &&
+                                        filhaSrvPendente.status_servico !== 'Cancelada',
+                                      )
+                                      if (!filhaAguardandoEmissao) return null
+                                      return (
+                                        <div className="flex flex-wrap items-center gap-1 justify-end px-1.5 py-0.5 rounded border bg-blue-50/70 border-blue-200">
+                                          <span className="font-semibold text-[10px] px-1 py-0.2 rounded bg-blue-200 text-blue-900">
+                                            NFS-e SERVIÇOS
+                                          </span>
+                                          <span
+                                            className="text-[10px] text-amber-800 bg-amber-100 font-semibold px-1.5 py-0.5 rounded border border-amber-300"
+                                            title={`NFS-e de serviços ainda NÃO emitida — fatura-filha ${filhaSrvPendente.numero || 'desdobrada_servico'} aguardando emissão`}
+                                          >
+                                            Aguardando emissão
+                                          </span>
+                                          {podeEmitir && hasPermission('financeiro', 'editar') && (
+                                            <Button
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() =>
+                                                handleEmitInvoice(filhaSrvPendente, 'servico')
+                                              }
+                                              disabled={
+                                                emittingId === inv.id ||
+                                                emittingId === filhaSrvPendente.id
+                                              }
+                                              className="h-5 px-1.5 text-[10px] font-bold border-blue-400 text-blue-950 bg-blue-100 hover:bg-blue-200"
+                                              title={`Emitir a NFS-e de serviços da fatura-filha ${filhaSrvPendente.numero || ''} via Focus NFe`}
+                                            >
+                                              {emittingId === filhaSrvPendente.id ? (
+                                                <Loader2 className="h-2.5 w-2.5 animate-spin mr-0.5" />
+                                              ) : (
+                                                <Receipt className="h-2.5 w-2.5 mr-0.5 text-blue-700" />
+                                              )}
+                                              Emitir NFS-e
+                                            </Button>
+                                          )}
+                                        </div>
+                                      )
+                                    })()}
                                   </div>
                                 )
                               }
