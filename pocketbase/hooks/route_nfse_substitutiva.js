@@ -82,9 +82,13 @@ routerAdd(
         const motivo = {
           rota: SUBST_ROUTE,
           http_status: httpStatus,
+        if (extra) motivo.dados = extra
+=======
           motivo: mensagem,
           invoice_id: invoiceId,
         }
+        if (extra) motivo.dados = extra
+=======
         if (extra) motivo.dados = extra
         console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
         return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
