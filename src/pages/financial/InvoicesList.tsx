@@ -379,6 +379,135 @@ export default function InvoicesList({
   const { user, hasPermission } = useAuth()
   const { toast } = useToast()
 
+  // ICMS-ST (confirmação na listagem): espelha a TRAVA DE ICMS-ST INTERESTADUAL
+  // do backend (route_provider_emit.js, REGRA 2) — venda interestadual com
+  // produto sujeito_a_st cobrindo a UF de destino exige st_confirmado = true
+  // antes de transmitir. Aqui apenas identifica QUAIS faturas da listagem estão
+  // nessa condição e ainda sem confirmação, para exibir o botão "Confirmar ICMS-ST".
+  const [stPendentes, setStPendentes] = useState<Set<string>>(new Set())
+  const [stConfirmModalOpen, setStConfirmModalOpen] = useState(false)
+  const [stConfirmTarget, setStConfirmTarget] = useState<InvoiceModel | null>(null)
+  const [savingStConfirm, setSavingStConfirm] = useState(false)
+
+  const abrirConfirmarSt = (inv: InvoiceModel) => {
+    setStConfirmTarget(inv)
+    setStConfirmModalOpen(true)
+  }
+
+  const handleConfirmarSt = async () => {
+    if (!stConfirmTarget) return
+    setSavingStConfirm(true)
+    try {
+      const inv = stConfirmTarget
+      const statusAtual = inv.status || 'Rascunho'
+      const hist = Array.isArray(inv.historico_status) ? [...inv.historico_status] : []
+      const agora = new Date()
+      const nomeUsuario = user?.name || user?.email || 'Usuário'
+      hist.unshift({
+        data: agora.toISOString(),
+        usuario: user?.id,
+        usuario_nome: nomeUsuario,
+        status_anterior: statusAtual,
+        novo_status: statusAtual,
+        motivo: `ST confirmada por ${nomeUsuario} em ${agora.toLocaleString('pt-BR')}`,
+      })
+      await pb.collection('invoices').update(inv.id, {
+        st_confirmado: true,
+        historico_status: hist,
+      })
+      toast({
+        title: 'ICMS-ST confirmada',
+        description: 'Declaração registrada no histórico da fatura. Emissão destravada.',
+      })
+      setStConfirmModalOpen(false)
+      setStConfirmTarget(null)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao confirmar ICMS-ST',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingStConfirm(false)
+    }
+  }
+
+  // Espelho frontend da condição da trava: fatura interestadual (UF do cliente ≠
+  // UF da empresa, assumindo SP quando o cadastro não traz UF — mesma premissa do
+  // backend) com item de produto cujo cadastro tem sujeito_a_st = true cobrindo a
+  // UF de destino (estados_st vazio cobre todas). Fatura sem ST não entra no mapa.
+  const verificarStPendentes = async (
+    lista: InvoiceModel[],
+    empresa: CompanySettingsModel | null,
+  ) => {
+    const ufEmitente =
+      String((empresa as any)?.uf || 'SP')
+        .trim()
+        .toUpperCase() || 'SP'
+    const ufDestinoDe = (i: InvoiceModel) =>
+      String((i as any).expand?.cliente?.uf || 'SP')
+        .trim()
+        .toUpperCase() || 'SP'
+    const alvos = lista.filter(
+      (i) =>
+        !(i as any).st_confirmado &&
+        !isRecebivel(i) &&
+        i.status !== 'Cancelada' &&
+        ufDestinoDe(i) !== ufEmitente,
+    )
+    if (alvos.length === 0) {
+      setStPendentes(new Set())
+      return
+    }
+    try {
+      const faturasComSt = new Set<string>()
+      const chunks: InvoiceModel[][] = []
+      for (let c = 0; c < alvos.length; c += 40) chunks.push(alvos.slice(c, c + 40))
+      for (const chunk of chunks) {
+        const filter = chunk.map((i) => `fatura = "${i.id}"`).join(' || ')
+        const items = await pb.collection('invoice_items').getFullList<any>({ filter })
+        const prodIds = [
+          ...new Set(items.map((it: any) => String(it.produto || '')).filter(Boolean)),
+        ]
+        const prods = await Promise.all(
+          prodIds.map((id) =>
+            pb
+              .collection('products')
+              .getOne<any>(id)
+              .catch(() => null),
+          ),
+        )
+        const ufsStPorProduto = new Map<string, string[]>()
+        for (const p of prods) {
+          if (!p || !p.sujeito_a_st) continue
+          let ufs: string[] = []
+          if (Array.isArray(p.estados_st)) ufs = p.estados_st
+          else if (typeof p.estados_st === 'string' && p.estados_st.trim())
+            ufs = p.estados_st
+              .split(',')
+              .map((s: string) => s.trim().toUpperCase())
+              .filter(Boolean)
+          ufsStPorProduto.set(p.id, ufs)
+        }
+        for (const inv of chunk) {
+          const ufDest = ufDestinoDe(inv)
+          const temSt = items.some((it: any) => {
+            if (String(it.fatura || '') !== inv.id) return false
+            const ufs = it.produto ? ufsStPorProduto.get(String(it.produto)) : undefined
+            if (!ufs) return false
+            return ufs.length === 0 || ufs.includes(ufDest)
+          })
+          if (temSt) faturasComSt.add(inv.id)
+        }
+      }
+      setStPendentes(faturasComSt)
+    } catch (errSt) {
+      console.error('Erro ao verificar itens com ICMS-ST:', errSt)
+      setStPendentes(new Set())
+    }
+  }
+
   const loadData = async () => {
     setLoading(true)
     try {
@@ -408,7 +537,10 @@ export default function InvoicesList({
       // Módulo Fiscal (aba "Notas Emitidas") mostra SOMENTE notas fiscais:
       // fatura REC-xxxx sem numero_provedor fica exclusivamente no Financeiro.
       // Filtra na raiz → listagem, busca, filtros, KPIs e contadores herdam o filtro.
-      setInvoices(modo === 'fiscal' ? invRes.filter(isNotaFiscalParaModoFiscal) : invRes)
+      const listaVisivel = modo === 'fiscal' ? invRes.filter(isNotaFiscalParaModoFiscal) : invRes
+      setInvoices(listaVisivel)
+      // ICMS-ST: sinaliza na listagem as faturas que a trava de emissão bloquearia
+      void verificarStPendentes(listaVisivel, compRes.length > 0 ? compRes[0] : null)
       if (fsRes.length > 0) setFiscalSettings(fsRes[0])
       if (compRes.length > 0) setCompanySettings(compRes[0])
       setWallets(wallRes)
@@ -3568,6 +3700,25 @@ export default function InvoicesList({
 
                                 {/* Botões de emissão: SEMPRE habilitados quando houver valor de produtos/serviços pendente de emissão, independente de status Paga, Emitida ou Rascunho.
                                     Regra de gate v0.0.689 (ausência de filhas não-recebível) preservada; visível APENAS no modo fiscal (Fase 2: emissão sai do Financeiro). */}
+                                {/* ICMS-ST (v0.0.1119): fatura interestadual com produto
+                                    sujeito à ST para a UF de destino e ainda sem confirmação —
+                                    mesmo critério da trava de emissão (route_provider_emit). */}
+                                {canEdit &&
+                                  modo === 'fiscal' &&
+                                  stPendentes.has(inv.id) &&
+                                  hasAnyPending && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => abrirConfirmarSt(inv)}
+                                      disabled={savingStConfirm}
+                                      className="h-7 text-[10px] px-2 border-orange-400 text-orange-900 bg-orange-50 hover:bg-orange-100 font-semibold"
+                                      title="Confirmar recolhimento/isenção do ICMS-ST para destravar a emissão"
+                                    >
+                                      <ShieldCheck className="h-3 w-3 mr-1 text-orange-700" />
+                                      Confirmar ICMS-ST
+                                    </Button>
+                                  )}
                                 {canEdit && podeEmitir && hasAnyPending && (
                                   <>
                                     {isBipartida ? (
@@ -3858,6 +4009,65 @@ export default function InvoicesList({
       </Card>
 
       {/* Modal Consulta Situação Fiscal */}
+      {/* Confirmação de ICMS-ST: declaração de responsabilidade fiscal — o sistema
+          apenas registra; não calcula, não recolhe e não valida o imposto. */}
+      <Dialog
+        open={stConfirmModalOpen}
+        onOpenChange={(o) => {
+          setStConfirmModalOpen(o)
+          if (!o) setStConfirmTarget(null)
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-700">
+              <ShieldCheck className="h-5 w-5" />
+              Confirmar ICMS-ST{stConfirmTarget?.numero ? ` — ${stConfirmTarget.numero}` : ''}
+            </DialogTitle>
+            <DialogDescription asChild>
+              <div className="text-left space-y-2 text-sm text-slate-600">
+                <span className="block">
+                  Esta fatura possui itens com Substituição Tributária (ICMS-ST) para a UF de
+                  destino, em operação interestadual.
+                </span>
+                <span className="block font-medium text-slate-800">
+                  Ao confirmar, você declara que o recolhimento (ou a isenção) do ICMS-ST devido já
+                  foi efetuado conforme a legislação. O sistema apenas registra esta declaração no
+                  histórico da fatura — não calcula, não recolhe e não valida o imposto. A
+                  responsabilidade fiscal é integralmente do emitente.
+                </span>
+                <span className="block">
+                  Após a confirmação, a emissão desta fatura é destravada.
+                </span>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setStConfirmModalOpen(false)
+                setStConfirmTarget(null)
+              }}
+              disabled={savingStConfirm}
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleConfirmarSt}
+              disabled={savingStConfirm}
+              className="bg-amber-600 hover:bg-amber-700 text-white"
+            >
+              {savingStConfirm ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-1" />
+              ) : (
+                <ShieldCheck className="h-4 w-4 mr-1" />
+              )}
+              Confirmar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={consultModalOpen} onOpenChange={setConsultModalOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
