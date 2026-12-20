@@ -2273,6 +2273,7 @@ export interface InvoiceModel extends RecordModel {
   historico_status?: StatusChangeLog[]
   fatura_pai?: string
   nota_divisao?: 'unica' | 'desdobrada_produto' | 'desdobrada_servico' | 'mae'
+  tipo_documento_financeiro?: 'nota_fiscal' | 'recebivel' | 'fatura_mae'
   lancamento_financeiro_auto?: boolean
   financeiro_status_detalhe?: string
   financeiro_lancamento_id?: string

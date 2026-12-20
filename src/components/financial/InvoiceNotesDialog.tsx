@@ -211,8 +211,11 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
 
     const loadRelated = async () => {
       try {
+        // v0.0.1121: 'fatura_mae' também identifica a mãe bipartida — a REC-161 tem
+        // nota_divisao='unica' e valor_servicos=0, então só a divisão antiga a escondia.
         const isMae =
           invoice.nota_divisao === 'mae' ||
+          invoice.tipo_documento_financeiro === 'fatura_mae' ||
           (invoice.valor_produtos &&
             invoice.valor_produtos > 0 &&
             invoice.valor_servicos &&
