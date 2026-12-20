@@ -167,10 +167,13 @@ export default function InvoiceForm() {
   const [valorServicos, setValorServicos] = useState<number>(0)
   const [valorFrete, setValorFrete] = useState<number>(0)
 
-  // Desconto por bloco da proposta vinculada (formato do aceite): fatura nasce LÍQUIDA
-  // e o desconto fica por item (invoice_items.valor_desconto). Somente leitura no submit.
+  // Desconto por bloco da proposta vinculada (formato do aceite): fatura nasce CHEIA
+  // com o desconto TOTAL em campo próprio do CABEÇALHO (invoices.valor_desconto).
+  // Na CRIAÇÃO, o desconto é calculado a partir da proposta; na EDIÇÃO, vem SEMPRE
+  // do campo valor_desconto da própria fatura (fonte verdadeira) — nunca recalculado.
   const [descPropostaTotal, setDescPropostaTotal] = useState<number>(0)
   const [descPropostaServicos, setDescPropostaServicos] = useState<number>(0)
+  const [valorDescontoInvoice, setValorDescontoInvoice] = useState<number>(0)
 
   // Operações Fiscais na fatura individual
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
@@ -321,33 +324,16 @@ export default function InvoiceForm() {
               aliquota_ipi: it.aliquota_ipi || 0,
             })),
           )
-          // Recalcular o desconto por bloco da proposta vinculada (somente leitura; o
-          // submit regrava desconto_proposta a partir dele, formato do aceite)
-          if (rec.link_proposta) {
-            try {
-              const propDisc = await pb.collection('proposals').getOne<any>(rec.link_proposta)
-              const cheioSrv = invItems
-                .filter((it: any) => it.lc116 || it.codigo_municipal || it.cnae)
-                .reduce((a: number, it: any) => a + (it.subtotal || 0), 0)
-              const cheioProd = invItems
-                .filter((it: any) => !(it.lc116 || it.codigo_municipal || it.cnae))
-                .reduce((a: number, it: any) => a + (it.subtotal || 0), 0)
-              const descSrv = calcDescBlocoProposta(
-                cheioSrv,
-                (propDisc as any).desconto_servicos_valor,
-                (propDisc as any).desconto_servicos_tipo,
-              )
-              const descProd = calcDescBlocoProposta(
-                cheioProd,
-                (propDisc as any).desconto_materiais_valor,
-                (propDisc as any).desconto_materiais_tipo,
-              )
-              setDescPropostaTotal(Math.round((descSrv + descProd) * 100) / 100)
-              setDescPropostaServicos(descSrv)
-            } catch {
-              /* desconto da proposta indisponível: mantém 0 */
-            }
-          }
+          // FONTE VERDADEIRA do desconto na EDIÇÃO: o campo valor_desconto da
+          // PRÓPRIA fatura (cabeçalho). NUNCA recalcular da proposta aqui — o
+          // recálculo da proposta devolve valor errado/zero para a filha NFS-e
+          // (REC-161-SRV), que só tem o bloco de serviços.
+          // descPropostaTotal/Servicos alimentam apenas a matemática dos blocos
+          // no submit; calcularBlocosProposta clampeia cada bloco ao seu cheio.
+          const descCabecalho = Math.round((Number((rec as any).valor_desconto) || 0) * 100) / 100
+          setValorDescontoInvoice(descCabecalho)
+          setDescPropostaTotal(descCabecalho)
+          setDescPropostaServicos(descCabecalho)
         } else {
           const num = await getNextSequence('invoices', 'REC')
           setNumero(num)
@@ -1071,10 +1057,14 @@ export default function InvoiceForm() {
         data_vencimento: sanitizeDate(dataVencimento),
         status: calculatedStatus,
         valor: valorFinal,
-        valor_desconto:
-          isOrigemProposta && descTotalAplic > 0
+        // MODELO DO CABEÇALHO: na EDIÇÃO, valor_desconto vem SEMPRE do campo
+        // gravado na própria fatura (fonte verdadeira — nunca recalculado da
+        // proposta). O recálculo a partir da proposta só ocorre na CRIAÇÃO.
+        valor_desconto: isEditing
+          ? valorDescontoInvoice
+          : isOrigemProposta && descTotalAplic > 0
             ? descTotalAplic
-            : !isEditing && (linkOrcamento || '') !== '' && descPropostaTotal > 0
+            : (linkOrcamento || '') !== '' && descPropostaTotal > 0
               ? descPropostaTotal
               : 0,
         custo_total: custoTotal,
