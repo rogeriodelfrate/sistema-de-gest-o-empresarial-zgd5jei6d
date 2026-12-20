@@ -1,6 +1,12 @@
 import pb from '@/lib/pocketbase/client'
 import { ProposalModel, getNextSequence, ProductModel } from '@/types/erp'
 import { sanitizeRelation, sanitizeText } from '@/lib/pocketbase/payload'
+import {
+  buildFilhaServicoNfse,
+  calcClassificacao,
+  calcDescBlocoProposta,
+  calcularBlocosProposta,
+} from './invoiceDocumentAssembly'
 
 export interface GenerateReceivablesResult {
   generated: boolean
@@ -87,18 +93,6 @@ export async function generateReceivablesForProposal(
         expand: 'produto',
       })
       quoteItemsList.push(...qItems)
-      for (const qi of qItems as any[]) {
-        const itemTipo = qi.tipo_item || 'produto'
-        const sub =
-          Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
-        if (itemTipo === 'servico') {
-          hasServicos = true
-          cheioServicos += sub
-        } else {
-          hasProdutos = true
-          cheioProdutos += sub
-        }
-      }
     } catch (qErr) {
       console.warn('Não foi possível carregar quote_items para determinar tipo da fatura:', qErr)
     }
@@ -128,6 +122,41 @@ export async function generateReceivablesForProposal(
     }
   }
 
+  // CLASSIFICAÇÃO ÚNICA por item — fonte única invoiceDocumentAssembly.calcClassificacao
+  // (mesma matemática da emissão). Serve tanto para os totais por bloco
+  // (cheioServicos/cheioProdutos) quanto para o roteamento dos itens.
+  const productsList = Array.from(productMetaMap.values())
+  const quoteItensClassificados = quoteItemsList.map((qi: any) => {
+    const prodId = qi.produto || ''
+    const prodMeta = prodId
+      ? (qi.expand?.produto as ProductModel) || productMetaMap.get(prodId)
+      : undefined
+    const cls = calcClassificacao(
+      {
+        tipo_item: qi.tipo_item,
+        produtoId: prodId || undefined,
+        ncm: prodMeta?.ncm,
+        lc116: qi.lc116,
+        codigo_municipal: qi.codigo_municipal,
+        cnae: qi.cnae,
+        codigo_emissao: qi.codigo_emissao,
+      },
+      productsList,
+    )
+    const sub =
+      Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
+    return { qi, prodMeta, lado: cls.lado, sub }
+  })
+  for (const it of quoteItensClassificados) {
+    if (it.lado === 'servico') {
+      hasServicos = true
+      cheioServicos += it.sub
+    } else {
+      hasProdutos = true
+      cheioProdutos += it.sub
+    }
+  }
+
   // Fallback com base em options
   if (options?.valorServicos && options.valorServicos > 0) {
     hasServicos = true
@@ -151,28 +180,36 @@ export async function generateReceivablesForProposal(
     cheioServicos = Number(proposal.valor) || 0
   }
 
-  // DESCONTO POR BLOCO (mesma matemática de calculateProposalTotals):
+  // DESCONTO POR BLOCO — fonte única invoiceDocumentAssembly.calcDescBlocoProposta:
   // tipo 'percentual' incide sobre o cheio do bloco; tipo 'valor' é absoluto.
-  const calcDescBloco = (cheio: number, valor: unknown, tipo: unknown): number => {
-    if (!(cheio > 0)) return 0
-    const v = Number(valor) || 0
-    const desc = String(tipo || 'percentual') === 'percentual' ? (cheio * v) / 100 : v
-    return Math.round(Math.min(Math.max(desc, 0), cheio) * 100) / 100
-  }
   // Frete não sofre desconto: o desconto de materiais incide só sobre os itens
-  const descServicos = calcDescBloco(
+  const descServicos = calcDescBlocoProposta(
     cheioServicos,
     (proposal as any).desconto_servicos_valor,
     (proposal as any).desconto_servicos_tipo,
   )
-  const descMateriais = calcDescBloco(
+  const descMateriais = calcDescBlocoProposta(
     Math.max(0, cheioProdutos - freteVal),
     (proposal as any).desconto_materiais_valor,
     (proposal as any).desconto_materiais_tipo,
   )
 
+  // BLOCOS LÍQUIDOS POR LADO — fonte única invoiceDocumentAssembly.calcularBlocosProposta
+  // (formato do aceite v0.0.1076+): frete compõe o bloco produto SEM desconto; desconto
+  // por bloco limitado ao cheio; cabeçalho líquido e margem recalculada sobre o líquido.
+  const blocos = calcularBlocosProposta({
+    isOrigemProposta: true,
+    cheioProdutos: Math.max(0, cheioProdutos - freteVal),
+    cheioServicos,
+    valorFrete: freteVal,
+    descPropostaTotal: descMateriais + descServicos,
+    descPropostaServicos: descServicos,
+    totalItens: cheioProdutos + cheioServicos,
+    custoTotal: 0,
+  })
+
   const liqProdutos = Math.round((cheioProdutos - descMateriais) * 100) / 100
-  const liqServicos = Math.round((cheioServicos - descServicos) * 100) / 100
+  const liqServicos = blocos.liqServ
 
   // Total líquido: proposal.valor é a autoridade (já gravado líquido pela ProposalForm);
   // fallback = soma dos blocos líquidos (frete já está dentro de liqProdutos).
@@ -181,7 +218,7 @@ export async function generateReceivablesForProposal(
     Math.round((liqProdutos + liqServicos) * 100) / 100
 
   // Desdobramento CON-023: mista = MÃE NF-e (materiais) + FILHA NFS-e (serviços)
-  const isBipartida = cheioProdutos > 0 && cheioServicos > 0
+  const isBipartida = blocos.isMistaProp
   const defaultTipo: 'servico' | 'produto' = cheioProdutos > 0 ? 'produto' : 'servico'
 
   const seqNumero = await getNextSequence('invoices', 'REC')
@@ -195,8 +232,8 @@ export async function generateReceivablesForProposal(
     data_emissao: acceptanceDate.toISOString().slice(0, 10),
     data_vencimento: undefined, // Sem vencimento preliminar
     status: 'Rascunho', // Aguardando emissão
-    valor: isBipartida ? liqProdutos : totalValue,
-    valor_produtos: defaultTipo === 'produto' ? liqProdutos : 0,
+    valor: isBipartida ? blocos.liqProd : totalValue,
+    valor_produtos: defaultTipo === 'produto' ? blocos.liqProd : 0,
     valor_servicos: defaultTipo === 'servico' ? liqServicos : 0,
     desconto_itens:
       (defaultTipo === 'produto' ? descMateriais : descServicos) > 0
@@ -239,37 +276,20 @@ export async function generateReceivablesForProposal(
   let filhaSrvId: string | undefined
   if (isBipartida && liqServicos > 0) {
     try {
-      const filha = await pb.collection('invoices').create({
-        numero: `${seqNumero}-SRV`,
-        cliente: proposal.cliente,
-        endereco_execucao: (proposal as any).endereco_execucao || undefined,
-        tipo: 'servico',
-        data_emissao: acceptanceDate.toISOString().slice(0, 10),
-        status: 'Rascunho',
-        valor: liqServicos,
-        valor_produtos: 0,
-        valor_servicos: liqServicos,
-        desconto_itens: descServicos > 0 ? descServicos : 0,
-        status_servico: 'Pendente',
-        custo_total: 0,
-        margem: 100,
-        provedor: 'manual',
-        link_proposta: proposal.id,
-        link_orcamento: proposal.orcamento_origem || null,
-        fatura_pai: invoiceMae.id,
-        nota_divisao: 'desdobrada_servico',
-        tipo_documento_financeiro: 'fatura_mae',
-        financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
-        observacoes: `Faturamento da Proposta ${proposal.numero} — bloco de SERVIÇOS (NFS-e) de R$ ${liqServicos.toFixed(2)}, desdobramento da fatura-mãe ${seqNumero} (padrão CON-023).`,
-        historico_status: [
-          {
-            data: new Date().toISOString(),
-            status_anterior: '',
-            novo_status: 'Rascunho',
-            motivo: `Fatura-filha NFS-e de serviços gerada a partir da Proposta ${proposal.numero} (desdobramento padrão CON-023 da fatura-mãe ${seqNumero})`,
-          },
-        ],
-      })
+      const filha = await pb.collection('invoices').create(
+        buildFilhaServicoNfse({
+          numeroMae: seqNumero,
+          cliente: proposal.cliente,
+          enderecoExecucao: (proposal as any).endereco_execucao || null,
+          dataEmissao: acceptanceDate.toISOString().slice(0, 10),
+          liqServ: liqServicos,
+          descServAplic: descServicos,
+          linkProposta: proposal.id,
+          linkOrcamento: proposal.orcamento_origem || null,
+          faturaPai: invoiceMae.id,
+          propostaNumero: proposal.numero,
+        }),
+      )
       filhaSrvId = filha.id
     } catch (eFilha) {
       console.warn('[generateReceivablesForProposal] Erro ao criar fatura-filha NFS-e:', eFilha)
@@ -280,16 +300,11 @@ export async function generateReceivablesForProposal(
   // Gravar os itens em invoice_items para manter memória dos materiais e serviços a
   // emitir — SEMPRE com valor CHEIO (subtotal de tabela) e valor_desconto = 0; o
   // desconto do bloco vive em desconto_itens da fatura e a emissão distribui por item.
-  for (const qi of quoteItemsList) {
+  for (const { qi, prodMeta, lado, sub } of quoteItensClassificados) {
     const prodId = qi.produto || ''
-    const prodMeta = prodId
-      ? (qi.expand?.produto as ProductModel) || productMetaMap.get(prodId)
-      : undefined
-    const sub =
-      Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
     const unit =
       Number(qi.preco_unitario) || (Number(qi.quantidade) ? sub / Number(qi.quantidade) : sub)
-    const isSrv = (qi.tipo_item || 'produto') === 'servico'
+    const isSrv = lado === 'servico'
 
     // Roteamento por tipo (CON-023): na mista, serviços vão para a filha NFS-e e
     // produtos ficam na mãe NF-e; na unipartida, tudo fica na fatura única.
