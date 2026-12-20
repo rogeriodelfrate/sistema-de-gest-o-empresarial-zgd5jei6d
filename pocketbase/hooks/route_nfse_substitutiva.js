@@ -77,9 +77,91 @@ routerAdd(
       // REGISTRO DE REJEIÇÃO (v0.0.845): TODA rejeição interna passa por `negar`, que grava
       // console.error com o motivo exato ANTES de responder — nunca mais 400 silencioso
       // (prova 2026-11-27 23:36:32: POST /substitutiva → 400 em ~10ms sem NENHUMA linha nos
-      // logs de hooks, e o modal mostrando "Something went wrong").
+REPLACE
+      const negar = function (httpStatus, mensagem, extra) {
+        const motivo = {
+          rota: SUBST_ROUTE,
+          http_status: httpStatus,
+          motivo: mensagem,
+          invoice_id: invoiceId,
+        }
         if (extra) motivo.dados = extra
         console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+=======
+          motivo: mensagem,
+          invoice_id: invoiceId,
+        }
+        if (extra) motivo.dados = extra
+=======
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+        return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
+      }
+=======
+      const negar = function (httpStatus, mensagem, extra) {
+        const motivo = {
+          rota: SUBST_ROUTE,
+          http_status: httpStatus,
+          motivo: mensagem,
+          invoice_id: invoiceId,
+        }
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+        return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
+      }
+=======
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+=======
+REPLACE
+      const negar = function (httpStatus, mensagem, extra) {
+        const motivo = {
+          rota: SUBST_ROUTE,
+          http_status: httpStatus,
+          motivo: mensagem,
+          invoice_id: invoiceId,
+        }
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+=======
+          motivo: mensagem,
+          invoice_id: invoiceId,
+        }
+        if (extra) motivo.dados = extra
+=======
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+        return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
+      }
+=======
+      const negar = function (httpStatus, mensagem, extra) {
+        const motivo = {
+          rota: SUBST_ROUTE,
+          http_status: httpStatus,
+          motivo: mensagem,
+          invoice_id: invoiceId,
+        }
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+        return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
+      }
+=======
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+=======
+REPLACE
+=======
+      const negar = function (httpStatus, mensagem, extra) {
+        const motivo = {
+          rota: SUBST_ROUTE,
+          http_status: httpStatus,
+          motivo: mensagem,
+          invoice_id: invoiceId,
+        }
+        if (extra) motivo.dados = extra
+        console.error('[NFSE_SUBSTITUTIVA][REJEITADA] ' + JSON.stringify(motivo))
+        return e.json(httpStatus, Object.assign({ ok: false, error: mensagem }, extra || {}))
+      }
 =======
 REPLACE
       const negar = function (httpStatus, mensagem, extra) {
@@ -614,8 +696,13 @@ REPLACE
       // lançaria ReferenceError silenciado pelo catch(_), abortando o loop de itens.
       let codTrib6Item = ''
       let nbsItem = ''
-      // v0.0.883: lista PLANA de itens (nome + LC 116) para a regra canônica de retenção
 REPLACE
+=======
+=======
+      if (!itemListaServico)
+        itemListaServico = (invoice.getString('codigo_servico_municipal') || '').trim()
+=======
+      // v0.0.883: lista PLANA de itens (nome + LC 116) para a regra canônica de retenção
       var itensSubst = []
       try {
         const itens = $app.findRecordsByFilter(
@@ -634,7 +721,6 @@ REPLACE
           if (!cnaeItem) cnaeItem = (it.getString('cnae') || '').trim()
           if (!codTrib6Item) codTrib6Item = (it.getString('lc116_codigo6') || '').trim()
           if (!nbsItem) nbsItem = (it.getString('codigo_nbs') || it.getString('nbs') || '').trim()
-REPLACE
           const nomeItemSubst = (it.getString('nome_item') || '').trim()
           itensSubst.push({
             nome: nomeItemSubst,
@@ -644,6 +730,8 @@ REPLACE
         }
       } catch (_) {}
 
+      if (!itemListaServico)
+        itemListaServico = (invoice.getString('codigo_servico_municipal') || '').trim()
 =======
 REPLACE
 =======
