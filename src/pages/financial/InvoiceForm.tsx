@@ -57,7 +57,6 @@ import { isItemFrete } from '@/lib/classifyFiscal'
 import {
   calcClassificacao,
   calcDescBlocoProposta,
-  distribuirDescontoPorBloco,
   calcularBlocosProposta,
   buildFilhaServicoNfse,
 } from '@/services/invoiceDocumentAssembly'
@@ -83,7 +82,6 @@ interface InvItemForm {
   preco: number
   custo: number
   subtotal: number
-  valor_desconto?: number
   ncm: string
   cfop: string
   codigo_emissao: string
@@ -313,7 +311,6 @@ export default function InvoiceForm() {
               preco: it.preco_unitario || 0,
               custo: it.custo_unitario || 0,
               subtotal: it.subtotal || 0,
-              valor_desconto: it.valor_desconto || 0,
               ncm: it.ncm || '',
               cfop: it.cfop || '',
               codigo_emissao: it.codigo_emissao || '',
@@ -404,9 +401,9 @@ export default function InvoiceForm() {
       const prodMap = new Map<string, ProductModel>()
       prods.forEach((p) => prodMap.set(p.id, p))
 
-      // DESCONTO POR BLOCO (mesma matemática do aceite — financialReceivablesService):
-      // itens importam CHEIOS; o desconto de serviços/materiais da proposta fica em
-      // campo próprio (valor_desconto do item) e a fatura nasce LÍQUIDA.
+      // MODELO DE CABEÇALHO (regra permanente): itens importam CHEIOS; o desconto
+      // TOTAL da proposta fica em campo próprio do CABEÇALHO (invoices.valor_desconto)
+      // e a fatura nasce com VALOR FINAL = cheio − desconto. Nada de rateio por item.
       let cheioServicos = 0
       let cheioProdutos = 0
       let descServicos = 0
@@ -511,7 +508,6 @@ export default function InvoiceForm() {
           preco: prop.valor || 0,
           custo: 0,
           subtotal: prop.valor || 0,
-          valor_desconto: 0,
           ncm: '',
           cfop: '',
           codigo_emissao: '',
@@ -525,9 +521,9 @@ export default function InvoiceForm() {
         cheioServicos = prop.valor || 0
       }
 
-      // Desconto por bloco da proposta — FONTE ÚNICA (invoiceDocumentAssembly),
-      // distribuído sobre os itens cheios — proporcional ao subtotal, último item
-      // do bloco absorve o resíduo. Mesma matemática do aceite e do submit.
+      // Desconto TOTAL da proposta — FONTE ÚNICA (invoiceDocumentAssembly):
+      // calculado por bloco (serviços/materiais) e gravado SOMA no campo próprio
+      // do CABEÇALHO no submit. Itens permanecem CHEIOS (sem rateio).
       descServicos = calcDescBlocoProposta(
         cheioServicos,
         (prop as any).desconto_servicos_valor,
@@ -542,23 +538,6 @@ export default function InvoiceForm() {
       const descTotal = Math.round((descServicos + descMateriais) * 100) / 100
       setDescPropostaTotal(descTotal)
       setDescPropostaServicos(descServicos)
-      if (descTotal > 0) {
-        const roteados = distribuirDescontoPorBloco(
-          importedItems.map((it) => ({
-            ...it,
-            classificacao: calcClassificacao(it, prods),
-          })),
-          (x) => (x as any).classificacao,
-          descMateriais,
-          cheioProdutos,
-          descServicos,
-          cheioServicos,
-        )
-        importedItems = roteados.map((r) => {
-          const { valor_desconto, ...resto } = r as any
-          return { ...resto, valor_desconto } as InvItemForm
-        })
-      }
 
       if (importedItems.length > 0) {
         setItems(importedItems)
@@ -1012,11 +991,11 @@ export default function InvoiceForm() {
       }
       const isMista = calcValorProdutos > 0 && calcValorServicos > 0
 
-      // FORMATO DO ACEITE (financialReceivablesService) — FONTE ÚNICA:
-      // services/invoiceDocumentAssembly.calcularBlocosProposta. Itens cheios +
-      // desconto por bloco em campo próprio (invoice_items.valor_desconto),
-      // cabeçalho LÍQUIDO, frete compõe o bloco produto (sem desconto) e
-      // desdobramento CON-023 (mãe NF-e materiais + filha NFS-e serviços).
+      // MODELO DO ACEITE (financialReceivablesService) — FONTE ÚNICA:
+      // services/invoiceDocumentAssembly.calcularBlocosProposta. Itens CHEIOS,
+      // desconto TOTAL em campo próprio do CABEÇALHO (invoices.valor_desconto),
+      // valor final = cheio − desconto, frete compõe o bloco produto (sem desconto)
+      // e desdobramento CON-023 (mãe NF-e materiais + filha NFS-e serviços).
       const isOrigemProposta = origemTipo === 'proposta' && Boolean(selectedPropostaId)
       const blocos = calcularBlocosProposta({
         isOrigemProposta,
@@ -1092,6 +1071,12 @@ export default function InvoiceForm() {
         data_vencimento: sanitizeDate(dataVencimento),
         status: calculatedStatus,
         valor: valorFinal,
+        valor_desconto:
+          isOrigemProposta && descTotalAplic > 0
+            ? descTotalAplic
+            : !isEditing && (linkOrcamento || '') !== '' && descPropostaTotal > 0
+              ? descPropostaTotal
+              : 0,
         custo_total: custoTotal,
         margem: margemFinal,
         observacoes: sanitizeText(observacoes),
@@ -1228,23 +1213,9 @@ export default function InvoiceForm() {
         }
       }
 
-      // Classificação e rateio do desconto por item — FONTE ÚNICA
-      // (invoiceDocumentAssembly): itens vão CHEIOS com valor_desconto em campo
-      // próprio; na mista, serviços vão para a filha NFS-e (CON-023).
-      const roteados = distribuirDescontoPorBloco(
-        items.map((it) => ({
-          ...it,
-          classificacao: calcClassificacao(it, products),
-        })),
-        (x) => (x as any).classificacao,
-        isOrigemProposta ? descProdAplic : 0,
-        isOrigemProposta ? cheioProdProposta : 0,
-        isOrigemProposta ? descServAplic : 0,
-        isOrigemProposta ? (cheioProdProposta > 0 ? cheioProdProposta : 0) : 0,
-      )
-      const descPorIdx = new Map(roteados.map((r, i) => [i, r.valor_desconto || 0]))
-
-      for (const [idx, it] of items.entries()) {
+      // MODELO DE CABEÇALHO: itens nascem CHEIOS, SEM valor_desconto por item
+      // (nada de rateio). O desconto TOTAL vive em invoices.valor_desconto.
+      for (const it of items) {
         const { lado: isSrv } = calcClassificacao(it, products)
 
         // Roteamento por tipo (CON-023, formato do aceite): na mista, serviços vão
@@ -1264,9 +1235,7 @@ export default function InvoiceForm() {
           preco_unitario: it.preco || 0,
           custo_unitario: it.custo || 0,
           subtotal: it.subtotal || 0,
-          valor_desconto: descPorIdx.has(idx)
-            ? (descPorIdx.get(idx) as number)
-            : Number(it.valor_desconto) || 0,
+          valor_desconto: 0,
           // Se for serviço, NUNCA grava NCM/CFOP
           ncm: isSrv ? null : sanitizeText(it.ncm),
           cfop: isSrv ? null : sanitizeText(it.cfop),

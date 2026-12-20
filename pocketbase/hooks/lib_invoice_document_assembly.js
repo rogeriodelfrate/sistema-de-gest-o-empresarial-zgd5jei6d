@@ -8,6 +8,12 @@
  * com fallback globalThis). QUALQUER mudança de regra começa no .ts e é espelhada
  * AQUI — nunca divergir (regra permanente: tratativas financeiras na estrutura TODA).
  *
+ * MODELO DE DESCONTO (padrão REC-0147, vale para TODOS os documentos):
+ * - A fatura nasce com VALOR CHEIO (itens e cabeçalho);
+ * - O DESCONTO TOTAL entra em um CAMPO PRÓPRIO DO CABEÇALHO (valor_desconto);
+ * - Valor final = cheio − desconto;
+ * - Desconto NÃO é item a item: NÃO distribuir/ratear desconto nos itens.
+ *
  * Publica globalThis.__libInvoiceDocumentAssembly (precedente lib_nfse_nacional)
  * e module.exports (require de arquivo local do pb_hooks).
  */
@@ -54,61 +60,14 @@
     return round2(Math.min(Math.max(desc, 0), cheio))
   }
 
-  // === Espelho de distribuirDescontoPorBloco ===
-  // Último item do bloco absorve o resíduo; desconto nunca negativo nem > subtotal.
-  function distribuirDescontoPorBloco(
-    itens,
-    classificar,
-    descServicos,
-    cheioServicos,
-    descMateriais,
-    cheioProdutos,
-  ) {
-    const aplicarBloco = function (lista, descBloco, cheioBloco) {
-      if (!(descBloco > 0) || !(cheioBloco > 0)) return lista
-      let restante = round2(descBloco)
-      return lista.map(function (it, idx) {
-        const sub = classificar(it).subtotal
-        let d = round2((sub / cheioBloco) * descBloco)
-        if (idx === lista.length - 1) d = round2(restante)
-        d = Math.max(0, Math.min(d, sub))
-        restante = round2(restante - d)
-        const copia = Object.assign({}, it)
-        copia.valor_desconto = d
-        return copia
-      })
-    }
-    const classificados = (itens || []).map(function (it, i) {
-      return { it: it, i: i, lado: classificar(it).lado }
-    })
-    const paresSrv = classificados.filter(function (x) {
-      return x.lado === 'servico'
-    })
-    const paresProd = classificados.filter(function (x) {
-      return x.lado === 'produto'
-    })
-    const srvComDesc = aplicarBloco(
-      paresSrv.map(function (x) {
-        return x.it
-      }),
-      descServicos,
-      cheioServicos,
-    )
-    const prodComDesc = aplicarBloco(
-      paresProd.map(function (x) {
-        return x.it
-      }),
-      descMateriais,
-      cheioProdutos,
-    )
-    const resultado = (itens || []).slice()
-    paresSrv.forEach(function (x, k) {
-      resultado[x.i] = srvComDesc[k]
-    })
-    paresProd.forEach(function (x, k) {
-      resultado[x.i] = prodComDesc[k]
-    })
-    return resultado
+  // === Espelho de calcDescontoCabecalho ===
+  // Desconto TOTAL do documento (modelo de cabeçalho): cheio − valor final,
+  // nunca negativo, nunca maior que o cheio. Itens NUNCA recebem desconto.
+  function calcDescontoCabecalho(cheio, valorFinal) {
+    const cheioR = round2(cheio)
+    const finalR = round2(valorFinal)
+    const desc = round2(cheioR - finalR)
+    return Math.min(Math.max(desc, 0), cheioR)
   }
 
   // === Espelho de calcularBlocosProposta ===
@@ -146,6 +105,7 @@
 
   // === Espelho de buildFilhaServicoNfse ===
   function buildFilhaServicoNfse(input) {
+    const cheio = round2(Number(input.liqServ) + Number(input.descServAplic || 0))
     return {
       numero: input.numeroMae + '-SRV',
       cliente: input.cliente,
@@ -153,10 +113,10 @@
       tipo: 'servico',
       data_emissao: input.dataEmissao,
       status: 'Rascunho',
-      valor: input.liqServ,
+      valor: cheio,
       valor_produtos: 0,
-      valor_servicos: input.liqServ,
-      desconto_itens: input.descServAplic > 0 ? input.descServAplic : 0,
+      valor_servicos: cheio,
+      valor_desconto: input.descServAplic > 0 ? round2(input.descServAplic) : 0,
       status_servico: 'Pendente',
       custo_total: 0,
       margem: 100,
@@ -171,7 +131,7 @@
         'Faturamento da Proposta ' +
         input.propostaNumero +
         ' — bloco de SERVIÇOS (NFS-e) de R$ ' +
-        Number(input.liqServ).toFixed(2) +
+        Number(cheio).toFixed(2) +
         ', desdobramento da fatura-mãe ' +
         input.numeroMae +
         ' (padrão CON-023).',
@@ -194,7 +154,7 @@
   const lib = {
     calcClassificacao: calcClassificacao,
     calcDescBlocoProposta: calcDescBlocoProposta,
-    distribuirDescontoPorBloco: distribuirDescontoPorBloco,
+    calcDescontoCabecalho: calcDescontoCabecalho,
     calcularBlocosProposta: calcularBlocosProposta,
     buildFilhaServicoNfse: buildFilhaServicoNfse,
   }

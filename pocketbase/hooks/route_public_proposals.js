@@ -1387,8 +1387,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       // REC-069 (fix estrutural): guardar os itens lidos para gravá-los em invoice_items
       // na fatura criada — a fatura-mãe nasce COM itens, nunca vazia.
       let qItems = []
-      // v0.0.1073: brutos de leitura (antes do desconto) — alimentam desconto_itens
-      // da fatura. Escopo: função do gerador (o else do desconto morre antes).
+      // v0.0.1110: brutos de leitura (antes dos descontos de bloco) — alimentam o
+      // desconto TOTAL em invoices.valor_desconto (cabeçalho, modelo permanente).
       let vCheiaMae = 0
       let vCheiaSrv = 0
       let freteEfetivoCalcRef = 0
@@ -1620,14 +1620,10 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         })
       }
 
-      // DESCONTO POR BLOCO EM CAMPO PRÓPRIO (v0.0.1073 — regra permanente):
-      // invoice_items nasce com valor CHEIO (subtotal/preco_unitario de tabela);
-      // o desconto do bloco (materiais −5% / serviços −10%) NÃO é mais assado no
-      // unitário — cada fatura guarda o desconto do SEU bloco em desconto_itens e
-      // os totais (valor/valor_produtos/valor_servicos) seguem LÍQUIDOS. A emissão
-      // distribui o desconto por item (vDesc/vDescIncond). Itens antigos (subtotal
-      // já líquido) continuam funcionando: sem desconto_itens (> 0), a emissão
-      // trata subtotal como cheio sem desconto (comportamento anterior).
+      // MODELO DE CABEÇALHO (v0.0.1110 — regra permanente): a fatura nasce com
+      // VALOR CHEIO e o DESCONTO TOTAL entra no campo próprio valor_desconto do
+      // CABEÇALHO (valor final = cheio − desconto). Itens nascem CHEIOS, SEM
+      // valor_desconto por item (nada de rateio).
       // Próximo número sequencial
       let nextSeqNum = 1
       try {
@@ -1683,22 +1679,16 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       maeInv.set('valor', valorTotal)
       maeInv.set('valor_produtos', valorProdutosIntegral)
       maeInv.set('valor_servicos', valorServicosIntegral)
-      // DESCONTO POR BLOCO EM CAMPO PRÓPRIO (v0.0.1073 — regra permanente):
-      // invoice_items nasce com valor CHEIO (subtotal/preco_unitario de tabela);
-      // o desconto do bloco (materiais −5% / serviços −10%) NÃO é mais assado no
-      // unitário — cada fatura guarda o desconto do SEU bloco em desconto_itens e
-      // os totais (valor/valor_produtos/valor_servicos) seguem LÍQUIDOS. A emissão
-      // distribui o desconto por item (vDesc/vDescIncond). Itens antigos (subtotal
-      // já líquido) continuam funcionando: sem desconto_itens (> 0), a emissão
-      // trata subtotal como cheio sem desconto (comportamento anterior).
-      // descontoItensMae = desconto de MATERIAIS apenas (frete não é desconto);
-      // vCheiaMae/vCheiaSrv são os brutos de leitura (antes de aplicarDescontoBloco).
-      // Frete do lado produto (freteEfetivoCalcRef) não é desconto.
-      const descontoItensMae =
+      // MODELO DE CABEÇALHO (v0.0.1110): desconto TOTAL do documento em
+      // invoices.valor_desconto (campo próprio do cabeçalho). Cheios: a mãe
+      // (NF-e de materiais) leva produtos + frete; a filha leva só serviços.
+      // freteEfetivoCalcRef = frete do lado produto (frete não é desconto).
+      const descTotalMae =
         Math.round((vCheiaMae - (valorProdutosIntegral - freteEfetivoCalcRef)) * 100) / 100
-      const descontoItensSrv = Math.round((vCheiaSrv - valorServicosIntegral) * 100) / 100
-      maeInv.set('desconto_itens', descontoItensMae > 0 ? descontoItensMae : 0)
-      // (v0.0.1074) set de desconto_itens da FILHA era feito aqui com filhaSrv ainda
+      const descTotalSrv = Math.round((vCheiaSrv - valorServicosIntegral) * 100) / 100
+      maeInv.set('valor_desconto', descTotalMae > 0 ? descTotalMae : 0)
+      maeInv.set('valor_frete', freteEfetivoCalcRef)
+      // (v0.0.1074) set do desconto da FILHA era feito aqui com filhaSrv ainda
       // não declarada (TDZ/ReferenceError quebrava TODO aceite com fatura). O set
       // equivalente existe no bloco de criação da filha (logo abaixo, junto dos
       // demais campos) — aqui é apenas a MÃE.
@@ -1751,7 +1741,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
           filhaSrv.set('valor', valorServicosIntegral)
           filhaSrv.set('valor_produtos', 0)
           filhaSrv.set('valor_servicos', valorServicosIntegral)
-          filhaSrv.set('desconto_itens', descontoItensSrv > 0 ? descontoItensSrv : 0)
+          filhaSrv.set('valor_desconto', descTotalSrv > 0 ? descTotalSrv : 0)
           filhaSrv.set('status_servico', 'Pendente')
           filhaSrv.set('custo_total', 0)
           filhaSrv.set('margem', 100)
@@ -1840,9 +1830,9 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
             novoItem.set('quantidade', qIt.getFloat('quantidade') || 1)
             novoItem.set('preco_unitario', qIt.getFloat('preco_unitario') || subIt)
             novoItem.set('subtotal', subIt)
-            // v0.0.1073: item nasce com valor CHEIO (subtotal de tabela, sem assar
-            // desconto no unitário) — o desconto do bloco fica em desconto_itens da
-            // fatura e a emissão distribui por item (vDesc/vDescIncond).
+            // MODELO DE CABEÇALHO (v0.0.1110): item nasce com valor CHEIO, SEM
+            // valor_desconto (nada de rateio) — o desconto TOTAL fica no
+            // cabeçalho da fatura (invoices.valor_desconto).
             novoItem.set('valor_desconto', 0)
             novoItem.set(
               'custo_unitario',

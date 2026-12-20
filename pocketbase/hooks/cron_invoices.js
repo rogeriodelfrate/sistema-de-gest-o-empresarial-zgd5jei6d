@@ -1080,19 +1080,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       if (tLado === 'produto') return { lado: 'produto', subtotal: subIt }
       return { lado: 'outro', subtotal: subIt }
     }
-    // Distribuição de desconto por item do bloco — SEMPRE pela lib. Contrato não
-    // tem desconto de proposta: desconto dos blocos = 0 por construção (no-op que
-    // mantém o caminho ÚNICO; os itens saem intactos, subtotal cheio).
+    // MODELO DE CABEÇALHO (regra permanente): itens nascem CHEIOS, SEM
+    // valor_desconto por item. A fatura nasce com valor_desconto = 0 no
+    // cabeçalho (contrato não tem desconto; o campo existe para o modelo único).
     const cronDistribuirDesconto = function (itens) {
-      if (
-        libAssemblyCron &&
-        typeof libAssemblyCron.distribuirDescontoPorBloco === 'function' &&
-        Array.isArray(itens) &&
-        itens.length > 0
-      ) {
-        return libAssemblyCron.distribuirDescontoPorBloco(itens, cronClassificarLado, 0, 0, 0, 0)
-      }
-      return itens
+      return Array.isArray(itens) ? itens : []
     }
 
     for (let i = 0; i < contracts.length; i++) {
@@ -1614,12 +1606,14 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       for (let g = 0; g < groupsToCreate.length; g++) {
         const grp = groupsToCreate[g]
         const nextRecNum = getNextRecInvoiceNumber()
-        // FONTE ÚNICA (v0.0.1104): TODO grupo do cron passa pela lib
-        // lib_invoice_document_assembly.js (distribuirDescontoPorBloco — contrato
-        // não tem desconto de proposta: blocos 0, itens saem intactos).
+        // MODELO DE CABEÇALHO (v0.0.1110): itens CHEIOS, sem desconto por item
+        // (rateio eliminado). Desconto total do documento vive no cabeçalho
+        // (valor_desconto = 0: contrato não tem desconto; campo existe para o
+        // modelo único — gravação explícita para nunca descartar em silêncio).
         grp.items = cronDistribuirDesconto(grp.items || [])
 
         const inv = new Record(invoicesCol)
+        inv.set('valor_desconto', 0)
         // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador invoice_tipo_locacao na -PRD
         if (grp.sufixo) {
           inv.set('numero', nextRecNum + grp.sufixo)
@@ -1687,10 +1681,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           invItem.set('quantidade', qtd)
           invItem.set('preco_unitario', precoUnit)
           invItem.set('subtotal', subtotal)
-          // FONTE ÚNICA: desconto por item nasce da lib (contrato = zero por
-          // construção) — subtotal cheio + valor_desconto 0, igual aos demais
-          // caminhos de geração de documento.
-          invItem.set('valor_desconto', Number(it.valor_desconto) || 0)
+          // MODELO DE CABEÇALHO: item SEM valor_desconto (nada de rateio).
+          invItem.set('valor_desconto', 0)
           if (it.produtoId) invItem.set('produto', it.produtoId)
           if (it.ncm) invItem.set('ncm', it.ncm)
           if (it.cfop) invItem.set('cfop', it.cfop)
@@ -6561,35 +6553,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           '[RUN_ROUTINE_LIB] lib_invoice_document_assembly NÃO carregada — itens sairiam SEM valor_desconto gravado (padrão anterior da rotina).',
         )
       }
-      // Distribuição de desconto por item do bloco — SEMPRE pela lib (contrato =
-      // zero por construção; no-op de valores, caminho único com os demais).
-      // Classificador de lado passado à lib (distribuirDescontoPorBloco invoca
-      // classificar(it).lado MESMO com blocos de desconto 0 — null lançaria
-      // exceção). Espelho estrito do cronClassificarLado do cron (v0.0.1104):
-      // lib primária, contingência local reproduzindo o comportamento anterior.
-      const rrClassificarLado = function (it) {
-        const subIt = Number(it && it.subtotal) || 0
-        if (libAssemblyRR && typeof libAssemblyRR.calcClassificacao === 'function') {
-          const rLado = libAssemblyRR.calcClassificacao(it, [])
-          return { lado: rLado && rLado.lado ? rLado.lado : 'produto', subtotal: subIt }
-        }
-        const tLado = String((it && (it.tipo_item || it.tipo)) || '')
-          .toLowerCase()
-          .trim()
-        if (tLado === 'servico') return { lado: 'servico', subtotal: subIt }
-        if (tLado === 'produto') return { lado: 'produto', subtotal: subIt }
-        return { lado: 'outro', subtotal: subIt }
-      }
+      // MODELO DE CABEÇALHO (v0.0.1110 — regra permanente): itens nascem CHEIOS,
+      // SEM valor_desconto por item (rateio eliminado). A fatura nasce com
+      // valor_desconto = 0 no cabeçalho (contrato não tem desconto; o campo
+      // existe para o modelo único).
       const rrDistribuirDesconto = function (itens) {
-        if (
-          libAssemblyRR &&
-          typeof libAssemblyRR.distribuirDescontoPorBloco === 'function' &&
-          Array.isArray(itens) &&
-          itens.length > 0
-        ) {
-          return libAssemblyRR.distribuirDescontoPorBloco(itens, rrClassificarLado, 0, 0, 0, 0)
-        }
-        return itens
+        return Array.isArray(itens) ? itens : []
       }
 
       // RODADA v0.0.934 (caso misto CON-006, ESTRUTURAL — espelha o bloco RODADA 4
@@ -6774,9 +6743,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       const createdInvoicesForContract = []
       for (let g = 0; g < groupsToCreate.length; g++) {
         const grp = groupsToCreate[g]
-        // FONTE ÚNICA: todo grupo de montagem (normal, -SRV/-PRD, encerramento)
-        // passa pela lib para o desconto por item — zero por construção em
-        // contrato, logo no-op, mas garante caminho único com os demais.
+        // MODELO DE CABEÇALHO (v0.0.1110): itens CHEIOS, sem desconto por item.
         grp.items = rrDistribuirDesconto(grp.items || [])
         const nextRecNum = getNextRecInvoiceNumber()
 
@@ -6850,10 +6817,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           invItem.set('quantidade', qtd)
           invItem.set('preco_unitario', precoUnit)
           invItem.set('subtotal', subtotal)
-          // FONTE ÚNICA: desconto por item nasce da lib (contrato = zero por
-          // construção) — subtotal cheio + valor_desconto 0, igual aos demais
-          // caminhos de geração de documento.
-          invItem.set('valor_desconto', Number(it.valor_desconto) || 0)
+          // MODELO DE CABEÇALHO: item SEM valor_desconto (nada de rateio).
+          invItem.set('valor_desconto', 0)
           if (it.produtoId) invItem.set('produto', it.produtoId)
           if (it.ncm) invItem.set('ncm', it.ncm)
           if (it.cfop) invItem.set('cfop', it.cfop)

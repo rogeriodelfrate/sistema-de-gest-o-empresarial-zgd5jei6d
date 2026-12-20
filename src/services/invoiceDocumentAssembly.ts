@@ -5,9 +5,13 @@
  * frete) devem ser contempladas na estrutura TODA — todos os caminhos de
  * geração de fatura/REC chamam este módulo; nunca cópias locais divergentes.
  *
- * Padrão de referência: aceite (financialReceivablesService) → REC-147:
- * - Itens importam CHEIOS; o desconto da proposta fica em invoice_items.valor_desconto;
- * - Cabeçalho nasce LÍQUIDO por lado (valor / valor_produtos / valor_servicos / desconto_itens);
+ * MODELO DE DESCONTO (padrão REC-0147, vale para TODOS os documentos):
+ * - A fatura nasce com VALOR CHEIO (itens e cabeçalho);
+ * - O DESCONTO TOTAL entra em um CAMPO PRÓPRIO DO CABEÇALHO (valor_desconto);
+ * - Valor final = cheio − desconto;
+ * - Desconto NÃO é item a item: NÃO distribuir/ratear desconto nos itens.
+ *
+ * Outras regras mantidas:
  * - Mista → mãe NF-e (materiais + frete) + filha NFS-e (serviços), padrão CON-023;
  * - Lados fiscais gravados como 'Pendente' (status_produto / status_servico);
  * - link_proposta / link_orcamento preenchidos;
@@ -79,52 +83,16 @@ export function calcDescBlocoProposta(cheio: number, valor: unknown, tipo: unkno
   return Math.round(Math.min(Math.max(desc, 0), cheio) * 100) / 100
 }
 
-/** Distribui o desconto de cada bloco sobre os itens CHEIOS, proporcional ao
- * subtotal, com o ÚLTIMO item do bloco absorvendo o resíduo de arredondamento
- * (padrão do aceite). Itens de bloco sem desconto permanecem intocados. */
-export function distribuirDescontoPorBloco<
-  T extends { valor_desconto?: number } & Record<string, unknown>,
->(
-  itens: readonly T[],
-  classificar: (it: T) => ItemClassificado,
-  descServicos: number,
-  cheioServicos: number,
-  descMateriais: number,
-  cheioProdutos: number,
-): T[] {
-  const aplicarBloco = (lista: T[], descBloco: number, cheioBloco: number): T[] => {
-    if (!(descBloco > 0) || !(cheioBloco > 0)) return lista
-    let restante = Math.round(descBloco * 100) / 100
-    return lista.map((it, idx) => {
-      const sub = classificar(it).subtotal
-      let d = Math.round((sub / cheioBloco) * descBloco * 100) / 100
-      if (idx === lista.length - 1) d = Math.round(restante * 100) / 100
-      d = Math.max(0, Math.min(d, sub))
-      restante = Math.round((restante - d) * 100) / 100
-      return { ...it, valor_desconto: d }
-    })
-  }
-  const classificados = itens.map((it, i) => ({ it, i, lado: classificar(it).lado }))
-  const paresSrv = classificados.filter((x) => x.lado === 'servico')
-  const paresProd = classificados.filter((x) => x.lado === 'produto')
-  const srvComDesc = aplicarBloco(
-    paresSrv.map((x) => x.it),
-    descServicos,
-    cheioServicos,
-  )
-  const prodComDesc = aplicarBloco(
-    paresProd.map((x) => x.it),
-    descMateriais,
-    cheioProdutos,
-  )
-  const resultado = [...itens]
-  paresSrv.forEach((x, k) => {
-    resultado[x.i] = srvComDesc[k]
-  })
-  paresProd.forEach((x, k) => {
-    resultado[x.i] = prodComDesc[k]
-  })
-  return resultado
+/** DESCONTO TOTAL do documento (modelo de cabeçalho, vale para TODOS os caminhos):
+ * cheio = soma CHEIA dos itens; descontoTotal = valor cheio − valor final.
+ * O resultado vai em UM campo próprio do cabeçalho (invoices.valor_desconto);
+ * itens NUNCA recebem desconto (nada de rateio item a item). */
+export function calcDescontoCabecalho(cheio: number, valorFinal: number): number {
+  const cheioR = Math.round((Number(cheio) || 0) * 100) / 100
+  const finalR = Math.round((Number(valorFinal) || 0) * 100) / 100
+  const desc = Math.round((cheioR - finalR) * 100) / 100
+  // Nunca negativo, nunca maior que o cheio.
+  return Math.min(Math.max(desc, 0), cheioR)
 }
 
 export interface BlocosPropostaInput {
@@ -199,9 +167,11 @@ export interface FilhaServicoInput {
   propostaNumero: string
 }
 
-/** Payload da FILHA NFS-e (padrão CON-023 / REC-147): só de serviço, líquido,
+/** Payload da FILHA NFS-e (padrão CON-023 / REC-0147): só de serviço, VALOR CHEIO
+ * do bloco com DESCONTO TOTAL no campo próprio do cabeçalho (valor_desconto),
  * lado fiscal NFS-e Pendente, vinculada à mãe e à proposta. */
 export function buildFilhaServicoNfse(input: FilhaServicoInput): Record<string, unknown> {
+  const cheio = Math.round((Number(input.liqServ) + Number(input.descServAplic || 0)) * 100) / 100
   return {
     numero: `${input.numeroMae}-SRV`,
     cliente: input.cliente,
@@ -209,10 +179,11 @@ export function buildFilhaServicoNfse(input: FilhaServicoInput): Record<string, 
     tipo: 'servico' as const,
     data_emissao: input.dataEmissao,
     status: 'Rascunho' as const,
-    valor: input.liqServ,
+    valor: cheio,
     valor_produtos: 0,
-    valor_servicos: input.liqServ,
-    desconto_itens: input.descServAplic > 0 ? input.descServAplic : 0,
+    valor_servicos: cheio,
+    valor_desconto:
+      input.descServAplic > 0 ? Math.round(Number(input.descServAplic) * 100) / 100 : 0,
     status_servico: 'Pendente' as const,
     custo_total: 0,
     margem: 100,
@@ -223,7 +194,7 @@ export function buildFilhaServicoNfse(input: FilhaServicoInput): Record<string, 
     nota_divisao: 'desdobrada_servico' as const,
     tipo_documento_financeiro: 'fatura_mae' as const,
     financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
-    observacoes: `Faturamento da Proposta ${input.propostaNumero} — bloco de SERVIÇOS (NFS-e) de R$ ${input.liqServ.toFixed(2)}, desdobramento da fatura-mãe ${input.numeroMae} (padrão CON-023).`,
+    observacoes: `Faturamento da Proposta ${input.propostaNumero} — bloco de SERVIÇOS (NFS-e) de R$ ${cheio.toFixed(2)}, desdobramento da fatura-mãe ${input.numeroMae} (padrão CON-023).`,
     historico_status: [
       {
         data: new Date().toISOString(),

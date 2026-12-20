@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T11:04:38.174Z",
+  "generatedAt": "2026-12-20T11:17:20.038Z",
   "collections": [
     {
       "name": "users",
@@ -2958,6 +2958,12 @@
         {
           "name": "pagamento_detalhe_em",
           "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_desconto",
+          "type": "number",
           "required": false,
           "system": false
         }
