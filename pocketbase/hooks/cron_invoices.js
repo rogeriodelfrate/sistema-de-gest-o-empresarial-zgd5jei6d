@@ -1613,11 +1613,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
       for (let g = 0; g < groupsToCreate.length; g++) {
         const grp = groupsToCreate[g]
-        // FONTE ÚNICA: todo grupo de montagem (normal, -SRV/-PRD, encerramento)
-        // passa pela lib para o desconto por item — zero por construção em
-        // contrato, logo no-op, mas garante caminho único com os demais.
-        grp.items = cronDistribuirDesconto(grp.items || [])
         const nextRecNum = getNextRecInvoiceNumber()
+        // FONTE ÚNICA (v0.0.1104): TODO grupo do cron passa pela lib
+        // lib_invoice_document_assembly.js (distribuirDescontoPorBloco — contrato
+        // não tem desconto de proposta: blocos 0, itens saem intactos).
+        grp.items = cronDistribuirDesconto(grp.items || [])
 
         const inv = new Record(invoicesCol)
         // v0.0.616: fatura filha de contrato misto (-SRV/-PRD); marcador invoice_tipo_locacao na -PRD
@@ -6451,12 +6451,46 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const contractItems = (validation.items || []).filter(
           (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
         )
-        let serviceItems = contractItems.filter(
-          (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
-        )
-        let productItems = contractItems.filter(
-          (it) => it && (it.tipo_item === 'produto' || it.tipo === 'produto'),
-        )
+        // FONTE ÚNICA (v0.0.1105): lado de cada item vem da lib compartilhada
+        // lib_invoice_document_assembly.js (calcClassificacao — espelho de
+        // invoiceDocumentAssembly.ts), MESMA matemática do cron de contratos
+        // (v0.0.1104). Require INLINE no callback com fallback globalThis
+        // (padrão provado v0.0.942). Contingência (lib ausente): filtros
+        // tipo_item/tipo idênticos aos anteriores — item sem lado conhecido
+        // fica fora dos dois lados, como antes (zero mudança de comportamento).
+        let serviceItems = []
+        let productItems = []
+        let libAsmSplitRR = null
+        try {
+          if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+            libAsmSplitRR = require(__hooks + '/lib_invoice_document_assembly.js') || null
+          }
+        } catch (errLibAsmSplitRR) {
+          console.warn(
+            '[RUN_ROUTINE_LIB] require lib_invoice_document_assembly (split) indisponível: ' +
+              String(errLibAsmSplitRR),
+          )
+        }
+        if (!libAsmSplitRR) {
+          libAsmSplitRR =
+            (typeof globalThis !== 'undefined' && globalThis.__libInvoiceDocumentAssembly) || null
+        }
+        for (let ciIdxRR = 0; ciIdxRR < contractItems.length; ciIdxRR++) {
+          const itCiRR = contractItems[ciIdxRR]
+          if (!itCiRR) continue
+          let ladoCiRR = ''
+          if (libAsmSplitRR && typeof libAsmSplitRR.calcClassificacao === 'function') {
+            ladoCiRR = (libAsmSplitRR.calcClassificacao(itCiRR, []) || {}).lado || ''
+          } else {
+            const tCiRR = String(itCiRR.tipo_item || itCiRR.tipo || '')
+              .toLowerCase()
+              .trim()
+            if (tCiRR === 'servico') ladoCiRR = 'servico'
+            else if (tCiRR === 'produto') ladoCiRR = 'produto'
+          }
+          if (ladoCiRR === 'servico') serviceItems.push(itCiRR)
+          else if (ladoCiRR === 'produto') productItems.push(itCiRR)
+        }
 
         if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
           if (contract.getString('documento_fiscal_tipo') === 'nfe') {
@@ -6492,6 +6526,70 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             valor: Math.round(valProd * 100) / 100,
           })
         }
+      }
+
+      // =========================================================================
+      // FONTE ÚNICA da distribuição de desconto por item (v0.0.1105 — regra
+      // permanente: tratativas financeiras na estrutura TODA): a rotina manual
+      // passa TODO grupo de montagem (normal, -SRV/-PRD, encerramento) pela lib
+      // lib_invoice_document_assembly.js (espelho de
+      // src/services/invoiceDocumentAssembly.ts, MESMA matemática do cron de
+      // contratos v0.0.1104). Carregamento INLINE no callback com fallback
+      // globalThis.__libInvoiceDocumentAssembly (padrão provado v0.0.942 —
+      // handler não vê globais top-level do próprio arquivo).
+      // Contrato NÃO tem desconto de proposta: desconto dos blocos = 0 por
+      // construção (no-op que mantém o caminho ÚNICO — itens saem intactos,
+      // subtotal cheio, valor_desconto 0; zero mudança de valores).
+      // =========================================================================
+      let libAssemblyRR = null
+      try {
+        if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+          libAssemblyRR = require(__hooks + '/lib_invoice_document_assembly.js') || null
+        }
+      } catch (errLibAsmRR) {
+        console.warn(
+          '[RUN_ROUTINE_LIB] require lib_invoice_document_assembly indisponível: ' +
+            String(errLibAsmRR),
+        )
+      }
+      if (!libAssemblyRR) {
+        libAssemblyRR =
+          (typeof globalThis !== 'undefined' && globalThis.__libInvoiceDocumentAssembly) || null
+      }
+      if (!libAssemblyRR) {
+        console.error(
+          '[RUN_ROUTINE_LIB] lib_invoice_document_assembly NÃO carregada — itens sairiam SEM valor_desconto gravado (padrão anterior da rotina).',
+        )
+      }
+      // Distribuição de desconto por item do bloco — SEMPRE pela lib (contrato =
+      // zero por construção; no-op de valores, caminho único com os demais).
+      // Classificador de lado passado à lib (distribuirDescontoPorBloco invoca
+      // classificar(it).lado MESMO com blocos de desconto 0 — null lançaria
+      // exceção). Espelho estrito do cronClassificarLado do cron (v0.0.1104):
+      // lib primária, contingência local reproduzindo o comportamento anterior.
+      const rrClassificarLado = function (it) {
+        const subIt = Number(it && it.subtotal) || 0
+        if (libAssemblyRR && typeof libAssemblyRR.calcClassificacao === 'function') {
+          const rLado = libAssemblyRR.calcClassificacao(it, [])
+          return { lado: rLado && rLado.lado ? rLado.lado : 'produto', subtotal: subIt }
+        }
+        const tLado = String((it && (it.tipo_item || it.tipo)) || '')
+          .toLowerCase()
+          .trim()
+        if (tLado === 'servico') return { lado: 'servico', subtotal: subIt }
+        if (tLado === 'produto') return { lado: 'produto', subtotal: subIt }
+        return { lado: 'outro', subtotal: subIt }
+      }
+      const rrDistribuirDesconto = function (itens) {
+        if (
+          libAssemblyRR &&
+          typeof libAssemblyRR.distribuirDescontoPorBloco === 'function' &&
+          Array.isArray(itens) &&
+          itens.length > 0
+        ) {
+          return libAssemblyRR.distribuirDescontoPorBloco(itens, rrClassificarLado, 0, 0, 0, 0)
+        }
+        return itens
       }
 
       // RODADA v0.0.934 (caso misto CON-006, ESTRUTURAL — espelha o bloco RODADA 4
@@ -6676,6 +6774,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       const createdInvoicesForContract = []
       for (let g = 0; g < groupsToCreate.length; g++) {
         const grp = groupsToCreate[g]
+        // FONTE ÚNICA: todo grupo de montagem (normal, -SRV/-PRD, encerramento)
+        // passa pela lib para o desconto por item — zero por construção em
+        // contrato, logo no-op, mas garante caminho único com os demais.
+        grp.items = rrDistribuirDesconto(grp.items || [])
         const nextRecNum = getNextRecInvoiceNumber()
 
         const inv = new Record(invoicesCol)
@@ -6748,6 +6850,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           invItem.set('quantidade', qtd)
           invItem.set('preco_unitario', precoUnit)
           invItem.set('subtotal', subtotal)
+          // FONTE ÚNICA: desconto por item nasce da lib (contrato = zero por
+          // construção) — subtotal cheio + valor_desconto 0, igual aos demais
+          // caminhos de geração de documento.
+          invItem.set('valor_desconto', Number(it.valor_desconto) || 0)
           if (it.produtoId) invItem.set('produto', it.produtoId)
           if (it.ncm) invItem.set('ncm', it.ncm)
           if (it.cfop) invItem.set('cfop', it.cfop)
