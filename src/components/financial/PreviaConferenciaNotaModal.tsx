@@ -198,6 +198,53 @@ export function PreviaConferenciaNotaModal({
   const isProduto = targetTipo === 'produto'
   const isAmbos = targetTipo === 'ambos'
 
+  // DESCONTO DO CABEÇALHO (modelo v0.0.1111): a fonte única é o campo
+  // invoices.valor_desconto da PRÓPRIA fatura (mesma fonte que o backend de
+  // emissão, route_provider_emit, aplica: vDesc distribuído nos itens da NF-e;
+  // desconto incondicionado + ISS sobre o líquido na NFS-e). NADA é recalculado
+  // da proposta. Fatura sem desconto (0/vazio): nenhuma linha nova aparece.
+  const descontoCabecalho = useMemo(() => {
+    const d = Number((invoice as any)?.valor_desconto ?? 0)
+    return Number.isFinite(d) && d > 0 ? Math.round(d * 100) / 100 : 0
+  }, [invoice])
+
+  // Rateio do desconto entre os LADOS da fatura (NF-e materiais x NFS-e
+  // serviços), espelhando __ratearDescontoCabecalhoGrupos do backend: fração
+  // proporcional ao valor CHEIO de cada lado, com o resíduo de arredondamento
+  // absorvido pelo lado de serviços (o último). Fatura de lado único recebe o
+  // desconto inteiro; sem itens carregados, o cabeçalho inteiro é exibido.
+  const { cheioProdLado, cheioSrvLado } = useMemo(() => {
+    let p = 0
+    let s = 0
+    for (const it of itens) {
+      const sub =
+        Number(
+          it.subtotal ?? (Number(it.quantidade ?? 1) || 0) * (Number(it.preco_unitario ?? 0) || 0),
+        ) || 0
+      const tipoStr = String(it.item_tipo || it.tipo || '').toLowerCase()
+      if (tipoStr === 'servico' || !it.ncm) s += sub
+      else p += sub
+    }
+    return { cheioProdLado: Math.round(p * 100) / 100, cheioSrvLado: Math.round(s * 100) / 100 }
+  }, [itens])
+
+  const descontoNota = useMemo(() => {
+    if (!(descontoCabecalho > 0)) return 0
+    if (isAmbos || !(totalItens > 0)) return descontoCabecalho
+    const cheioTotalSides = Math.round((cheioProdLado + cheioSrvLado) * 100) / 100
+    if (!(cheioTotalSides > 0)) return descontoCabecalho
+    const descProd = Math.round(((descontoCabecalho * cheioProdLado) / cheioTotalSides) * 100) / 100
+    const descSrv = Math.round((descontoCabecalho - descProd) * 100) / 100
+    const descLado = isProduto ? descProd : descSrv
+    const cheioLado = isProduto ? cheioProdLado : cheioSrvLado
+    return Math.max(0, Math.min(descLado, cheioLado))
+  }, [descontoCabecalho, isAmbos, isProduto, totalItens, cheioProdLado, cheioSrvLado])
+
+  const valorLiquido = useMemo(
+    () => Math.round((valorTotal - descontoNota) * 100) / 100,
+    [valorTotal, descontoNota],
+  )
+
   const aliquotaSimples = useMemo(() => {
     const cs: any = (invoice as any)?.expand?.company_settings || null
     return Number(cs?.simples_aliquota_efetiva ?? 0) || 0
@@ -384,9 +431,39 @@ export function PreviaConferenciaNotaModal({
               </tbody>
             </table>
           </div>
-          <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 flex justify-between items-center">
-            <span className="text-[11px] font-semibold text-slate-600">Valor total da nota</span>
-            <span className="font-mono font-bold text-slate-900">{formatCurrency(valorTotal)}</span>
+          <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 space-y-1">
+            {descontoNota > 0 ? (
+              <div className="flex justify-between items-center">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  Valor cheio dos itens
+                </span>
+                <span className="font-mono text-slate-900">{formatCurrency(valorTotal)}</span>
+              </div>
+            ) : null}
+            {descontoNota > 0 ? (
+              <div className="flex justify-between items-center">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  Desconto {isAmbos ? '(rateado materiais/serviços)' : ''}
+                </span>
+                <span className="font-mono font-semibold text-red-600">
+                  − {formatCurrency(descontoNota)}
+                </span>
+              </div>
+            ) : null}
+            <div className="flex justify-between items-center">
+              <span className="text-[11px] font-semibold text-slate-600">
+                {descontoNota > 0 ? 'Valor líquido da nota' : 'Valor total da nota'}
+              </span>
+              <span className="font-mono font-bold text-slate-900">
+                {formatCurrency(descontoNota > 0 ? valorLiquido : valorTotal)}
+              </span>
+            </div>
+            {descontoNota > 0 ? (
+              <p className="text-[10px] text-slate-400 leading-tight text-right">
+                Desconto incondicionado do cabeçalho da fatura (campo valor_desconto) — mesmo
+                cálculo da emissão: ISS e ICMS sobre o líquido.
+              </p>
+            ) : null}
           </div>
         </div>
 
