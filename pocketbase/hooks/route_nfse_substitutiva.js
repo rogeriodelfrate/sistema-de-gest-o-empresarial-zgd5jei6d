@@ -568,6 +568,8 @@ routerAdd(
       let nbsItem = ''
       // v0.0.883: lista PLANA de itens (nome + LC 116) para a regra canônica de retenção
       var itensSubst = []
+      // v0.0.1107: dados completos por item para as GUARDAS da substitutiva (lib única)
+      var itensGuardaSubst = []
       try {
         const itens = $app.findRecordsByFilter(
           'invoice_items',
@@ -585,13 +587,139 @@ routerAdd(
           if (!cnaeItem) cnaeItem = (it.getString('cnae') || '').trim()
           if (!codTrib6Item) codTrib6Item = (it.getString('lc116_codigo6') || '').trim()
           if (!nbsItem) nbsItem = (it.getString('codigo_nbs') || it.getString('nbs') || '').trim()
+          const nomeItemSubst = (it.getString('nome_item') || '').trim()
           itensSubst.push({
-            nome: (it.getString('nome_item') || '').trim(),
+            nome: nomeItemSubst,
             lc116: lc,
             codigo_municipal: ils,
           })
+          itensGuardaSubst.push({
+            nome: nomeItemSubst,
+            produto: it.getString('produto') || '',
+            tipo_item: it.getString('tipo_item') || '',
+            ncm: it.getString('ncm') || '',
+            lc116: lc,
+            codigo_municipal: ils,
+            cnae: (it.getString('cnae') || '').trim(),
+            codigo_emissao: it.getString('codigo_emissao') || '',
+            quantidade: it.getFloat('quantidade') || 0,
+            preco_unitario: it.getFloat('preco_unitario') || 0,
+            subtotal: it.getFloat('subtotal') || 0,
+            valor_desconto: it.getFloat('valor_desconto') || 0,
+          })
         }
       } catch (_) {}
+
+      // ---------- 2b. v0.0.1107 — LIB ÚNICA + GUARDAS vProd−vDesc da SUBSTITUTIVA:
+      // os itens copiados para a substitutiva (gravarFaturaSubst) passam a carregar
+      // valor_desconto da ORIGINAL (campo invoice_items.valor_desconto, migration
+      // 1787100000055). Antes de reservar RPS/pré-gravar/enviar: classificação por item
+      // pela LIB ÚNICA (calcClassificacao — mesmo espelho do aceite/cron/devolução) e
+      // guardas — vDesc entre 0 e vProd (vProd−vDesc ≥ 0 em CADA item) e conferência
+      // soma(subtotal − valor_desconto) == valor de serviços da original (mesma fonte
+      // do valorTotal: valor_servicos || valor). Erro SOBE CLARO (422) — nada gravado,
+      // nada enviado, sem catch engolidor.
+      var libSubst = null
+      try {
+        libSubst = require(`${__hooks}/lib_invoice_document_assembly.js`)
+      } catch (errLibSubst) {
+        libSubst = null
+      }
+      if (
+        !libSubst &&
+        typeof globalThis !== 'undefined' &&
+        globalThis.__libInvoiceDocumentAssembly
+      ) {
+        libSubst = globalThis.__libInvoiceDocumentAssembly
+      }
+      if (!libSubst || typeof libSubst.calcClassificacao !== 'function') {
+        console.error(
+          '[NFSE_SUBSTITUTIVA][LIB] lib_invoice_document_assembly indisponível — substitutiva negada (fail-closed).',
+        )
+        return negar(
+          500,
+          'Lib única de montagem fiscal indisponível no servidor. Tente novamente; se persistir, acione o suporte.',
+        )
+      }
+      if (itensGuardaSubst.length > 0) {
+        // produtos referenciados pelos itens (mesmo formato que a devolução passa à lib)
+        var prodsGuardaSubst = []
+        var vistosProdSubst = {}
+        for (let pg = 0; pg < itensGuardaSubst.length; pg++) {
+          const pidG = itensGuardaSubst[pg].produto || ''
+          if (!pidG || vistosProdSubst[pidG]) continue
+          vistosProdSubst[pidG] = true
+          try {
+            const prG = $app.findRecordById('products', pidG)
+            prodsGuardaSubst.push({
+              id: prG.id,
+              tipo: prG.getString('tipo') || '',
+              ncm: prG.getString('ncm') || '',
+              lc116: prG.getString('lc116') || '',
+              codigo_servico_municipal: prG.getString('codigo_servico_municipal') || '',
+            })
+          } catch (_) {}
+        }
+        var somaLiquidaSubst = 0
+        for (let g = 0; g < itensGuardaSubst.length; g++) {
+          const itG = itensGuardaSubst[g]
+          const ladoG = libSubst.calcClassificacao(itG, prodsGuardaSubst).lado
+          const vProdG = Math.round((Number(itG.subtotal) || 0) * 100) / 100
+          const vDescG = Math.round((Number(itG.valor_desconto) || 0) * 100) / 100
+          if (vDescG < 0 || vDescG > vProdG || Math.round((vProdG - vDescG) * 100) / 100 < 0) {
+            console.error(
+              '[NFSE_SUBSTITUTIVA][GUARDA_VPROD_VDESC] item "' +
+                (itG.nome || 'Item') +
+                '" (lado ' +
+                ladoG +
+                '): vProd=R$ ' +
+                vProdG.toFixed(2) +
+                ', vDesc=R$ ' +
+                vDescG.toFixed(2) +
+                ' — substitutiva BLOQUEADA.',
+            )
+            return negar(
+              422,
+              'Guarda vProd−vDesc falhou no item "' +
+                (itG.nome || 'Item') +
+                '": vProd=R$ ' +
+                vProdG.toFixed(2) +
+                ', vDesc=R$ ' +
+                vDescG.toFixed(2) +
+                '. Substitutiva BLOQUEADA — corrija o desconto do item na fatura original antes de emitir.',
+            )
+          }
+          somaLiquidaSubst += vProdG - vDescG
+        }
+        somaLiquidaSubst = Math.round(somaLiquidaSubst * 100) / 100
+        if (Math.round((somaLiquidaSubst - valorTotal) * 100) / 100 !== 0) {
+          console.error(
+            '[NFSE_SUBSTITUTIVA][GUARDA_SOMA] soma(subtotal−vDesc)=R$ ' +
+              somaLiquidaSubst.toFixed(2) +
+              ' != valor de serviços da original R$ ' +
+              valorTotal.toFixed(2) +
+              ' — substitutiva BLOQUEADA.',
+          )
+          return negar(
+            422,
+            'Guarda de consistência falhou: soma dos itens líquidos (R$ ' +
+              somaLiquidaSubst.toFixed(2) +
+              ') difere do valor de serviços da nota original (R$ ' +
+              valorTotal.toFixed(2) +
+              '). Substitutiva BLOQUEADA — corrija os itens/descontos da fatura original antes de emitir.',
+          )
+        }
+        console.log(
+          '[NFSE_SUBSTITUTIVA][GUARDA_VPROD_VDESC] ok — itens=' +
+            itensGuardaSubst.length +
+            ', líquido=R$ ' +
+            somaLiquidaSubst.toFixed(2) +
+            ' == valor de serviços=R$ ' +
+            valorTotal.toFixed(2) +
+            ' (lib única: calcClassificacao)',
+        )
+      }
+=======
       if (!itemListaServico)
         itemListaServico = (invoice.getString('codigo_servico_municipal') || '').trim()
 
