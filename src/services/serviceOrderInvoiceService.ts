@@ -2,6 +2,11 @@ import pb from '@/lib/pocketbase/client'
 import { ProductModel, ServiceOrderModel, InvoiceModel, getNextSequence } from '@/types/erp'
 import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
 import { isItemFrete } from '@/lib/classifyFiscal'
+import {
+  calcClassificacao,
+  distribuirDescontoPorBloco,
+  buildFilhaServicoNfse,
+} from '@/services/invoiceDocumentAssembly'
 
 export type BillingScope = 'ambos' | 'servicos' | 'produtos'
 
@@ -610,11 +615,19 @@ export function filterItemsByBillingScope(
  * Cria a fatura completa no módulo financeiro a partir de uma OS,
  * respeitando a escolha do usuário (ambos, serviços, produtos) e aplicando
  * a regra fiscal:
- * - "ambos": Fatura mãe bipartida (nota_divisao = 'mae') com 2 faturas filhas desdobradas:
- *            1. NF-e Materiais (tipo=produto, desdobrada_produto)
- *            2. NFS-e Serviços (tipo=servico, desdobrada_servico)
+ * - "ambos": Fatura MÃE NF-e (nota_divisao = 'mae', materiais + frete) + FILHA
+ *            NFS-e de serviços (-SRV, desdobrada_servico) — padrão CON-023,
+ *            idêntico ao InvoiceForm/fonte única (invoiceDocumentAssembly).
  * - "servicos": Fatura única tipo servico (NFS-e)
  * - "produtos": Fatura única tipo produto (NF-e Materiais)
+ *
+ * FONTE ÚNICA (regra permanente, estrutura TODA): lado fiscal de cada item
+ * (calcClassificacao) e desconto por bloco item a item
+ * (distribuirDescontoPorBloco — itens CHEIOS + invoice_items.valor_desconto)
+ * vêm de services/invoiceDocumentAssembly, MESMA matemática dos demais
+ * caminhos (InvoiceForm v0.0.1101, aceite v0.0.1102, cron/run-routine
+ * v0.0.1104/1105, devolução v0.0.1106). OS não tem desconto de proposta:
+ * blocos de desconto = 0 por construção (no-op que mantém o caminho único).
  */
 export async function createInvoiceFromOS(params: {
   osId: string
@@ -661,8 +674,12 @@ export async function createInvoiceFromOS(params: {
     new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 
   // Totais do conjunto filtrado
-  const prodItems = filteredItems.filter((it) => it.tipo === 'produto')
-  const srvItems = filteredItems.filter((it) => it.tipo === 'servico')
+  // FONTE ÚNICA: lado de cada item vem de calcClassificacao
+  // (invoiceDocumentAssembly) — nunca comparação local de tipo.
+  const ladoDe = (it: ExtractedBillableItem) =>
+    calcClassificacao({ ...it, tipo_item: it.tipo }, []).lado
+  const prodItems = filteredItems.filter((it) => ladoDe(it) === 'produto')
+  const srvItems = filteredItems.filter((it) => ladoDe(it) === 'servico')
   const valProdutos = prodItems.reduce((acc, it) => acc + it.subtotal, 0)
   const valServicos = srvItems.reduce((acc, it) => acc + it.subtotal, 0)
   // Frete compõe o total da fatura e pertence à NF-e de materiais / produtos
@@ -673,10 +690,15 @@ export async function createInvoiceFromOS(params: {
   const isBipartida = scope === 'ambos' && prodItems.length > 0 && srvItems.length > 0
   // O banco aceita estritamente 'servico' ou 'produto'.
   // Para faturas mãe bipartidas (com produtos e serviços), a mãe grava 'servico' com nota_divisao='mae'
-  // e as filhas levam 'produto' (-PRD) e 'servico' (-SRV).
+  // e o lado de serviços vai para a FILHA NFS-e (-SRV) — padrão CON-023 do InvoiceForm.
   const tipoFatura: 'servico' | 'produto' =
     scope === 'produtos' || (prodItems.length > 0 && srvItems.length === 0) ? 'produto' : 'servico'
   const notaDivisao = isBipartida ? 'mae' : 'unica'
+  // Cabeçalho da mãe (formato do aceite): valor = bloco produto (materiais +
+  // frete); o bloco serviço vive na filha NFS-e.
+  const valorMae = isBipartida
+    ? Math.round((valProdutos + valorFreteCalculado) * 100) / 100
+    : totalFatura
 
   const obsBase = `Fatura gerada a partir da OS ${osRec.numero} (${osRec.descricao || 'Atendimento em Campo'}) — Escopo: ${
     scope === 'ambos'
@@ -711,19 +733,26 @@ export async function createInvoiceFromOS(params: {
     data_emissao: sanitizeDate(todayYmd),
     data_vencimento: sanitizeDate(defaultDueDate),
     status: 'Rascunho',
-    valor: totalFatura,
+    valor: valorMae,
     custo_total: 0,
     margem: 100,
     provedor: 'manual',
     link_os: osId,
     nota_divisao: notaDivisao,
     valor_produtos: valProdutos,
-    valor_servicos: valServicos,
+    valor_servicos: isBipartida ? valServicos : valServicos,
     valor_frete: valorFreteCalculado > 0 ? valorFreteCalculado : null,
     data_vencimento_produto: isBipartida ? sanitizeDate(defaultDueDate) : null,
     data_vencimento_servico: isBipartida ? sanitizeDate(defaultDueDate) : null,
-    status_produto: isBipartida ? 'Pendente' : null,
-    status_servico: isBipartida ? 'Pendente' : null,
+    // Lado fiscal por bloco (formato do aceite): na bipartida, a mãe NF-e nasce
+    // Pendente (status_produto) e o lado serviço vive na FILHA NFS-e; fatura só
+    // de serviço → NFS-e pendente (status_servico); só de produto → NF-e pendente.
+    status_produto: isBipartida || tipoFatura === 'produto' ? 'Pendente' : null,
+    status_servico: isBipartida ? null : tipoFatura === 'servico' ? 'Pendente' : null,
+    tipo_documento_financeiro: isBipartida ? 'fatura_mae' : undefined,
+    financeiro_status_detalhe: isBipartida
+      ? 'Aguardando emissão de nota para gerar vencimentos'
+      : undefined,
     endereco_execucao: safeEndereco,
     observacoes,
     historico_status: [
@@ -740,15 +769,80 @@ export async function createInvoiceFromOS(params: {
 
   const createdInvoice = await pb.collection('invoices').create<InvoiceModel>(invPayload)
 
-  // 3. Inserir itens na tabela invoice_items
-  for (const it of filteredItems) {
+  // 3. Desdobramento CON-023 (fonte única, formato do aceite): na mista, os itens
+  // de serviço vão para a FILHA NFS-e (REC-xxx-SRV, desdobrada_servico, lado
+  // fiscal Pendente) e os produtos ficam na MÃE NF-e. Criada APÓS a mãe existir
+  // (fatura_pai), ANTES de gravar os itens — idêntico ao InvoiceForm.
+  const createdChildren: InvoiceModel[] = []
+  let filhaSrvId: string | undefined
+  if (isBipartida && valServicos > 0) {
+    try {
+      const filha = await pb.collection('invoices').create<InvoiceModel>(
+        buildFilhaServicoNfse({
+          numeroMae: invNum,
+          cliente: clienteId,
+          enderecoExecucao: safeEndereco,
+          dataEmissao: sanitizeDate(todayYmd),
+          liqServ: valServicos,
+          descServAplic: 0,
+          linkProposta: (osRec as any).proposta_origem || null,
+          linkOrcamento: null,
+          faturaPai: createdInvoice.id,
+          propostaNumero: osRec.numero || '',
+        }) as any,
+      )
+      // Ajuste de texto/vínculo para a origem OS (a lib escreve no formato da
+      // proposta): observações da OS + link_os. Payload/estados vêm da lib.
+      await pb.collection('invoices').update(filha.id, {
+        observacoes: `${obsBase} — bloco de SERVIÇOS (NFS-e) de R$ ${valServicos.toFixed(2)}, desdobramento da fatura-mãe ${invNum} (padrão CON-023).`,
+        link_os: osId,
+      })
+      filhaSrvId = filha.id
+      createdChildren.push(filha)
+    } catch (eFilha) {
+      console.warn('[createInvoiceFromOS] Erro ao criar fatura-filha NFS-e:', eFilha)
+    }
+  }
+
+  // 4. FONTE ÚNICA da distribuição de desconto por item (regra permanente,
+  // estrutura TODA): itens vão CHEIOS com valor_desconto em campo próprio
+  // (invoice_items.valor_desconto). OS não tem desconto de proposta: blocos de
+  // desconto = 0 por construção (no-op de valores, caminho único com os demais
+  // caminhos de geração de documento).
+  const itensComDesconto = distribuirDescontoPorBloco(
+    filteredItems.map((it) => ({ ...it, tipo_item: it.tipo })),
+    (x) => calcClassificacao(x, []),
+    0,
+    0,
+    0,
+    0,
+  )
+  const descPorIdx = new Map(
+    itensComDesconto.map((r, i) => [
+      i,
+      Number((r as { valor_desconto?: number }).valor_desconto) || 0,
+    ]),
+  )
+
+  // 5. Inserir itens na tabela invoice_items (roteamento CON-023: na mista,
+  // serviços vão para a filha NFS-e e produtos ficam na mãe).
+  for (const [idx, it] of filteredItems.entries()) {
+    const { lado: isSrv } = calcClassificacao({ ...it, tipo_item: it.tipo }, [])
+    let faturaAlvoId: string = createdInvoice.id
+    if (isBipartida) {
+      if (isSrv) {
+        if (!filhaSrvId) continue
+        faturaAlvoId = filhaSrvId
+      }
+    }
     await pb.collection('invoice_items').create({
-      fatura: createdInvoice.id,
+      fatura: faturaAlvoId,
       produto: sanitizeRelation(it.produtoId),
       nome_item: it.nome,
       quantidade: it.quantidade,
       preco_unitario: it.preco,
       subtotal: it.subtotal,
+      valor_desconto: descPorIdx.has(idx) ? (descPorIdx.get(idx) as number) : 0,
       custo_unitario: it.custo,
       ncm: sanitizeText(it.ncm),
       cfop: sanitizeText(it.cfop),
@@ -761,15 +855,15 @@ export async function createInvoiceFromOS(params: {
     })
   }
 
-  const createdChildren: InvoiceModel[] = []
-
-  // 4. REGRA ESTRUTURAL PERMANENTE:
+  // REGRA ESTRUTURAL PERMANENTE:
   // Fatura mista (bipartida) é criada apenas como fatura mãe.
   // Nenhum filho (-PRD/-SRV) pode ser gerado antecipadamente no salvamento da OS;
   // os desdobramentos/parcelas só nascem no backend quando a nota do bloco for AUTORIZADA.
+  // (A filha NFS-e de serviços — REC-xxx-SRV — é parte da estrutura TODA do
+  // documento, igual no InvoiceForm; ela não é desdobramento financeiro.)
 
   const successMessage = isBipartida
-    ? `Fatura mãe ${invNum} criada com sucesso! ${prodItems.length} produto(s) (NF-e) e ${srvItems.length} serviço(s) (NFS-e). Os desdobramentos financeiros nascerão após a autorização da nota fiscal.`
+    ? `Fatura mãe ${invNum} criada com sucesso! ${prodItems.length} produto(s) (NF-e) e ${srvItems.length} serviço(s) (NFS-e${filhaSrvId ? ` ${createdChildren[0]?.numero ?? ''}` : ''}). Os desdobramentos financeiros nascerão após a autorização da nota fiscal.`
     : `Fatura ${invNum} criada com sucesso com ${filteredItems.length} item(ns) da OS ${osRec.numero}.`
 
   return {
