@@ -2,11 +2,7 @@ import pb from '@/lib/pocketbase/client'
 import { ProductModel, ServiceOrderModel, InvoiceModel, getNextSequence } from '@/types/erp'
 import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
 import { isItemFrete } from '@/lib/classifyFiscal'
-import {
-  calcClassificacao,
-  distribuirDescontoPorBloco,
-  buildFilhaServicoNfse,
-} from '@/services/invoiceDocumentAssembly'
+import { calcClassificacao, buildFilhaServicoNfse } from '@/services/invoiceDocumentAssembly'
 
 export type BillingScope = 'ambos' | 'servicos' | 'produtos'
 
@@ -804,29 +800,12 @@ export async function createInvoiceFromOS(params: {
     }
   }
 
-  // 4. FONTE ÚNICA da distribuição de desconto por item (regra permanente,
-  // estrutura TODA): itens vão CHEIOS com valor_desconto em campo próprio
-  // (invoice_items.valor_desconto). OS não tem desconto de proposta: blocos de
-  // desconto = 0 por construção (no-op de valores, caminho único com os demais
-  // caminhos de geração de documento).
-  const itensComDesconto = distribuirDescontoPorBloco(
-    filteredItems.map((it) => ({ ...it, tipo_item: it.tipo })),
-    (x) => calcClassificacao(x, []),
-    0,
-    0,
-    0,
-    0,
-  )
-  const descPorIdx = new Map(
-    itensComDesconto.map((r, i) => [
-      i,
-      Number((r as { valor_desconto?: number }).valor_desconto) || 0,
-    ]),
-  )
-
+  // 4. Regra do desconto (estrutura TODA): itens nascem com VALOR CHEIO e sem
+  // desconto por item. A OS não tem desconto de proposta; qualquer desconto
+  // total do documento fica no cabeçalho da fatura, nunca distribuído nos itens.
   // 5. Inserir itens na tabela invoice_items (roteamento CON-023: na mista,
   // serviços vão para a filha NFS-e e produtos ficam na mãe).
-  for (const [idx, it] of filteredItems.entries()) {
+  for (const it of filteredItems) {
     const { lado: isSrv } = calcClassificacao({ ...it, tipo_item: it.tipo }, [])
     let faturaAlvoId: string = createdInvoice.id
     if (isBipartida) {
@@ -842,7 +821,7 @@ export async function createInvoiceFromOS(params: {
       quantidade: it.quantidade,
       preco_unitario: it.preco,
       subtotal: it.subtotal,
-      valor_desconto: descPorIdx.has(idx) ? (descPorIdx.get(idx) as number) : 0,
+      valor_desconto: 0,
       custo_unitario: it.custo,
       ncm: sanitizeText(it.ncm),
       cfop: sanitizeText(it.cfop),
