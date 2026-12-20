@@ -138,12 +138,19 @@ onRecordCreateRequest((e) => {
     const isSrv =
       tipoFilho === 'servico' || notaDivisao === 'desdobrada_servico' || num.endsWith('-SRV')
 
-    // Checar se o bloco foi autorizado ou se a emissão com provedor/número oficial já aconteceu
-    // Status do provedor ou ref_focus na mãe / própria filha
+    // PRÉ-GRAVAÇÃO FISCAL (fix REC-161): o desdobramento NOVO nasce ANTES da
+    // emissão, como Rascunho aguardando a nota do bloco (lado fiscal 'Pendente').
+    // Essa criação é LEGÍTIMA e não pode ser bloqueada — é o modelo CON-023
+    // (proposta mista: mãe NF-e de materiais + filha NFS-e de serviços).
+    // A regra do usuário segue valendo para RECEBIMENTOS/PARCELAS: fatura filha
+    // SEM lado fiscal pendente (ou com provedor/status de emissão) só nasce
+    // depois da nota do bloco autorizada.
     const motherProvedor = mother.getString('provedor') || ''
     const motherNumProvedor = mother.getString('numero_provedor') || ''
     const childNumProvedor = e.record.getString('numero_provedor') || ''
     const childStatus = e.record.getString('status') || ''
+    const childStatusProd = e.record.getString('status_produto') || ''
+    const childStatusSrv = e.record.getString('status_servico') || ''
 
     // Se o próprio registro está sendo criado no fluxo de emissão fiscal (status Emitida com numero_provedor/oficial preenchido), é permitido
     const isEmissaoFiscal =
@@ -153,7 +160,14 @@ onRecordCreateRequest((e) => {
       Boolean(e.record.getString('numero_nfe_oficial')) ||
       Boolean(e.record.getString('numero_rps'))
 
-    if (!isEmissaoFiscal) {
+    // Pré-gravação fiscal: filho nasce SEM provedor, Rascunho, com o lado fiscal
+    // do seu bloco em 'Pendente' (aguardando emissão) — igual à mãe REC-161.
+    const isPreGravacaoFiscal =
+      String(childStatus) === 'Rascunho' &&
+      !String(childNumProvedor) &&
+      (String(childStatusProd) === 'Pendente' || String(childStatusSrv) === 'Pendente')
+
+    if (!isEmissaoFiscal && !isPreGravacaoFiscal) {
       // Bloqueia se a fatura mãe ainda não teve nota emitida/autorizada para o bloco
       const hasMotherEmission =
         Boolean(motherNumProvedor) &&

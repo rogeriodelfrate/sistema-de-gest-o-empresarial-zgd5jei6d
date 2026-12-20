@@ -154,6 +154,23 @@ export function calcularBlocosProposta(input: BlocosPropostaInput): BlocosPropos
   }
 }
 
+/** Payload da MÃE no modelo de CABEÇALHO: desconto TOTAL do bloco em
+ * valor_desconto (campo real da coleção invoices). Fix REC-161: o aceite
+ * gravava em `desconto_itens`, campo que NÃO existe — PocketBase descartava
+ * em silêncio e o desconto dos materiais se perdia na emissão NF-e. */
+export interface MaeHeaderDiscountInput {
+  blocoLiquido: number
+  blocoDesconto: number
+  isBlocoProduto: boolean
+}
+
+export function calcDescontoMaeCabecalho(input: MaeHeaderDiscountInput): number {
+  const desc = Math.round((Number(input.blocoDesconto) || 0) * 100) / 100
+  if (!(desc > 0)) return 0
+  const liq = Math.round((Number(input.blocoLiquido) || 0) * 100) / 100
+  return input.isBlocoProduto ? desc : Math.min(desc, liq)
+}
+
 export interface FilhaServicoInput {
   numeroMae: string
   cliente: string

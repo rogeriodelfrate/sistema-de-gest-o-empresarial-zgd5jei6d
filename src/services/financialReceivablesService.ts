@@ -30,12 +30,14 @@ export interface GenerateReceivablesResult {
  * 2. Idempotência: se já existir fatura/REC vinculada à proposta, não duplica.
  * 3. As parcelas/vencimentos nascerão SOMENTE no pós-emissão de cada nota.
  *
- * DESCONTO POR BLOCO EM CAMPO PRÓPRIO (v0.0.1080 — MESMO PADRÃO DO ACEITE v0.0.1073):
+ * DESCONTO EM CAMPO PRÓPRIO DO CABEÇALHO (modelo permanente, v0.0.1114):
  * invoice_items nasce com valor CHEIO (subtotal de tabela) e valor_desconto = 0;
- * o desconto do bloco (serviços/materiais) fica em `desconto_itens` DA FATURA e
- * os totais (valor/valor_produtos/valor_servicos) seguem LÍQUIDOS. A emissão
- * NFS-e/NF-e (route_provider_emit.js) distribui o desconto por item (vDesc/
- * vDescIncond). É o mesmo formato validado na REC-0147/REC-0147-SRV (436/26).
+ * o desconto TOTAL da fatura vive em invoices.valor_desconto (cabeçalho) e os
+ * totais (valor/valor_produtos/valor_servicos) seguem LÍQUIDOS. A emissão lê o
+ * desconto do cabeçalho (NF-e distribui vDesc nos itens; NFS-e desconto
+ * incondicionado). Fix REC-161: antes gravava em `desconto_itens`, campo que
+ * NÃO existe na coleção — PocketBase descartava em silêncio e a mãe nascia com
+ * valor_desconto = 0 (desconto dos materiais perdido na emissão).
  * Desdobramento CON-023: proposta mista nasce MÃE NF-e (materiais, nota_divisao
  * 'desdobrada_produto') + FILHA NFS-e (serviços, nota_divisao 'desdobrada_servico').
  * O botão "Gerar Fatura" da edição da proposta usa ESTE MESMO caminho.
@@ -235,7 +237,10 @@ export async function generateReceivablesForProposal(
     valor: isBipartida ? blocos.liqProd : totalValue,
     valor_produtos: defaultTipo === 'produto' ? blocos.liqProd : 0,
     valor_servicos: defaultTipo === 'servico' ? liqServicos : 0,
-    desconto_itens:
+    // MODELO DE CABEÇALHO (fix REC-161): o desconto TOTAL da fatura vai em
+    // valor_desconto (campo real da coleção). `desconto_itens` NÃO existe —
+    // PocketBase descartava em silêncio e a mãe nascia sem desconto.
+    valor_desconto:
       (defaultTipo === 'produto' ? descMateriais : descServicos) > 0
         ? defaultTipo === 'produto'
           ? descMateriais
@@ -299,7 +304,8 @@ export async function generateReceivablesForProposal(
 
   // Gravar os itens em invoice_items para manter memória dos materiais e serviços a
   // emitir — SEMPRE com valor CHEIO (subtotal de tabela) e valor_desconto = 0; o
-  // desconto do bloco vive em desconto_itens da fatura e a emissão distribui por item.
+  // desconto do bloco vive em valor_desconto DO CABEÇALHO da fatura e a emissão
+  // distribui por item (NF-e) / aplica incondicionado (NFS-e).
   for (const { qi, prodMeta, lado, sub } of quoteItensClassificados) {
     const prodId = qi.produto || ''
     const unit =

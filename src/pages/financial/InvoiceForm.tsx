@@ -1134,11 +1134,9 @@ export default function InvoiceForm() {
               !isEditing && (linkOrcamento || '') !== '' && effectiveTipo === 'servico'
               ? 'Pendente'
               : undefined,
-        desconto_itens: isOrigemProposta
-          ? isMistaProp
-            ? descProdAplic
-            : descTotalAplic
-          : undefined,
+        // Fix REC-161: `desconto_itens` NÃO existe na coleção — PocketBase
+        // descartava o campo em silêncio e a mãe nascia com valor_desconto=0.
+        // O desconto TOTAL vai em valor_desconto (acima); nada em campo inexistente.
         tipo_documento_financeiro:
           isOrigemProposta || (!isEditing && (linkOrcamento || '') !== '')
             ? 'fatura_mae'
