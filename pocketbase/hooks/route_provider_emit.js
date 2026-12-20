@@ -1691,6 +1691,65 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // (__agruparServicosPorLc116Local) é PROPAGADO como erro claro de resposta
     // ANTES de qualquer chamada ao provedor — sem fallback silencioso para nota
     // única (defeito mapeado na v0.0.909: throw engolido em console.warn).
+    // RATEIO PROPORCIONAL DO DESCONTO DO CABEÇALHO ENTRE GRUPOS LC 116 (v0.0.1112):
+    // no caminho AGRUPADO cada nota de grupo recebe a FRAÇÃO do desconto TOTAL da
+    // fatura (invoices.valor_desconto, cabeçalho — modelo permanente) proporcional
+    // ao seu valor CHEIO: desconto_do_grupo = valor_desconto × (cheio_grupo /
+    // cheio_total). Aplicar o desconto TOTAL dentro de cada grupo duplicaria o
+    // desconto em cada nota; o rateio proporcional fecha a soma dos grupos com o
+    // cabeçalho. O resíduo de arredondamento (centavos) é absorvido pelo ÚLTIMO
+    // grupo, garantindo soma EXATA. GUARDA: sem desconto no cabeçalho (0/vazio) a
+    // função retorna sem tocar nada — grupos saem EXATAMENTE como hoje.
+    function __ratearDescontoCabecalhoGrupos(grupos) {
+      if (!Array.isArray(grupos) || grupos.length === 0) return
+      const descTotalRateio = Math.round((Number(descontoCabecalhoEmit) || 0) * 100) / 100
+      if (!(descTotalRateio > 0)) return
+      const cheioDoGrupo = function (g) {
+        return (g.itens || []).reduce(function (a, it) {
+          return a + (Number(it && it.subtotal) || 0)
+        }, 0)
+      }
+      const somaCheiaGrupos =
+        Math.round(
+          grupos.reduce(function (acc, g) {
+            return acc + cheioDoGrupo(g)
+          }, 0) * 100,
+        ) / 100
+      if (!(somaCheiaGrupos > 0)) return
+      let acumDescGrupos = 0
+      for (let rg = 0; rg < grupos.length; rg++) {
+        const gRateio = grupos[rg]
+        let descGrupoRateio
+        if (rg === grupos.length - 1) {
+          // ÚLTIMO grupo absorve o resíduo de arredondamento — soma fecha exata.
+          descGrupoRateio = Math.round((descTotalRateio - acumDescGrupos) * 100) / 100
+        } else {
+          descGrupoRateio =
+            Math.round((cheioDoGrupo(gRateio) / somaCheiaGrupos) * descTotalRateio * 100) / 100
+          acumDescGrupos = Math.round((acumDescGrupos + descGrupoRateio) * 100) / 100
+        }
+        gRateio.desconto_cabecalho = descGrupoRateio > 0 ? descGrupoRateio : 0
+        console.log(
+          '[DESCONTO][LC116_RATEIO] grupo=' +
+            (gRateio.lc116 || 'sem código') +
+            ' | cheio R$ ' +
+            cheioDoGrupo(gRateio).toFixed(2) +
+            ' | desconto do cabeçalho rateado R$ ' +
+            gRateio.desconto_cabecalho.toFixed(2),
+        )
+      }
+      console.log(
+        '[DESCONTO][LC116_RATEIO] soma dos descontos dos grupos R$ ' +
+          grupos
+            .reduce(function (a, g) {
+              return a + (Number(g.desconto_cabecalho) || 0)
+            }, 0)
+            .toFixed(2) +
+          ' | valor_desconto do cabeçalho R$ ' +
+          descTotalRateio.toFixed(2),
+      )
+    }
+
     let gruposSrv = null
     try {
       gruposSrv = __agruparServicosPorLc116Local(itensServicos, totalServicos)
@@ -1706,6 +1765,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         rateio_lc116_bloqueado: true,
       })
     }
+    __ratearDescontoCabecalhoGrupos(gruposSrv)
     const agrupamentoLc116Ativo = gruposSrv.length > 1
     if (agrupamentoLc116Ativo) {
       console.log(
@@ -4860,12 +4920,24 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         if (!gSrv2.itens || gSrv2.itens.length === 0) continue
         const refGrupo2 = invoice.id + '_SRV_LC' + String(gi2 + 1)
         // v0.0.1077: valor LÍQUIDO do grupo (cheio − soma dos valor_desconto)
-        const valGrupo2 = gSrv2.itens.reduce(function (acc, itG) {
-          return acc + (Number(itG.subtotal) || 0) - (Number(itG.valor_desconto) || 0)
-        }, 0)
+        // v0.0.1112: − a fração do desconto do CABEÇALHO rateada para este grupo
+        // (gSrv2.desconto_cabecalho). A fração segue ao emitirNfseFocus como
+        // desconto incondicionado PRÓPRIO da nota do grupo (ISS sobre o líquido);
+        // a filha e a mãe recebem o valor LÍQUIDO da nota. Sem desconto no
+        // cabeçalho a fração é 0 e o fluxo é EXATAMENTE o de antes (fallback
+        // interno de diferença cheio−líquido, intacto).
+        const descGrupoCab2 = Number(gSrv2.desconto_cabecalho) || 0
+        const valGrupo2 =
+          Math.round(
+            (gSrv2.itens.reduce(function (acc, itG) {
+              return acc + (Number(itG.subtotal) || 0) - (Number(itG.valor_desconto) || 0)
+            }, 0) -
+              descGrupoCab2) *
+              100,
+          ) / 100
         let rGrupo2 = null
         try {
-          rGrupo2 = emitirNfseFocus(refGrupo2, valGrupo2, gSrv2.itens)
+          rGrupo2 = emitirNfseFocus(refGrupo2, valGrupo2, gSrv2.itens, descGrupoCab2)
         } catch (netErrGrupo) {
           let netMsgGrupo = ''
           if (isTimeoutError(netErrGrupo)) {
@@ -5341,6 +5413,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           rateio_lc116_bloqueado: true,
         })
       }
+      // v0.0.1112: rateio proporcional do desconto do cabeçalho entre os grupos
+      // (mesma matemática do caminho raiz — guarda: 0/vazio não muda nada).
+      __ratearDescontoCabecalhoGrupos(gruposEmitSrv)
       if (gruposEmitSrv && gruposEmitSrv.length > 1) {
         const refsGruposUnico = []
         const notasGruposUnico = []
@@ -5350,9 +5425,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           const gSrvU = gruposEmitSrv[giU]
           if (!gSrvU.itens || gSrvU.itens.length === 0) continue
           const refGrupoU = invoice.id + '_SRV_LC' + String(giU + 1)
+          // v0.0.1112: fração do desconto do CABEÇALHO deste grupo (desconto
+          // incondicionado próprio da nota do grupo, ISS sobre o líquido); valor
+          // da nota do grupo sai LÍQUIDO. Sem desconto no cabeçalho: idêntico a antes.
+          const descGrupoCabU = Number(gSrvU.desconto_cabecalho) || 0
+          const valLiqGrupoU = Math.round((gSrvU.total - descGrupoCabU) * 100) / 100
           let rGrupoU = null
           try {
-            rGrupoU = emitirNfseFocus(refGrupoU, gSrvU.total, gSrvU.itens)
+            rGrupoU = emitirNfseFocus(refGrupoU, valLiqGrupoU, gSrvU.itens, descGrupoCabU)
           } catch (netErrGrupoU) {
             let netMsgGrupoU = ''
             if (isTimeoutError(netErrGrupoU)) {
@@ -5407,7 +5487,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               ' (' +
               gSrvU.itens.length +
               ' itens, R$ ' +
-              gSrvU.total.toFixed(2) +
+              valLiqGrupoU.toFixed(2) +
               ') foi RECUSADO: ' +
               gErrU +
               (refsGruposUnico.length > 0
@@ -5425,7 +5505,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           notasGruposUnico.push({
             grupo: gSrvU.lc116 || 'sem codigo',
             ref: refGrupoU,
-            valor: gSrvU.total,
+            valor: valLiqGrupoU,
             itens: gSrvU.itens.length,
             status_provedor: gStatusU,
           })
