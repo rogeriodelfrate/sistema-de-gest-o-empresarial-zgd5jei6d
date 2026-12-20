@@ -54,6 +54,13 @@ import {
 } from 'lucide-react'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { isItemFrete } from '@/lib/classifyFiscal'
+import {
+  calcClassificacao,
+  calcDescBlocoProposta,
+  distribuirDescontoPorBloco,
+  calcularBlocosProposta,
+  buildFilhaServicoNfse,
+} from '@/services/invoiceDocumentAssembly'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import { isClienteOrgaoPublicoSemRetencao } from '@/services/cartaIsencaoService'
 import { downloadCartaIsencaoDocx } from '@/services/cartaIsencaoDocxGenerator'
@@ -87,16 +94,8 @@ interface InvItemForm {
   aliquota_ipi: number
 }
 
-// MESMA MATEMÁTICA DE calculateProposalTotals / financialReceivablesService (aceite):
-// tipo 'percentual' incide sobre o cheio do bloco; tipo 'valor' é absoluto.
-// Nunca negativo e nunca maior que o cheio do bloco.
-function calcDescBlocoProposta(cheio: number, valor: unknown, tipo: unknown): number {
-  if (!(cheio > 0)) return 0
-  const v = Number(valor) || 0
-  const desc = String(tipo || 'percentual') === 'percentual' ? (cheio * v) / 100 : v
-  return Math.round(Math.min(Math.max(desc, 0), cheio) * 100) / 100
-}
-
+// Classificação lado fiscal do item — FONTE ÚNICA em services/invoiceDocumentAssembly
+// (calcClassificacao); tratativas financeiras são estruturais, nunca cópia local.
 function isItemServico(item: InvItemForm, productsList: ProductModel[] = []): boolean {
   const prod = item.produtoId ? productsList.find((p) => p.id === item.produtoId) : undefined
   const prodTipo = String(prod?.tipo ?? '')
@@ -526,8 +525,9 @@ export default function InvoiceForm() {
         cheioServicos = prop.valor || 0
       }
 
-      // Desconto por bloco da proposta (mesma matemática do aceite) distribuído
-      // sobre os itens cheios — proporcional ao subtotal, último item absorve o resíduo
+      // Desconto por bloco da proposta — FONTE ÚNICA (invoiceDocumentAssembly),
+      // distribuído sobre os itens cheios — proporcional ao subtotal, último item
+      // do bloco absorve o resíduo. Mesma matemática do aceite e do submit.
       descServicos = calcDescBlocoProposta(
         cheioServicos,
         (prop as any).desconto_servicos_valor,
@@ -541,40 +541,22 @@ export default function InvoiceForm() {
 
       const descTotal = Math.round((descServicos + descMateriais) * 100) / 100
       setDescPropostaTotal(descTotal)
+      setDescPropostaServicos(descServicos)
       if (descTotal > 0) {
-        const distrib = (
-          lista: InvItemForm[],
-          descBloco: number,
-          cheioBloco: number,
-        ): InvItemForm[] => {
-          if (descBloco <= 0 || cheioBloco <= 0) return lista
-          let restante = descBloco
-          return lista.map((it, idx) => {
-            let d = Math.round((it.subtotal / cheioBloco) * descBloco * 100) / 100
-            if (idx === lista.length - 1) d = Math.round(restante * 100) / 100
-            d = Math.max(0, Math.min(d, it.subtotal))
-            restante = Math.round((restante - d) * 100) / 100
-            return { ...it, valor_desconto: d }
-          })
-        }
-        const idxSrv: number[] = []
-        const idxProd: number[] = []
-        importedItems.forEach((it, i) => (it.tipo_item === 'servico' ? idxSrv : idxProd).push(i))
-        const srvComDesc = distrib(
-          idxSrv.map((i) => importedItems[i]),
+        const roteados = distribuirDescontoPorBloco(
+          importedItems.map((it) => ({
+            ...it,
+            classificacao: calcClassificacao(it, prods),
+          })),
+          (x) => (x as any).classificacao,
+          descMateriais,
+          cheioProdutos,
           descServicos,
           cheioServicos,
         )
-        const prodsComDesc = distrib(
-          idxProd.map((i) => importedItems[i]),
-          descMateriais,
-          cheioProdutos,
-        )
-        idxSrv.forEach((origIdx, k) => {
-          importedItems[origIdx] = srvComDesc[k]
-        })
-        idxProd.forEach((origIdx, k) => {
-          importedItems[origIdx] = prodsComDesc[k]
+        importedItems = roteados.map((r) => {
+          const { valor_desconto, ...resto } = r as any
+          return { ...resto, valor_desconto } as InvItemForm
         })
       }
 
@@ -1030,26 +1012,33 @@ export default function InvoiceForm() {
       }
       const isMista = calcValorProdutos > 0 && calcValorServicos > 0
 
-      // FORMATO DO ACEITE (financialReceivablesService v0.0.1081) quando a origem é
-      // PROPOSTA (caminho do botão "Gerar Fatura"): itens cheios + desconto por bloco
-      // da proposta em campo próprio (invoice_items.valor_desconto), fatura LÍQUIDA,
-      // frete compõe o bloco produto (sem desconto) e desdobramento CON-023
-      // (mãe NF-e materiais + filha NFS-e serviços).
+      // FORMATO DO ACEITE (financialReceivablesService) — FONTE ÚNICA:
+      // services/invoiceDocumentAssembly.calcularBlocosProposta. Itens cheios +
+      // desconto por bloco em campo próprio (invoice_items.valor_desconto),
+      // cabeçalho LÍQUIDO, frete compõe o bloco produto (sem desconto) e
+      // desdobramento CON-023 (mãe NF-e materiais + filha NFS-e serviços).
       const isOrigemProposta = origemTipo === 'proposta' && Boolean(selectedPropostaId)
-      const freteVal = Number(valorFrete) || 0
-      const cheioProdProposta = calcValorProdutos + freteVal
-      const isMistaProp = isOrigemProposta && cheioProdProposta > 0 && calcValorServicos > 0
-      const descServAplic = isOrigemProposta ? Math.min(descPropostaServicos, calcValorServicos) : 0
-      const descTotalAplic = isOrigemProposta ? Math.min(descPropostaTotal, totalItens) : 0
-      const temDescontoProposta = isOrigemProposta && descTotalAplic > 0
-      const descProdAplic = Math.round((descTotalAplic - descServAplic) * 100) / 100
-      const liqServ = Math.round((calcValorServicos - descServAplic) * 100) / 100
-      const liqProd = Math.round((cheioProdProposta - descProdAplic) * 100) / 100
-      const valorLiquidoProposta = cheioProdProposta > 0 ? liqProd : liqServ
-      const margemProposta =
-        valorLiquidoProposta > 0
-          ? ((valorLiquidoProposta - custoTotal) / valorLiquidoProposta) * 100
-          : 0
+      const blocos = calcularBlocosProposta({
+        isOrigemProposta,
+        cheioProdutos: calcValorProdutos,
+        cheioServicos: calcValorServicos,
+        valorFrete: Number(valorFrete) || 0,
+        descPropostaTotal,
+        descPropostaServicos,
+        totalItens,
+        custoTotal,
+      })
+      const {
+        cheioProdProposta,
+        isMistaProp,
+        descServAplic,
+        descTotalAplic,
+        descProdAplic,
+        liqServ,
+        liqProd,
+        valorLiquidoProposta,
+        margemProposta,
+      } = blocos
 
       // Se for mista, calcular status agregado coerente com os blocos
       let calculatedStatus: InvoiceStatus = status
@@ -1217,61 +1206,46 @@ export default function InvoiceForm() {
       let filhaSrvId: string | undefined
       if (isMistaProp && liqServ > 0) {
         try {
-          const seqMae = (numero || '').trim()
-          const filha = await pb.collection('invoices').create({
-            numero: `${seqMae}-SRV`,
-            cliente: sanitizeRelation(cliente),
-            endereco_execucao: safeEndereco,
-            tipo: 'servico',
-            data_emissao: sanitizeDate(dataEmissao),
-            status: 'Rascunho',
-            valor: liqServ,
-            valor_produtos: 0,
-            valor_servicos: liqServ,
-            desconto_itens: descServAplic > 0 ? descServAplic : 0,
-            status_servico: 'Pendente',
-            custo_total: 0,
-            margem: 100,
-            provedor: 'manual',
-            link_proposta:
-              origemTipo === 'proposta' && selectedPropostaId ? selectedPropostaId : null,
-            link_orcamento: linkOrcamento || null,
-            fatura_pai: invoiceId,
-            nota_divisao: 'desdobrada_servico',
-            tipo_documento_financeiro: 'fatura_mae',
-            financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
-            // Coerência fiscal: itens de serviço da filha NFS-e nunca levam NCM/CFOP,
-            // e itens de produto da mãe NF-e nunca levam campos municipais.
-            observacoes: `Faturamento da Proposta ${
-              propostasList.find((p) => p.id === selectedPropostaId)?.numero || ''
-            } — bloco de SERVIÇOS (NFS-e) de R$ ${liqServ.toFixed(2)}, desdobramento da fatura-mãe ${seqMae} (padrão CON-023).`,
-            historico_status: [
-              {
-                data: new Date().toISOString(),
-                status_anterior: '',
-                novo_status: 'Rascunho',
-                motivo: `Fatura-filha NFS-e de serviços gerada a partir da Proposta ${
-                  propostasList.find((p) => p.id === selectedPropostaId)?.numero || ''
-                } (desdobramento padrão CON-023 da fatura-mãe ${seqMae})`,
-              },
-            ],
-          } as any)
+          // Payload da filha NFS-e vem da FONTE ÚNICA (invoiceDocumentAssembly),
+          // idêntico ao que o aceite (financialReceivablesService) grava.
+          const filha = await pb.collection('invoices').create(
+            buildFilhaServicoNfse({
+              numeroMae: (numero || '').trim(),
+              cliente: sanitizeRelation(cliente),
+              enderecoExecucao: safeEndereco,
+              dataEmissao: sanitizeDate(dataEmissao),
+              liqServ,
+              descServAplic,
+              linkProposta: selectedPropostaId || null,
+              linkOrcamento: linkOrcamento || null,
+              faturaPai: invoiceId as string,
+              propostaNumero: propostasList.find((p) => p.id === selectedPropostaId)?.numero || '',
+            }) as any,
+          )
           filhaSrvId = filha.id
         } catch (eFilha) {
           console.warn('Erro ao criar fatura-filha NFS-e:', eFilha)
         }
       }
 
-      for (const it of items) {
-        const prod = it.produtoId ? products.find((p) => p.id === it.produtoId) : undefined
-        const prodTipo = String(prod?.tipo ?? '')
-          .toLowerCase()
-          .trim()
-        const isSrv =
-          it.tipo_item === 'servico' ||
-          prodTipo === 'serviço' ||
-          prodTipo === 'servico' ||
-          Boolean(!it.ncm && (it.codigo_municipal || it.lc116))
+      // Classificação e rateio do desconto por item — FONTE ÚNICA
+      // (invoiceDocumentAssembly): itens vão CHEIOS com valor_desconto em campo
+      // próprio; na mista, serviços vão para a filha NFS-e (CON-023).
+      const roteados = distribuirDescontoPorBloco(
+        items.map((it) => ({
+          ...it,
+          classificacao: calcClassificacao(it, products),
+        })),
+        (x) => (x as any).classificacao,
+        isOrigemProposta ? descProdAplic : 0,
+        isOrigemProposta ? cheioProdProposta : 0,
+        isOrigemProposta ? descServAplic : 0,
+        isOrigemProposta ? (cheioProdProposta > 0 ? cheioProdProposta : 0) : 0,
+      )
+      const descPorIdx = new Map(roteados.map((r, i) => [i, r.valor_desconto || 0]))
+
+      for (const [idx, it] of items.entries()) {
+        const { lado: isSrv } = calcClassificacao(it, products)
 
         // Roteamento por tipo (CON-023, formato do aceite): na mista, serviços vão
         // para a filha NFS-e e produtos ficam na mãe NF-e; na unipartida, tudo fica
@@ -1290,7 +1264,7 @@ export default function InvoiceForm() {
           preco_unitario: it.preco || 0,
           custo_unitario: it.custo || 0,
           subtotal: it.subtotal || 0,
-          valor_desconto: Number(it.valor_desconto) || 0,
+          valor_desconto: descPorIdx.get(idx) ?? Number(it.valor_desconto) ?? 0,
           // Se for serviço, NUNCA grava NCM/CFOP
           ncm: isSrv ? null : sanitizeText(it.ncm),
           cfop: isSrv ? null : sanitizeText(it.cfop),
