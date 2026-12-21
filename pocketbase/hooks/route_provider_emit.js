@@ -1637,6 +1637,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     const totalNfeComFrete =
       Math.round((totalProdutos + (globalThis.__freteNfeValorEmit || 0)) * 100) / 100
     const hasAmbos = itensProdutos.length > 0 && itensServicos.length > 0
+    // FIX REC-161 (v0.0.1130): LADO SERVIÇO do desconto do cabeçalho calculado UMA
+    // vez e usado por TODAS as chamadas de NFS-e (estrutural — nunca caso único).
+    // Fatura mista: o valor_desconto do cabeçalho cobre a fatura TODA — o lado
+    // serviço recebe a fração proporcional ao cheio (matemática da prévia v0.0.1116).
+    // Fatura só de serviços (incl. filha -SRV, cujo cabeçalho já traz SÓ o desconto
+    // do lado serviço): recebe o cabeçalho INTEIRO — nunca mais desconto zerado.
+    const descontoLadoServicoEmit =
+      hasAmbos && somaCheiaSrvTotal + totalProdutos > 0
+        ? Math.round(
+            ((descontoCabecalhoEmit * somaCheiaSrvTotal) / (somaCheiaSrvTotal + totalProdutos)) *
+              100,
+          ) / 100
+        : descontoCabecalhoEmit
 
     // =========================================================================
     // AGRUPAMENTO DE NOTAS DE SERVIÇO POR CÓDIGO LC 116 (regra estrutural
@@ -1763,7 +1776,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // função retorna sem tocar nada — grupos saem EXATAMENTE como hoje.
     function __ratearDescontoCabecalhoGrupos(grupos) {
       if (!Array.isArray(grupos) || grupos.length === 0) return
-      const descTotalRateio = Math.round((Number(descontoCabecalhoEmit) || 0) * 100) / 100
+      const descTotalRateio = Math.round((Number(descontoLadoServicoEmit) || 0) * 100) / 100
       if (!(descTotalRateio > 0)) return
       const cheioDoGrupo = function (g) {
         return (g.itens || []).reduce(function (a, it) {
@@ -4618,7 +4631,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             const gSrvM = gruposSrv[giM]
             if (!gSrvM.itens || gSrvM.itens.length === 0) continue
             const refGrupoM = invoice.id + '_SRV_LC' + String(giM + 1)
-            const rGrupoM = emitirNfseFocus(refGrupoM, gSrvM.total, gSrvM.itens)
+            const rGrupoM = emitirNfseFocus(
+              refGrupoM,
+              gSrvM.total,
+              gSrvM.itens,
+              gSrvM.desconto_cabecalho,
+            )
             let gDataM = null
             try {
               gDataM = JSON.parse(rGrupoM.raw)
@@ -4668,7 +4686,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             json: { status: ultimoStatusM },
           }
         } else {
-          resNfse = emitirNfseFocus(refNfseSrv, totalServicos, itensServicos)
+          resNfse = emitirNfseFocus(
+            refNfseSrv,
+            totalServicos,
+            itensServicos,
+            descontoLadoServicoEmit,
+          )
         }
       } catch (netErr) {
         let netMsg = ''
@@ -5577,11 +5600,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // (desconto incondicionado sai da diferença dentro de emitirNfseFocus).
     // Lado NF-e intocado: continua com o total cheio (+ frete); o vDesc por item
     // é distribuído dentro de emitirNfeFocus (v0.0.1076).
-    const descontoItensFinal = isServico
+    let descontoItensFinal = isServico
       ? Math.round(
           itensPayloadFinal.reduce((acc, it) => acc + (Number(it.valor_desconto) || 0), 0) * 100,
         ) / 100
       : 0
+    // FIX REC-161 (v0.0.1130): itens da filha do desdobramento nascem CHEIOS (sem
+    // valor_desconto gravado) — o cabeçalho do lado serviço VENCE quando maior.
+    if (isServico && descontoLadoServicoEmit > descontoItensFinal) {
+      descontoItensFinal = descontoLadoServicoEmit
+    }
     let valorNotaFinal = isServico
       ? valorCalculadoItens > 0
         ? Math.round((valorCalculadoItens - descontoItensFinal) * 100) / 100
@@ -5866,7 +5894,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     let resFocus = null
     try {
       if (isServico) {
-        resFocus = emitirNfseFocus(refFocus, valorNotaFinal, itensPayloadFinal)
+        resFocus = emitirNfseFocus(
+          refFocus,
+          valorNotaFinal,
+          itensPayloadFinal,
+          descontoLadoServicoEmit,
+        )
       } else {
         resFocus = emitirNfeFocus(refFocus, valorNotaFinal, itensPayloadFinal)
       }
