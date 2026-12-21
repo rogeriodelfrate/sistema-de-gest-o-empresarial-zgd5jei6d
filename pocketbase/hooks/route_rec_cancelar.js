@@ -18,9 +18,12 @@
 //    ao provedor — idempotente, apenas confirmadas;
 // 4. Só se TODAS as notas ativas forem aceitas pelo provedor (ou já estivessem
 //    canceladas), a REC é marcada status='Cancelada' (valor válido do select);
-// 5. Recebíveis/parcelas abertos (fatura_pai = REC, tipo_documento_financeiro =
-//    'recebivel', status != 'Paga') são INATIVADOS com status='Cancelada' — nada é
+// 5. Recebíveis/parcelas abertos — da REC-mãe E de todas as filhas do
+//    desdobramento bipartido (fatura_pai ∈ {REC, filhas}, tipo_documento_financeiro =
+//    'recebivel', status != 'Paga') — são INATIVADOS com status='Cancelada' — nada é
 //    deletado, o registro permanece com a marcação e o histórico;
+//    (Causa raiz v0.0.1140: a busca antiga só olhava fatura_pai = REC; numa fatura
+//    bipartida os recebíveis do lado serviços pendem da FILHA, e ficavam abertos.)
 // 6. Histórico preservado: tudo vai por unshift em historico_status
 //    (JSON.stringify — campos json recebem string, nunca objeto cru) e a
 //    justificativa + autor + data também entram nas observacoes.
@@ -101,6 +104,7 @@ routerAdd(
 
       let recebiveis = []
       try {
+        // Recebíveis diretos da REC-mãe...
         recebiveis = $app.findRecordsByFilter(
           'invoices',
           'fatura_pai = "' + rec.id + '" && tipo_documento_financeiro = "recebivel"',
@@ -108,6 +112,33 @@ routerAdd(
           100,
           0,
         )
+        // ...e os de TODAS as filhas (desdobramento bipartido: lado produtos pendem
+        // da mãe, lado serviços pendem da filha — cobrir os DOIS lados, sempre).
+        const filhasRecebiveis = $app.findRecordsByFilter(
+          'invoices',
+          'fatura_pai = "' + rec.id + '" && tipo_documento_financeiro != "recebivel"',
+          '-created',
+          50,
+          0,
+        )
+        for (let fr = 0; fr < filhasRecebiveis.length; fr++) {
+          const idFilha = filhasRecebiveis[fr].id
+          let recbsFilha = []
+          try {
+            recbsFilha = $app.findRecordsByFilter(
+              'invoices',
+              'fatura_pai = "' + idFilha + '" && tipo_documento_financeiro = "recebivel"',
+              '-created',
+              100,
+              0,
+            )
+          } catch (_) {
+            recbsFilha = []
+          }
+          for (let rf = 0; rf < recbsFilha.length; rf++) {
+            recebiveis.push(recbsFilha[rf])
+          }
+        }
       } catch (_) {
         recebiveis = []
       }
