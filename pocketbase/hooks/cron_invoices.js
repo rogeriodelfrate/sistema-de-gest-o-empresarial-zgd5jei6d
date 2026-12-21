@@ -4700,7 +4700,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         // Situação perante Simples Nacional no padrão nacional:
         // opSimpNac: '1' | '2' | '3' (1 = Não Optante; 2 = Optante Simples Nacional / MEI; 3 = Optante ME/EPP)
-        // Padrão da empresa: LTDA optante do Simples Nacional -> opSimpNac = '3' (ME/EPP), regApTribSN = 1 (apuração normal)
+        // Padrão da empresa: LTDA optante do Simples Nacional -> opSimpNac = '3' (ME/EPP)
         let regimeTribStr = ''
         try {
           regimeTribStr = (freshFs ? freshFs.getString('regime_tributario') : '').toLowerCase()
@@ -4710,7 +4710,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         let opSimpNacEnum = '3'
         let codigoOpcaoSimplesNum = 3
-        let regApTribSNNum = 1
+        // Decisão fiscal 21/12: ISS em Salvador, fora do DAS — art. 3º LC 116 + LC 123 art.21 §4º
+        let regApTribSNNum = 2
         if (
           !isSimplesEmpresa ||
           regimeTribStr.includes('lucro') ||
@@ -4723,7 +4724,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         } else {
           opSimpNacEnum = '3'
           codigoOpcaoSimplesNum = 3
-          regApTribSNNum = 1
+          regApTribSNNum = 2
         }
 
         const itemListaServicoEnvio = codMunItem
