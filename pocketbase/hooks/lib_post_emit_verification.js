@@ -487,7 +487,10 @@ onRecordAfterUpdateSuccess(function (e) {
           // DATA_PISO_NUMERACAO — antes disso, RPS <= 1629 estava correto.
           var dataEmis = trim(invoice.getString('data_emissao')).substring(0, 10)
           var emitidaAntesDoPiso = !!dataEmis && dataEmis < DATA_PISO_NUMERACAO
-          if (!isNaN(rps) && rps <= 1629 && !emitidaAntesDoPiso) {
+          // DPS ajustado manualmente (ex.: 95): nota já autorizada com número oficial
+          // da prefeitura não é divergência — a numeração usada é apenas reportada.
+          var numOficialNfse = trim(invoice.getString('numero_nfse'))
+          if (!isNaN(rps) && rps <= 1629 && !emitidaAntesDoPiso && !numOficialNfse) {
             div(
               'NUMERACAO',
               'numero_rps',
