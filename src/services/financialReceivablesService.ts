@@ -424,7 +424,7 @@ export async function generateInstallmentsAfterEmission(params: {
   // Idempotência e Reuso Estrutural:
   // 1. Verificar se já existem recebíveis vinculados a esta fatura-mãe (fatura_pai = invoiceId)
   const existingReceivables = await pb.collection('invoices').getFullList({
-    filter: `fatura_pai = "${invoiceId}" && tipo_documento_financeiro = "recebivel"`,
+    filter: `fatura_pai = "${invoiceId}" && tipo_documento_financeiro = "recebivel" && status != "Cancelada"`,
   })
 
   // 2. Se a fatura-mãe possui link_proposta, checar se já existem recebíveis da mesma proposta
@@ -433,7 +433,7 @@ export async function generateInstallmentsAfterEmission(params: {
   if (invoice.link_proposta) {
     try {
       proposalReceivables = await pb.collection('invoices').getFullList({
-        filter: `link_proposta = "${invoice.link_proposta}" && tipo_documento_financeiro = "recebivel"`,
+        filter: `link_proposta = "${invoice.link_proposta}" && tipo_documento_financeiro = "recebivel" && status != "Cancelada"`,
       })
     } catch {
       /* intentionally ignored */

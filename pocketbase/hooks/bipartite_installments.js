@@ -86,7 +86,7 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
   try {
     existingChildReceivables = app.findRecordsByFilter(
       'invoices',
-      `fatura_pai = "${mother.id}" && tipo = "${bloco}" && (tipo_documento_financeiro = "recebivel" || parcela_numero > 0)`,
+      `fatura_pai = "${mother.id}" && tipo = "${bloco}" && (tipo_documento_financeiro = "recebivel" || parcela_numero > 0) && status != "Cancelada"`,
       'parcela_numero',
       100,
       0,
@@ -107,9 +107,11 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
   if (propostaId) {
     let existingProposalReceivables = []
     try {
+      // Regra v0.0.1145 (todas as rotas): recebível Cancelada não conta como
+      // existente — fatura cancelada não trava a regeneração de vencimentos.
       existingProposalReceivables = app.findRecordsByFilter(
         'invoices',
-        `link_proposta = "${propostaId}" && tipo = "${bloco}" && tipo_documento_financeiro = "recebivel"`,
+        `link_proposta = "${propostaId}" && tipo = "${bloco}" && tipo_documento_financeiro = "recebivel" && status != "Cancelada"`,
         'parcela_numero',
         100,
         0,
