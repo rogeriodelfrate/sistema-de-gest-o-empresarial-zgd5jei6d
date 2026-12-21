@@ -4860,10 +4860,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             refNfseSrv,
         )
       }
-      invoice.set('status_servico', situacaoSrvMisto)
+      // FIX ESPELHO MÃE/FILHA (v0.0.1135): a autorização da NFS-e pertence à FILHA
+      // (-SRV, fatura_pai=mãe, gravada no bloco abaixo) — a mãe NÃO grava
+      // status_servico/numero_nfse (mostrava o serviço como dela). Lado NF-e
+      // (status_produto) segue EXATAMENTE como antes.
       invoice.set('status_produto', situacaoPrdMisto)
+      invoice.set('status_servico', '')
       if (numNfseOficialM) {
-        invoice.set('numero_nfse', String(numNfseOficialM))
+        invoice.set('numero_nfse', '')
       }
       // Lançamento financeiro automático para a parte de serviço
       invoice.set('lancamento_financeiro_auto', true)
