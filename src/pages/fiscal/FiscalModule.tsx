@@ -36,6 +36,20 @@ import {
   CreditCard,
 } from 'lucide-react'
 
+// v0.0.1125 — formata a data/hora do ajuste manual da numeração de DPS (pt-BR)
+function formatAdjustDate(value?: string): string {
+  if (!value) return ''
+  const d = new Date(value)
+  if (isNaN(d.getTime())) return ''
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 export default function FiscalModule() {
   const { isAdmin, isGestor } = useAuth()
   const canEditFiscal = Boolean(isAdmin || isGestor)
@@ -89,6 +103,8 @@ export default function FiscalModule() {
     dados_pagamento_nfe:
       'Dados para Pagamento: Bco Itau Ag 0765 C/C 38017-5 RDE de Almeida Engenharia e Seguranca CNPJ / PIX 34.324.237/0001-40',
     verificacao_automatica_numeracao: false,
+    numeracao_ajuste_manual: false,
+    numeracao_ajuste_manual_em: '',
   })
   const [novoCnae, setNovoCnae] = useState('')
 
@@ -160,6 +176,8 @@ export default function FiscalModule() {
             (s as any).dados_pagamento_nfe ||
             'Dados para Pagamento: Bco Itau Ag 0765 C/C 38017-5 RDE de Almeida Engenharia e Seguranca CNPJ / PIX 34.324.237/0001-40',
           verificacao_automatica_numeracao: false,
+          numeracao_ajuste_manual: Boolean((s as any).numeracao_ajuste_manual),
+          numeracao_ajuste_manual_em: (s as any).numeracao_ajuste_manual_em || '',
         })
       }
       // v0.0.915 — esta seção mostra SOMENTE notas fiscais pendentes de emissão:
@@ -180,14 +198,43 @@ export default function FiscalModule() {
 
   const handleSaveSettings = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
+
+    // v0.0.1125 — coerência da numeração de DPS (NFS-e): o Próximo DPS a emitir
+    // nunca pode ficar abaixo do Último DPS já autorizado (geraria reuso de número
+    // já chancelado). Bloqueia o salvamento com mensagem clara.
+    const proximo = Number(formData.proximo_numero_nfse) || 0
+    const ultimoAutorizado = Number(formData.ultimo_numero_nfse_autorizado) || 0
+    if (ultimoAutorizado > 0 && proximo < ultimoAutorizado) {
+      toast({
+        title: 'Numeração de DPS inconsistente — salvamento bloqueado',
+        description: `Próximo DPS (${proximo}) não pode ser menor que o Último DPS autorizado (${ultimoAutorizado}). Ajuste o Próximo DPS para um valor maior ou igual ao último autorizado.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // v0.0.1125 — ajuste manual da numeração: quando o Próximo DPS salvo difere do
+    // valor carregado do registro, marca o ajuste (bool + data/hora) em
+    // fiscal_settings. A guarda backend (lib_numeracao_guard.js, v0.0.1124) protege
+    // por comparação de valores — este registro é a trilha do ajuste manual.
+    const proximoOriginal = Number(settings?.proximo_numero_nfse ?? formData.proximo_numero_nfse)
+    const houveAjusteManual = proximo !== proximoOriginal
+    const payload: Record<string, any> = {
+      ...formData,
+      numeracao_ajuste_manual: houveAjusteManual ? true : Boolean(formData.numeracao_ajuste_manual),
+      numeracao_ajuste_manual_em: houveAjusteManual
+        ? new Date().toISOString()
+        : formData.numeracao_ajuste_manual_em || '',
+    }
+
     setSaving(true)
     try {
       if (settings?.id) {
-        await pb.collection('fiscal_settings').update(settings.id, formData)
+        await pb.collection('fiscal_settings').update(settings.id, payload)
       } else {
         await pb.collection('fiscal_settings').create({
           singleton_key: 'only',
-          ...formData,
+          ...payload,
         })
       }
       toast({ title: 'Configurações fiscais salvas com sucesso!' })
@@ -758,6 +805,17 @@ export default function FiscalModule() {
                       }
                       className="h-8 text-xs font-mono font-bold text-blue-900 disabled:opacity-60 disabled:bg-slate-100"
                     />
+                    {formData.numeracao_ajuste_manual && (
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 bg-amber-100/70 border border-amber-300 rounded px-1.5 py-0.5 w-fit"
+                        title="Próximo DPS definido manualmente nesta tela — automações do sistema não reduzem este valor"
+                      >
+                        Ajuste manual
+                        {formData.numeracao_ajuste_manual_em
+                          ? ` em ${formatAdjustDate(formData.numeracao_ajuste_manual_em)}`
+                          : ''}
+                      </span>
+                    )}
                   </div>
                   <div className="space-y-1">
                     <Label

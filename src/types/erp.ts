@@ -2406,6 +2406,8 @@ export interface FiscalSettingsModel extends RecordModel {
   verificacao_automatica_numeracao?: boolean
   focus_account_token?: string
   codigo_tributacao_municipal?: string
+  numeracao_ajuste_manual?: boolean
+  numeracao_ajuste_manual_em?: string
   c_class_trib_nf?: string
   codigo_classificacao_tributaria_federal?: string
 }

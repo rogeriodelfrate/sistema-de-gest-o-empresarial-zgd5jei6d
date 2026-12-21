@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21T02:15:39.782Z",
+  "generatedAt": "2026-12-21T06:16:17.825Z",
   "collections": [
     {
       "name": "users",
@@ -3560,6 +3560,18 @@
         {
           "name": "proximo_numero_cobertura",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numeracao_ajuste_manual",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numeracao_ajuste_manual_em",
+          "type": "date",
           "required": false,
           "system": false
         }
