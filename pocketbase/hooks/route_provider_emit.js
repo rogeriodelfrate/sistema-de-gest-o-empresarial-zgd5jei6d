@@ -3979,6 +3979,34 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           )
           return baseRefNum + suffix + Date.now().toString(36)
         }
+        // v0.0.1123 — REEMISSÃO PÓS-REJEIÇÃO COM REF EXISTENTE (REC-161-SRV, E0014):
+        // regra (1) da v0.0.900 vale TAMBÉM quando a fatura ainda carrega a ref da
+        // tentativa rejeitada. Evidência local de erro/rejeição (status_servico/
+        // status_produto 'Erro' ou entrada de erro no historico_status) => ref
+        // SEMPRE nova e determinística: a ref anterior rejeitada é DESCARTADA (nunca
+        // reenviada — a Focus devolve o documento antigo com o RPS/numero da
+        // tentativa rejeitada, ex. RPS 1692, em vez de criar um DPS novo). A nova
+        // tentativa sai com o PRÓXIMO número de DPS do ajuste manual do usuário
+        // (proximo_numero_nfse, reservado dentro de emitirNfseFocus — contadores
+        // globais intocados). A ref antiga fica preservada apenas no historico_status
+        // (reemissaoPosRejeicaoNote). Pendência REAL ao vivo (processando/
+        // nao_encontrado sem erro) e nota AUTORIZADA seguem EXATAMENTE como antes.
+        if (invoiceTemErroEvidencia(invoice, tipo)) {
+          const refNovaRej = baseRefNum + suffix + Date.now().toString(36)
+          reemissaoPosRejeicaoInfo = { refAnterior: lastCandidate, refNova: refNovaRej }
+          console.log(
+            '[route_provider_emit][REFERENCIA] Reemissão pós-rejeição: ref anterior rejeitada "' +
+              lastCandidate +
+              '" DESCARTADA (não será reenviada) → nova ref "' +
+              refNovaRej +
+              '" (fatura ' +
+              invoice.getString('numero') +
+              ', tipo ' +
+              tipo +
+              '). A nova tentativa usará o próximo número de DPS do ajuste manual.',
+          )
+          return refNovaRej
+        }
         return lastCandidate
       }
       // v0.0.900: tentativa anterior rejeitada/erro → ref NOVA determinística (nunca reusar)
