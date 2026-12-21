@@ -2297,6 +2297,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // continua JAMAIS regrindo o contador, piso 1630 intacto).
       // =========================================================================
       let rpsReservado = Number(nfseNumberingInfo.usedRpsNumero) || 1
+      // FIX REC-161 (v0.0.1128): o número da DPS vem do CONTADOR oficial
+      // (fiscal_settings.proximo_numero_nfse — hoje 95, gravado pelo AJUSTE MANUAL
+      // do usuário) e NUNCA do numero_rps da tentativa rejeitada anterior: as 3
+      // reemissões REC161_SRV_{mxx3zr82,mxx4197n,mxx427dt} saíram 1693/1694/1695
+      // porque o piso local abaixo continuava a sequência do 1692 rejeitado,
+      // ignorando o ajuste manual. Contador definido => contador vence.
+      try {
+        const fsFonteNum = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+        if (fsFonteNum) {
+          const proxContador = fsFonteNum.getInt('proximo_numero_nfse') || 0
+          if (proxContador > 0) {
+            rpsReservado = proxContador
+            console.log(
+              '[PROVA_NUMERACAO] (manual) ORIGEM DO NUMERO: proximo_numero_nfse=' +
+                proxContador +
+                ' (fiscal_settings — ajuste manual vence); numero_rps da tentativa anterior (' +
+                (Number(nfseNumberingInfo.usedRpsNumero) || 1) +
+                ') IGNORADO.',
+            )
+          }
+        }
+      } catch (errFonteNum) {
+        console.warn(
+          '[PROVA_NUMERACAO] (manual) falha ao ler contador oficial (segue com base usadaRps): ' +
+            String(errFonteNum && errFonteNum.message ? errFonteNum.message : errFonteNum),
+        )
+      }
       // TRAVA DE FAIXA (v0.0.1096 — lib_rps_faixa_guard): candidato em 1590-1699
       // (zona de aproximação da faixa 1600-1699 queimada) salta para 1700.
       try {
@@ -2340,8 +2367,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           const vRpsRpe = parseInt(recsRpsRpe[irRpe].getString('numero_rps'), 10)
           if (!isNaN(vRpsRpe) && vRpsRpe > pisoLocalRpe) pisoLocalRpe = vRpsRpe
         }
-        if (pisoLocalRpe + 1 > rpsReservado) rpsReservado = pisoLocalRpe + 1
-        if (!(rpsReservado > 1629)) rpsReservado = 1630
+        // FIX REC-161 (v0.0.1128): piso local (maior numero_rps gravado + 1) e
+        // floor 1630 NÃO elevam mais o candidato — derivavam do numero_rps de
+        // tentativas rejeitadas e devolviam a emissão para a faixa queimada
+        // (1693+) contra o ajuste manual (95). A proteção contra retransmissão
+        // continua na reserva atômica + guarda central (v0.0.1124): o contador é
+        // único e avança a cada transmissão.
         // TRAVA DE FAIXA (v0.0.1096 — lib_rps_faixa_guard): a faixa 1600-1699 foi
         // queimada no provedor (Portal Nacional iniciou 11/2026 e zerou a sequência).
         // Candidato em 1590-1699 salta para 1700 (grava o salto em fiscal_settings).
@@ -2378,7 +2409,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         const fsReserva = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
         if (fsReserva) {
           const atualReserva = fsReserva.getInt('proximo_numero_nfse') || 0
-          rpsReservado = Math.max(atualReserva, rpsReservado, 1630)
+          // FIX REC-161 (v0.0.1128): contador oficial vence — sem max() com o
+          // candidato derivado do numero_rps rejeitado e sem floor 1630.
+          if (atualReserva > 0) rpsReservado = atualReserva
           // TRAVA DE FAIXA (v0.0.1096) aplicada ao RESERVAR: no banco, o contador
           // ainda pode estar em 1610 (piso 94 + faixa queimada) — o max() acima
           // promove isso a rpsReservado=1610 e gravaria 1611, herdando a faixa
@@ -2423,7 +2456,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               'route_provider_emit/reserva_atomica',
               'reserva atomica de RPS ' +
                 rpsReservado +
-                ' para transmissao (piso 1630, nunca regride)',
+                ' para transmissao (origem ajuste manual via proximo_numero_nfse, nunca regride)',
             )
             if (resGuardResRpe && resGuardResRpe.valor) rpsReservado = resGuardResRpe.valor - 1
           }
@@ -2434,9 +2467,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           console.log(
             '[PROVA_NUMERACAO] (manual) RPS ' +
               rpsReservado +
-              ' RESERVADO atomicamente para esta transmissão (proximo_numero_nfse=' +
+              ' RESERVADO atomicamente para esta transmissão (origem=ajuste manual via proximo_numero_nfse=' +
               fsReserva.getInt('proximo_numero_nfse') +
-              ') — nenhuma outra emissão pode usar este número (piso 1630, nunca regride).',
+              ') — nenhuma outra emissão pode usar este número.',
           )
         }
       } catch (errReserva) {
@@ -2790,8 +2823,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         avisoRetencao = `\n\n[LOCAL DE PRESTAÇÃO LC 157/2016] Prestação realizada no município do tomador (IBGE ${codMunTomador}). ISS recolhido pelo prestador via DAS (Simples Nacional - Anexo III), sem retenção na fonte.`
       }
 
-      const isoEmissao = getSaoPauloIsoDateTime()
+      // FIX E0008 (v0.0.1128): dhEmi da DPS gerada NO MOMENTO DO DISPATCH com fuso
+      // de Brasília REAL (offset -03:00 aplicado matematicamente sobre o instante
+      // atual) — nunca instante UTC re-rotulado como -03:00 (adiantava 3h e a
+      // SEFAZ rejeitava "[E0008] data de emissão posterior ao processamento" nas
+      // refs REC161_SRV_mxx3zr82 / REC161_SRV_mxx4197n). A competência é o mesmo
+      // dia da emissão.
+      const __agoraBrl = new Date(Date.now() - 3 * 60 * 60 * 1000)
+      const __pad2Brl = (nBrl) => String(nBrl).padStart(2, '0')
+      const isoEmissao =
+        String(__agoraBrl.getUTCFullYear()) +
+        '-' +
+        __pad2Brl(__agoraBrl.getUTCMonth() + 1) +
+        '-' +
+        __pad2Brl(__agoraBrl.getUTCDate()) +
+        'T' +
+        __pad2Brl(__agoraBrl.getUTCHours()) +
+        ':' +
+        __pad2Brl(__agoraBrl.getUTCMinutes()) +
+        ':' +
+        __pad2Brl(__agoraBrl.getUTCSeconds()) +
+        '-03:00'
       const dataCompetencia = isoEmissao.slice(0, 10)
+      console.log(
+        '[PROVA_DHEMI] (manual) dhEmi da DPS enviada: ' +
+          isoEmissao +
+          ' (fuso de Brasília real, gerado no dispatch)',
+      )
 
       // Payload compatível com o Padrão Nacional da Focus NFe (/v2/nfsen)
       // A Focus NFe aceita os campos planos e também mapeia para a DPS do Ambiente Nacional
