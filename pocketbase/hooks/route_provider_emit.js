@@ -2569,7 +2569,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       // Situação perante Simples Nacional no padrão nacional:
       // opSimpNac: '1' | '2' | '3' (1 = Não Optante; 2 = Optante Simples Nacional / MEI; 3 = Optante ME/EPP)
-      // Padrão da empresa: LTDA optante do Simples Nacional -> opSimpNac = '3' (ME/EPP), regApTribSN = 1 (apuração normal)
+      // Padrão da empresa: LTDA optante do Simples Nacional -> opSimpNac = '3' (ME/EPP)
+      // Decisão fiscal 21/12 (v0.0.1135): regApTribSN = 2 — ISS recolhido no município
+      // da prestação (Salvador/BA, IBGE 2927408), FORA do DAS — art. 3º LC 116/2003 +
+      // LC 123 art. 21 §4º; a contabilidade abate o ISS do DAS. (Antes: 1 — apuração
+      // normal dentro do Simples, incidência impressa no município do emitente.)
       let regimeTribStr = ''
       try {
         regimeTribStr = (fs ? fs.getString('regime_tributario') : '').toLowerCase()
@@ -2581,7 +2585,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       let opSimpNacEnum = '3'
       let codigoOpcaoSimplesNum = 3
-      let regApTribSNNum = 1
+      // Decisão fiscal 21/12 (v0.0.1135): ISS em Salvador, fora do DAS — art. 3º LC 116 + LC 123 art.21 §4º
+      let regApTribSNNum = 2
       if (
         !isSimplesEmpresa ||
         regimeTribStr.includes('lucro') ||
@@ -2595,7 +2600,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // Optante do Simples Nacional (ME/EPP optante, empresa LTDA)
         opSimpNacEnum = '3'
         codigoOpcaoSimplesNum = 3
-        regApTribSNNum = 1
+        regApTribSNNum = 2
       }
 
       // Classificação tributária federal (cClassTrib) e CSTs da Reforma Tributária são
@@ -2973,6 +2978,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
         optante_simples_nacional: opSimpNacEnum,
         regime_especial_tributacao: 0,
+        // Decisão fiscal 21/12 (v0.0.1135): ISS em Salvador, fora do DAS — art. 3º LC 116 + LC 123 art.21 §4º
         regime_tributario_simples_nacional: regApTribSNNum,
         reg_ap_trib_sn: regApTribSNNum,
         incentivador_cultural: false,
