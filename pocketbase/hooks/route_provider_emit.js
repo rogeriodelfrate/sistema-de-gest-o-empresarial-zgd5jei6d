@@ -2146,6 +2146,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
         if (!freshFs) freshFs = fs
 
+        // GUARDA NUMERAÇÃO (v0.0.1124): escrita em proximo_numero_nfse passa pela
+        // guarda central (ajuste manual vence — automação só avança, nunca reduz;
+        // log PROVA_NUMERACAO_ em toda tentativa). Avanço por autorização continua
+        // normal. proximo_numero_nfe NÃO é alcançado pela regra combinada — segue
+        // como estava (avanço condicional, sem regressão pois numInt >= atual).
         let updated = false
         if (tipoNota === 'servico') {
           // No padrão NFS-e Nacional, numeroAutorizado é o DPS (RPS)
@@ -2154,10 +2159,21 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             freshFs.set('ultimo_numero_nfse_autorizado', numInt)
             updated = true
           }
-          const currentProx = freshFs.getInt('proximo_numero_nfse') || 1
-          if (numInt >= currentProx) {
-            freshFs.set('proximo_numero_nfse', numInt + 1)
-            updated = true
+          var guardNumRpe = null
+          try {
+            guardNumRpe = require(__hooks + '/lib_numeracao_guard.js')
+          } catch (errGuardNumRpe) {
+            guardNumRpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+          }
+          if (guardNumRpe && guardNumRpe.protegerEscritaProximoNumeroNfse) {
+            var resGuardNumRpe = guardNumRpe.protegerEscritaProximoNumeroNfse(
+              $app,
+              freshFs,
+              numInt + 1,
+              'route_provider_emit/updateFiscalSettingsAfterSuccess',
+              'sincronizacao pos-autorizacao (DPS ' + numInt + ' autorizado)',
+            )
+            if (resGuardNumRpe && resGuardNumRpe.executada) updated = true
           }
           if (
             serieUsada &&
@@ -2328,8 +2344,28 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
                 ),
             )
           }
-          fsReserva.set('proximo_numero_nfse', rpsReservado + 1)
-          $app.save(fsReserva)
+          // GUARDA NUMERAÇÃO (v0.0.1124): a reserva atômica é escrita automática no
+          // contador — passa pela guarda central (ajuste manual vence; automação só
+          // avança; log PROVA_NUMERACAO_ sempre). Se bloqueada, transmite com o
+          // valor vigente do contador (rpsReservado = anterior).
+          var guardResRpe = null
+          try {
+            guardResRpe = require(__hooks + '/lib_numeracao_guard.js')
+          } catch (errGuardResRpe) {
+            guardResRpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+          }
+          if (guardResRpe && guardResRpe.protegerEscritaProximoNumeroNfse) {
+            var resGuardResRpe = guardResRpe.protegerEscritaProximoNumeroNfse(
+              $app,
+              fsReserva,
+              rpsReservado + 1,
+              'route_provider_emit/reserva_atomica',
+              'reserva atomica de RPS ' +
+                rpsReservado +
+                ' para transmissao (piso 1630, nunca regride)',
+            )
+            if (resGuardResRpe && resGuardResRpe.valor) rpsReservado = resGuardResRpe.valor - 1
+          }
           if (fsReserva.getInt('proximo_numero_nfse') > (fs.getInt('proximo_numero_nfse') || 0)) {
             fs = fsReserva
           }
@@ -3003,8 +3039,29 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           if (fsRenum) {
             proxLivreRpe = fsRenum.getInt('proximo_numero_nfse') || 0
             if (proxLivreRpe <= 1629) proxLivreRpe = 1630
-            fsRenum.set('proximo_numero_nfse', proxLivreRpe + 1)
-            $app.save(fsRenum)
+            // GUARDA NUMERAÇÃO (v0.0.1124): renumeração automática é escrita no
+            // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
+            // Bloqueada: transmite com o valor vigente do contador.
+            var guardRenumRpe = null
+            try {
+              guardRenumRpe = require(__hooks + '/lib_numeracao_guard.js')
+            } catch (errGuardRenumRpe) {
+              guardRenumRpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            }
+            if (guardRenumRpe && guardRenumRpe.protegerEscritaProximoNumeroNfse) {
+              var resGuardRenumRpe = guardRenumRpe.protegerEscritaProximoNumeroNfse(
+                $app,
+                fsRenum,
+                proxLivreRpe + 1,
+                'route_provider_emit/renumeracao_RPS_queimado',
+                'renumeracao automatica: RPS ' +
+                  proxLivreRpe +
+                  ' queimado (<= 1629, E0014) — aloca proximo livre',
+              )
+              if (resGuardRenumRpe && resGuardRenumRpe.valor) {
+                proxLivreRpe = resGuardRenumRpe.valor - 1
+              }
+            }
             if (fsRenum.getInt('proximo_numero_nfse') > (fs.getInt('proximo_numero_nfse') || 0)) {
               fs = fsRenum
             }
@@ -3082,8 +3139,31 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               if (!isNaN(vE0014) && vE0014 > pisoLocalE0014) pisoLocalE0014 = vE0014
             }
             novoRpsRpe = Math.max(novoRpsRpe, pisoLocalE0014 + 1, 1630)
-            fsRe.set('proximo_numero_nfse', novoRpsRpe + 1)
-            $app.save(fsRe)
+            // GUARDA NUMERAÇÃO (v0.0.1124): retransmissão E0014 é escrita automática
+            // no contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
+            // Bloqueada: retransmite com o valor vigente do contador.
+            var guardE0014Rpe = null
+            try {
+              guardE0014Rpe = require(__hooks + '/lib_numeracao_guard.js')
+            } catch (errGuardE0014Rpe) {
+              guardE0014Rpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            }
+            if (guardE0014Rpe && guardE0014Rpe.protegerEscritaProximoNumeroNfse) {
+              var resGuardE0014Rpe = guardE0014Rpe.protegerEscritaProximoNumeroNfse(
+                $app,
+                fsRe,
+                novoRpsRpe + 1,
+                'route_provider_emit/retry_E0014',
+                'reserva de numero novo apos ' +
+                  (motivoRpe || 'E0014') +
+                  ' — RPS ' +
+                  novoRpsRpe +
+                  ' queimado, retransmissao',
+              )
+              if (resGuardE0014Rpe && resGuardE0014Rpe.valor) {
+                novoRpsRpe = resGuardE0014Rpe.valor - 1
+              }
+            }
           }
         } catch (_) {}
         if (!(novoRpsRpe > 1629)) {

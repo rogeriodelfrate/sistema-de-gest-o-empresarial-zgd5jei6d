@@ -4610,7 +4610,29 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                   ),
               )
             }
-            fsReservaCron.set('proximo_numero_nfse', usedRpsNum + 1)
+            // GUARDA NUMERAÇÃO (v0.0.1124): reserva atômica é escrita automática no
+            // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
+            // Bloqueada: transmite com o valor vigente do contador.
+            var guardResCron = null
+            try {
+              guardResCron = require(__hooks + '/lib_numeracao_guard.js')
+            } catch (errGuardResCron) {
+              guardResCron = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            }
+            if (guardResCron && guardResCron.protegerEscritaProximoNumeroNfse) {
+              var resGuardResCron = guardResCron.protegerEscritaProximoNumeroNfse(
+                $app,
+                fsReservaCron,
+                usedRpsNum + 1,
+                'cron_invoices/reserva_atomica',
+                'reserva atomica de RPS ' +
+                  usedRpsNum +
+                  ' para transmissao da rotina (piso local aplicado)',
+              )
+              if (resGuardResCron && resGuardResCron.valor) {
+                usedRpsNum = resGuardResCron.valor - 1
+              }
+            }
             $app.save(fsReservaCron)
             freshFs = fsReservaCron
             console.log(
@@ -5059,19 +5081,41 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             )
           }
           try {
-            freshFs.set('proximo_numero_nfse', usedRpsNum + 1)
-            $app.save(freshFs)
+            // GUARDA NUMERAÇÃO (v0.0.1124): renumeração automática é escrita no
+            // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
+            // Bloqueada: transmite com o valor vigente do contador.
+            var guardRenumCron = null
+            try {
+              guardRenumCron = require(__hooks + '/lib_numeracao_guard.js')
+            } catch (errGuardRenumCron) {
+              guardRenumCron =
+                typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            }
+            if (guardRenumCron && guardRenumCron.protegerEscritaProximoNumeroNfse) {
+              var resGuardRenumCron = guardRenumCron.protegerEscritaProximoNumeroNfse(
+                $app,
+                freshFs,
+                usedRpsNum + 1,
+                'cron_invoices/renumeracao_RPS_queimado',
+                'renumeracao automatica: RPS ' +
+                  usedRpsNum +
+                  ' queimado (<= 1629, E0014) — aloca proximo livre',
+              )
+              if (resGuardRenumCron && resGuardRenumCron.valor) {
+                usedRpsNum = resGuardRenumCron.valor - 1
+              }
+            }
+            try {
+              invoice.set('numero_rps', String(usedRpsNum))
+              invoice.set('serie_rps', String(usedRpsSerie))
+              $app.save(invoice)
+            } catch (_) {}
+            console.log(
+              '[PROVA_NUMERACAO] RPS queimado (<= 1629) RENUMERADO para ' +
+                usedRpsNum +
+                ' — transmissão prossegue (v0.0.598).',
+            )
           } catch (_) {}
-          try {
-            invoice.set('numero_rps', String(usedRpsNum))
-            invoice.set('serie_rps', String(usedRpsSerie))
-            $app.save(invoice)
-          } catch (_) {}
-          console.log(
-            '[PROVA_NUMERACAO] RPS queimado (<= 1629) RENUMERADO para ' +
-              usedRpsNum +
-              ' — transmissão prossegue (v0.0.598).',
-          )
         }
         console.log('[PROVA_NUMERACAO] RPS a transmitir (rotina): ' + usedRpsNum)
 
@@ -5174,8 +5218,30 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                     ),
                 )
               }
-              fsReE0014Cron.set('proximo_numero_nfse', usedRpsNum + 1)
-              $app.save(fsReE0014Cron)
+              // GUARDA NUMERAÇÃO (v0.0.1124): retry E0014 é escrita automática no
+              // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
+              // Bloqueada: retransmite com o valor vigente do contador.
+              var guardE0014Cron = null
+              try {
+                guardE0014Cron = require(__hooks + '/lib_numeracao_guard.js')
+              } catch (errGuardE0014Cron) {
+                guardE0014Cron =
+                  typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+              }
+              if (guardE0014Cron && guardE0014Cron.protegerEscritaProximoNumeroNfse) {
+                var resGuardE0014Cron = guardE0014Cron.protegerEscritaProximoNumeroNfse(
+                  $app,
+                  fsReE0014Cron,
+                  usedRpsNum + 1,
+                  'cron_invoices/retry_E0014',
+                  'reserva de numero novo apos E0014 — RPS ' +
+                    usedRpsNum +
+                    ' queimado, retransmissao',
+                )
+                if (resGuardE0014Cron && resGuardE0014Cron.valor) {
+                  usedRpsNum = resGuardE0014Cron.valor - 1
+                }
+              }
               freshFs = fsReE0014Cron
             }
           } catch (_) {}
@@ -5213,12 +5279,28 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // Contador NUNCA regride: só avança pós-sucesso (proteção v0.0.598 —
         // uma gravação incondicional aqui podia derrubar o contador abaixo do piso
         // em corrida concorrente; a renumeração v0.0.598 já avançou o contador antes).
+        // GUARDA NUMERAÇÃO (v0.0.1124): sincronização pós-sucesso é escrita automática
+        // no contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
         try {
           if ((freshFs.getInt('ultimo_numero_nfse_autorizado') || 0) < usedRpsNum) {
             freshFs.set('ultimo_numero_nfse_autorizado', usedRpsNum)
           }
           if ((freshFs.getInt('proximo_numero_nfse') || 0) < usedRpsNum + 1) {
-            freshFs.set('proximo_numero_nfse', usedRpsNum + 1)
+            var guardSyncCron = null
+            try {
+              guardSyncCron = require(__hooks + '/lib_numeracao_guard.js')
+            } catch (errGuardSyncCron) {
+              guardSyncCron = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            }
+            if (guardSyncCron && guardSyncCron.protegerEscritaProximoNumeroNfse) {
+              guardSyncCron.protegerEscritaProximoNumeroNfse(
+                $app,
+                freshFs,
+                usedRpsNum + 1,
+                'cron_invoices/sync_pos_sucesso',
+                'sincronizacao pos-autorizacao (DPS ' + usedRpsNum + ' autorizado)',
+              )
+            }
           }
           $app.save(freshFs)
         } catch (_) {}

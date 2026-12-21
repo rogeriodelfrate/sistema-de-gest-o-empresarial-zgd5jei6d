@@ -1390,7 +1390,25 @@ routerAdd(
                       }
                       const curProx = fsRecord.getInt('proximo_numero_nfse') || 1
                       if (numDpsUsado >= curProx) {
-                        fsRecord.set('proximo_numero_nfse', numDpsUsado + 1)
+                        // GUARDA NUMERAÇÃO (v0.0.1124): sincronização pós-consulta é
+                        // escrita automática no contador — só AVANÇA (ajuste manual
+                        // vence; log PROVA_NUMERACAO_).
+                        var guardSyncNc = null
+                        try {
+                          guardSyncNc = require(__hooks + '/lib_numeracao_guard.js')
+                        } catch (errGuardSyncNc) {
+                          guardSyncNc =
+                            typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+                        }
+                        if (guardSyncNc && guardSyncNc.protegerEscritaProximoNumeroNfse) {
+                          guardSyncNc.protegerEscritaProximoNumeroNfse(
+                            $app,
+                            fsRecord,
+                            numDpsUsado + 1,
+                            'route_nfe_consultar/sync_pos_consulta',
+                            'sincronizacao pos-consulta (DPS ' + numDpsUsado + ' autorizado)',
+                          )
+                        }
                         fsUpdated = true
                       }
                     }
@@ -1677,16 +1695,36 @@ routerAdd(
                         // reusá-lo regredia o contador e travava a reemissão (bug REC-049).
                         // Com a renumeração automática v0.0.598, número rejeitado <= 1629 nunca
                         // volta ao contador: a emissão aloca o próximo livre do contador.
-                        if (rpsInt > 0 && proxAtual > rpsInt && rpsInt > ultAut && rpsInt > 1629) {
-                          fsRej.set('proximo_numero_nfse', rpsInt)
-                          $app.save(fsRej)
-                          console.log(
-                            '[REC0034_CONCILIA] proximo_numero_nfse revertido de ' +
-                              proxAtual +
-                              ' para ' +
+                        // GUARDA NUMERAÇÃO (v0.0.1124): a reversão é uma ESCRITA
+                        // AUTOMÁTICA no contador — reduziria proximo_numero_nfse.
+                        // Com ajuste manual vigente (ajuste manual vence), NUNCA
+                        // reduz: passa pela guarda central, que só executa
+                        // avanço e registra PROVA_NUMERACAO_ (feito ou bloqueado).
+                        try {
+                          var guardRej = require(__hooks + '/lib_numeracao_guard.js')
+                        } catch (guardRejErr) {
+                          var guardRej =
+                            typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+                        }
+                        if (guardRej && guardRej.protegerEscritaProximoNumeroNfse) {
+                          var resGuardRej = guardRej.protegerEscritaProximoNumeroNfse(
+                            $app,
+                            fsRej,
+                            rpsInt,
+                            'route_nfe_consultar/conciliacao_rejeicao_REC0034',
+                            'reversao do contador para o RPS rejeitado ' +
                               rpsInt +
-                              ' (RPS rejeitado será reusado na reemissão).',
+                              ' (reuso na reemissão)',
                           )
+                          if (resGuardRej && resGuardRej.executada) {
+                            console.log(
+                              '[REC0034_CONCILIA] proximo_numero_nfse revertido de ' +
+                                proxAtual +
+                                ' para ' +
+                                rpsInt +
+                                ' (RPS rejeitado será reusado na reemissão).',
+                            )
+                          }
                         }
                       }
                     }

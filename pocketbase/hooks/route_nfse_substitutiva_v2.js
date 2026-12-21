@@ -411,8 +411,27 @@ routerAdd(
         }
         try {
           if (fsR) {
-            fsR.set('proximo_numero_nfse', candidato + 1)
-            $app.save(fsR)
+            // GUARDA NUMERAÇÃO (v0.0.1124): reserva atômica é escrita automática no
+            // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
+            // Bloqueada: transmite com o valor vigente do contador.
+            var guardResSub = null
+            try {
+              guardResSub = require(__hooks + '/lib_numeracao_guard.js')
+            } catch (errGuardResSub) {
+              guardResSub = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            }
+            if (guardResSub && guardResSub.protegerEscritaProximoNumeroNfse) {
+              var resGuardResSub = guardResSub.protegerEscritaProximoNumeroNfse(
+                $app,
+                fsR,
+                candidato + 1,
+                'route_nfse_substitutiva_v2/reserva_RPS',
+                'reserva atomica de RPS ' + candidato + ' para transmissao da substitutiva',
+              )
+              if (resGuardResSub && resGuardResSub.valor) {
+                candidato = resGuardResSub.valor - 1
+              }
+            }
           }
         } catch (errReserva) {
           console.error(
@@ -965,8 +984,25 @@ routerAdd(
         try {
           var fsAvanco = $app.findFirstRecordByFilter('fiscal_settings')
           if (fsAvanco) {
-            fsAvanco.set('proximo_numero_nfse', proxRps + 1)
-            $app.save(fsAvanco)
+            // GUARDA NUMERAÇÃO (v0.0.1124): sincronização pós-sucesso é escrita
+            // automática no contador — só AVANÇA (ajuste manual vence; log
+            // PROVA_NUMERACAO_).
+            var guardAvancoSub = null
+            try {
+              guardAvancoSub = require(__hooks + '/lib_numeracao_guard.js')
+            } catch (errGuardAvancoSub) {
+              guardAvancoSub =
+                typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            }
+            if (guardAvancoSub && guardAvancoSub.protegerEscritaProximoNumeroNfse) {
+              guardAvancoSub.protegerEscritaProximoNumeroNfse(
+                $app,
+                fsAvanco,
+                proxRps + 1,
+                'route_nfse_substitutiva_v2/sync_pos_sucesso',
+                'sincronizacao pos-autorizacao (DPS ' + proxRps + ' autorizado)',
+              )
+            }
           }
         } catch (_) {}
         return e.json(200, {
