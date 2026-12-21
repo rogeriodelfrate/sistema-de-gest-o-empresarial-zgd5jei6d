@@ -2307,9 +2307,10 @@ export default function InvoicesList({
         return (
           <div className="flex flex-col items-center gap-1">
             <Badge
-              className="bg-slate-100 text-slate-600"
+              className="bg-rose-100 text-rose-800 border border-rose-300 font-bold"
               title={motivo ? `Motivo do cancelamento: ${motivo}` : undefined}
             >
+              <Ban className="h-2.5 w-2.5 mr-1" />
               Cancelada
             </Badge>
             {motivo && (
@@ -2591,6 +2592,8 @@ export default function InvoicesList({
                   const isExpanded = expandedBipartiteIds.has(inv.id)
                   // Fase 3: deep-link /fiscal?secao=emitidas&fatura=<id> destaca a linha da fatura
                   const emDestaque = Boolean(destaqueFaturaId && inv.id === destaqueFaturaId)
+                  // Fatura cancelada: linha esmaecida + selo visível junto ao número
+                  const isCancelada = inv.status === 'Cancelada'
 
                   return (
                     <tr
@@ -2599,9 +2602,11 @@ export default function InvoicesList({
                       className={`transition-colors ${
                         emDestaque
                           ? 'bg-violet-50/80 ring-2 ring-inset ring-violet-400'
-                          : isFilha
-                            ? 'bg-slate-50/70 hover:bg-slate-100/70 border-l-4 border-l-teal-400 pl-2'
-                            : 'hover:bg-slate-50/80'
+                          : isCancelada
+                            ? 'opacity-60 hover:opacity-100 bg-slate-50/40 hover:bg-slate-50/80'
+                            : isFilha
+                              ? 'bg-slate-50/70 hover:bg-slate-100/70 border-l-4 border-l-teal-400 pl-2'
+                              : 'hover:bg-slate-50/80'
                       }`}
                     >
                       <td className="px-2 sm:px-4 py-3.5">
@@ -2659,6 +2664,15 @@ export default function InvoicesList({
                               </span>
                             )}
                             <span>{inv.numero}</span>
+                            {isCancelada && (
+                              <Badge
+                                className="bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-bold gap-1 whitespace-nowrap"
+                                title="Fatura cancelada — permanece listada, mas não entra nos KPIs nem no a receber"
+                              >
+                                <Ban className="h-2.5 w-2.5" />
+                                Cancelada
+                              </Badge>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleOpenObsModal(inv)}
