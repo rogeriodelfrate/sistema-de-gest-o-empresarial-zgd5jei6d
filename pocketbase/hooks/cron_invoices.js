@@ -9048,7 +9048,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
     let opSimpNacEnum = '3'
     let codigoOpcaoSimplesNum = 3
-    let regApTribSNNum = 1
+    // Decisão fiscal 21/12: ISS em Salvador, fora do DAS — art. 3º LC 116 + LC 123 art.21 §4º
+    let regApTribSNNum = 2
     if (
       !isSimplesEmpresa ||
       regimeTribStr.includes('lucro') ||
@@ -9061,7 +9062,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     } else {
       opSimpNacEnum = '3'
       codigoOpcaoSimplesNum = 3
-      regApTribSNNum = 1
+      regApTribSNNum = 2
     }
 
     // Separação real de itens: serviços vs produtos (materiais)
