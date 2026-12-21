@@ -1642,11 +1642,52 @@ routerAdd(
 
               // Atualiza o status_servico ou status_produto para 'Erro' (valor válido no schema)
               // Nunca usar 'rejeitada' pois viola a validação de opções do select no PocketBase
+              // GUARDA v0.0.1141 (causa raiz REC-161-SRV): 'Erro' só entra quando o provedor
+              // REALMENTE respondeu erro/rejeição; se a consulta devolveu autorizado, grava
+              // 'Autorizada' no lado certo; e um lado já 'Autorizada' NUNCA é derrubado para
+              // 'Erro' sem cancelamento confirmado do provedor (nota autorizada na Focus
+              // não pode virar Erro pela consulta — era o bug que marcava Erro sobre a
+              // DPS autorizada e abria caminho para reemissão duplicada).
+              let erroPermitidoConsulta = false
               try {
-                if (isServico) {
-                  invoice.set('status_servico', 'Erro')
+                const stProvConsulta = String((focusData && focusData.status) || '').toLowerCase()
+                const provAutorizouC =
+                  stProvConsulta === 'autorizado' ||
+                  stProvConsulta === 'emitido' ||
+                  stProvConsulta === 'aprovado'
+                const provCancelouC = /cancelad|inutilizad/i.test(stProvConsulta)
+                const ladoAutorizadoC = isServico
+                  ? String(invoice.getString('status_servico') || '')
+                  : String(invoice.getString('status_produto') || '')
+                if (provAutorizouC) {
+                  // Provedor diz autorizado: grava Autorizada no lado certo (nunca Erro).
+                  if (isServico) invoice.set('status_servico', 'Autorizada')
+                  else invoice.set('status_produto', 'Autorizada')
+                  console.log(
+                    '[route_nfe_consultar] GUARDA: provedor respondeu "' +
+                      stProvConsulta +
+                      '" — gravando Autorizada (e não Erro) na fatura ' +
+                      invoice.getString('numero') +
+                      ' (ref ' +
+                      invoiceNumProvedor +
+                      ')',
+                  )
+                } else if (/autorizad|aprovad|emitid/i.test(ladoAutorizadoC) && !provCancelouC) {
+                  console.warn(
+                    '[route_nfe_consultar] GUARDA: ' +
+                      (isServico ? 'status_servico' : 'status_produto') +
+                      ' já é "' +
+                      ladoAutorizadoC +
+                      '" e o provedor não confirmou cancelamento — Erro NÃO gravado (fatura ' +
+                      invoice.getString('numero') +
+                      ', ref ' +
+                      invoiceNumProvedor +
+                      ')',
+                  )
                 } else {
-                  invoice.set('status_produto', 'Erro')
+                  if (isServico) invoice.set('status_servico', 'Erro')
+                  else invoice.set('status_produto', 'Erro')
+                  erroPermitidoConsulta = true
                 }
               } catch (errSt) {
                 console.warn(
@@ -1663,7 +1704,18 @@ routerAdd(
               // a reemissão não bate em E0014 nem salta numeração).
               try {
                 const codRejeicao = String(codSefaz || '').trim()
-                if (isServico) {
+                if (!isServico) {
+                  // NF-e (produto): contador/proteção de NFS-e não é tocado aqui —
+                  // comportamento original (o bloco abaixo era interno a if (isServico)).
+                } else if (!erroPermitidoConsulta) {
+                  console.log(
+                    '[route_nfe_consultar] GUARDA: status_servico preservado — Erro não regravado, rejeição NÃO confirmada pelo provedor (fatura ' +
+                      invoice.getString('numero') +
+                      ', ref ' +
+                      invoiceNumProvedor +
+                      ')',
+                  )
+                } else {
                   invoice.set('status_servico', 'Erro')
                   // numero_rps de tentativa rejeitada não é autorização: registrar o RPS
                   // como pendente e sinalizar reemissão livre para o fluxo de emissão.
@@ -2188,7 +2240,27 @@ routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
       statusProvedor === 'erro'
     ) {
       acao = 'liberar_reemissao'
-      if (isServico) invoice.set('status_servico', 'Erro')
+      // GUARDA v0.0.1141 (mesma regra da rota de consulta): 'Erro' só entra quando
+      // o provedor de fato respondeu erro — e NUNCA derruba um lado já 'Autorizada'
+      // sem cancelamento confirmado (nota autorizada na Focus não vira Erro).
+      if (isServico) {
+        const stSrvConcC = String(invoice.getString('status_servico') || '')
+        const provCancelouConcC = /cancelad|inutilizad/i.test(statusProvedor)
+        if (/autorizad|aprovad|emitid/i.test(stSrvConcC) && !provCancelouConcC) {
+          console.warn(
+            '[REC0034_CONCILIA] GUARDA: status_servico já é "' +
+              stSrvConcC +
+              '" e o provedor não confirmou cancelamento — Erro NÃO gravado (fatura ' +
+              invoice.getString('numero') +
+              ', ref ' +
+              refAlvo +
+              ')',
+          )
+          acao = 'erro_ignorado_status_autorizado'
+        } else {
+          invoice.set('status_servico', 'Erro')
+        }
+      }
       // Guarda de duplicidade levantada: não há nota autorizada no provedor.
       // Numeração RPS NUNCA regride nesta conciliação: o número de uma nota rejeitada
       // pode já ter sido consumido na SEFAZ (E0014). Contador só avança (v0.0.597).
