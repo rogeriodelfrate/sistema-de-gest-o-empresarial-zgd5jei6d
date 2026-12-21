@@ -40,6 +40,7 @@ import {
   Info,
   Hash,
   Download,
+  RotateCcw,
 } from 'lucide-react'
 import {
   PreviaConferenciaNotaModal,
@@ -1072,18 +1073,79 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             const isServStatusAutorizada = (st?: string) =>
               st === 'Autorizada' || st === 'autorizada'
 
+            // v0.0.1128: RPS número NÃO prova autorização — a filha REC-161-SRV tinha
+            // numero_rps=1692 com status_servico='Erro' (rejeição SEFAZ [E0014]) e o
+            // selo "Autorizada" aparecia como falso positivo. Autorizada só SEM
+            // evidência de erro (status ou última entrada do historico_status).
+            const srvComEvidenciaErro = (ch?: InvoiceModel | null) => {
+              if (!ch) return false
+              if (
+                String(ch.status_servico || '')
+                  .toLowerCase()
+                  .indexOf('erro') >= 0
+              )
+                return true
+              return (
+                Array.isArray(ch.historico_status) &&
+                (() => {
+                  for (let h = ch.historico_status.length - 1; h >= 0; h--) {
+                    const e: any = ch.historico_status[h]
+                    const novo = String(e?.novo_status || '').toLowerCase()
+                    const motivo = String(e?.motivo || '').toLowerCase()
+                    if (!novo && !motivo) continue
+                    return (
+                      novo.indexOf('erro') >= 0 ||
+                      novo.indexOf('rejeitad') >= 0 ||
+                      motivo.indexOf('erro_autorizacao') >= 0 ||
+                      motivo.indexOf('rejei') >= 0
+                    )
+                  }
+                  return false
+                })()
+              )
+            }
+            const filhaSrvRejeitada = childrenInvoices.find(
+              (ch) =>
+                ch.nota_divisao === 'desdobrada_servico' &&
+                srvComEvidenciaErro(ch) &&
+                String(ch.status_servico || '').toLowerCase() !== 'cancelada' &&
+                String(ch.status || '').toLowerCase() !== 'cancelada',
+            )
             const hasAutSrvFromRecord =
               isServStatusAutorizada(invoice.status_servico) ||
-              Boolean(invoice.numero_rps && String(invoice.numero_rps).trim() !== '') ||
-              Boolean(invoice.numero_nfse && String(invoice.numero_nfse).trim() !== '') ||
-              childrenInvoices.some(
-                (ch) =>
-                  (ch.nota_divisao === 'desdobrada_servico' || ch.tipo === 'servico') &&
-                  (isServStatusAutorizada(ch.status_servico) ||
-                    Boolean(ch.numero_rps) ||
-                    Boolean(ch.numero_nfse)),
-              )
+              (!filhaSrvRejeitada &&
+                ((Boolean(invoice.numero_rps && String(invoice.numero_rps).trim() !== '') &&
+                  !srvComEvidenciaErro(invoice)) ||
+                  Boolean(invoice.numero_nfse && String(invoice.numero_nfse).trim() !== '') ||
+                  childrenInvoices.some(
+                    (ch) =>
+                      (ch.nota_divisao === 'desdobrada_servico' || ch.tipo === 'servico') &&
+                      !srvComEvidenciaErro(ch) &&
+                      (isServStatusAutorizada(ch.status_servico) ||
+                        Boolean(ch.numero_rps) ||
+                        Boolean(ch.numero_nfse)),
+                  )))
             const hasAutSrv = hasAutSrvFromAttempts || hasAutSrvFromRecord
+            const srvRejeitadaInfo = filhaSrvRejeitada
+              ? (() => {
+                  let erro = ''
+                  if (Array.isArray(filhaSrvRejeitada.historico_status)) {
+                    for (let h = filhaSrvRejeitada.historico_status.length - 1; h >= 0; h--) {
+                      const e: any = filhaSrvRejeitada.historico_status[h]
+                      const m = String(e?.motivo || '').trim()
+                      if (m) {
+                        erro = m
+                        break
+                      }
+                    }
+                  }
+                  return {
+                    numero: filhaSrvRejeitada.numero || 'desdobrada_servico',
+                    ref: String(filhaSrvRejeitada.numero_provedor || '').trim(),
+                    erro,
+                  }
+                })()
+              : null
 
             const prdPending = (invoice.valor_produtos || 0) > 0 && !hasAutPrd
             const srvPending = (invoice.valor_servicos || 0) > 0 && !hasAutSrv
@@ -1308,6 +1370,28 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                           NFS-e Autorizada
                         </span>
+                      ) : srvRejeitadaInfo ? (
+                        // v0.0.1128: estado REAL da filha rejeitada — antes entrava no
+                        // botão azul como "Pronta para Emissão" escondendo a rejeição.
+                        <div className="w-full bg-rose-50 border border-rose-300 rounded p-2 text-left space-y-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <XCircle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
+                            <span className="text-[11px] font-bold text-rose-800">
+                              NFS-e de Serviços Rejeitada na SEFAZ/Prefeitura
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-rose-700 leading-tight">
+                            Fatura-filha {srvRejeitadaInfo.numero}
+                            {srvRejeitadaInfo.ref
+                              ? ` · ref ${srvRejeitadaInfo.ref} (RPS rejeitado, será descartado na reemissão)`
+                              : ''}
+                            {srvRejeitadaInfo.erro ? ` — ${srvRejeitadaInfo.erro}` : ''}
+                          </p>
+                          <p className="text-[10px] text-rose-600 leading-tight">
+                            Clique em "Reemitir NFS-e (2º Passo)" para transmitir novamente com nova
+                            numeração.
+                          </p>
+                        </div>
                       ) : (
                         (() => {
                           const isSrvProcessandoModal =
@@ -1348,6 +1432,11 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                                 <>
                                   <Loader2 className="h-3 w-3 animate-spin mr-1 text-sky-700" />
                                   Aguardando autorização...
+                                </>
+                              ) : srvRejeitadaInfo ? (
+                                <>
+                                  <RotateCcw className="h-3 w-3 mr-1" />
+                                  Reemitir NFS-e (2º Passo)
                                 </>
                               ) : (
                                 <>

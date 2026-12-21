@@ -960,6 +960,67 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       return e.json(404, { ok: false, error: 'Fatura não encontrada.' })
     }
 
+    // =========================================================================
+    // BIPARTIDA: EMISSÃO DE SERVIÇOS CONTRA A FILHA (v0.0.1127)
+    // Pedido de NFS-e de serviços chegando para a MÃE (REC-161, só produtos)
+    // NÃO emite contra a mãe: a rota resolve a FILHA de serviços
+    // (fatura_pai = mãe && nota_divisao = "desdobrada_servico") e passa a
+    // trabalhar com ELA — itens (fatura = id da filha), valores (cheio,
+    // desconto do cabeçalho da filha) e estado fiscal (ref, RPS, histórico).
+    // Assim a reemissão pós-rejeição (v0.0.1123, descarte da ref rejeitada via
+    // invoiceTemErroEvidencia) e a reserva do DPS do ajuste manual
+    // (lib_numeracao_guard) rodam naturalmente sobre a filha, como já provado.
+    // A ordem pública (NF-e de materiais primeiro) continua valendo: a checagem
+    // de NF-e autorizada sobe à mãe pela fatura_pai da filha (já implementado).
+    // =========================================================================
+    try {
+      const pedeServicoBip =
+        targetTipo === 'servico' || targetTipo === 'ambos' || targetTipo === 'auto'
+      const maeSemServicosProprios = (invoice.getFloat('valor_servicos') || 0) <= 0
+      if (pedeServicoBip && maeSemServicosProprios) {
+        let podeTrocar = targetTipo !== 'auto'
+        if (!podeTrocar) {
+          // No 'auto', só assume a filha quando a NF-e da mãe já está autorizada
+          // (ordem fiscal pública — materiais primeiro).
+          try {
+            podeTrocar =
+              invoice.getString('status_produto') === 'Autorizada' ||
+              Boolean((invoice.getString('numero_nfe_oficial') || '').trim())
+          } catch (_) {}
+        }
+        if (podeTrocar) {
+          const filhaSrv = $app.findRecordsByFilter(
+            'invoices',
+            'fatura_pai = "' + invoice.id + '" && nota_divisao = "desdobrada_servico"',
+            '-created',
+            1,
+            0,
+          )
+          if (Array.isArray(filhaSrv) && filhaSrv.length > 0) {
+            const maeNumBip = invoice.getString('numero')
+            invoice = filhaSrv[0]
+            console.log(
+              '[route_provider_emit][BIPARTIDA] NFS-e de serviços: pedido para a mãe ' +
+                maeNumBip +
+                ' → emitindo contra a FILHA ' +
+                invoice.getString('numero') +
+                ' (' +
+                invoice.id +
+                '), itens fatura=id da filha, valor_servicos R$ ' +
+                (invoice.getFloat('valor_servicos') || 0).toFixed(2) +
+                ', desconto cabeçalho R$ ' +
+                (invoice.getFloat('valor_desconto') || 0).toFixed(2),
+            )
+          }
+        }
+      }
+    } catch (errFilhaSrv) {
+      console.warn(
+        '[route_provider_emit][BIPARTIDA] falha não bloqueante ao resolver filha de serviços:',
+        errFilhaSrv,
+      )
+    }
+
     let fs = null
     try {
       fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')

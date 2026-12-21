@@ -3050,15 +3050,55 @@ export default function InvoicesList({
                                               c.nota_divisao === 'desdobrada_servico',
                                           )
                                         : undefined
+                                      // v0.0.1128: "Autorizada" da filha exige NÃO haver evidência
+                                      // de erro/rejeição — a filha REC-161-SRV TEM numero_nfse vazio
+                                      // mas status_servico='Erro' + ref rejeitada (RPS 1692); sem
+                                      // essa guarda o selo verde enganoso aparecia. Rejeitada =
+                                      // status 'Erro' OU ref de provedor com o estado mais recente
+                                      // do histórico marcando erro/rejeição.
+                                      const filhaComEvidenciaErro = Boolean(
+                                        filhaSrv &&
+                                        (String(filhaSrv.status_servico || '').toLowerCase() ===
+                                          'erro' ||
+                                          (Array.isArray(filhaSrv.historico_status) &&
+                                            (() => {
+                                              for (
+                                                let h = filhaSrv.historico_status.length - 1;
+                                                h >= 0;
+                                                h--
+                                              ) {
+                                                const e: any = filhaSrv.historico_status[h]
+                                                const novo = String(
+                                                  e?.novo_status || '',
+                                                ).toLowerCase()
+                                                const motivo = String(e?.motivo || '').toLowerCase()
+                                                if (!novo && !motivo) continue
+                                                return (
+                                                  novo.indexOf('erro') >= 0 ||
+                                                  novo.indexOf('rejeitad') >= 0 ||
+                                                  motivo.indexOf('erro_autorizacao') >= 0 ||
+                                                  motivo.indexOf('rejei') >= 0
+                                                )
+                                              }
+                                              return false
+                                            })())),
+                                      )
                                       const filhaAutorizada = Boolean(
                                         filhaSrv &&
+                                        !filhaComEvidenciaErro &&
                                         (filhaSrv.numero_nfse ||
                                           filhaSrv.status_servico === 'Autorizada' ||
                                           filhaSrv.status_servico === 'autorizada'),
                                       )
+                                      const filhaRefRejeitada = Boolean(
+                                        filhaSrv &&
+                                        filhaComEvidenciaErro &&
+                                        !!String(filhaSrv.numero_provedor || '').trim(),
+                                      )
                                       const filhaAguardandoEmissao = Boolean(
                                         filhaSrv &&
                                         !filhaAutorizada &&
+                                        !filhaRefRejeitada &&
                                         !filhaSrv.numero_provedor &&
                                         filhaSrv.status !== 'Cancelada' &&
                                         filhaSrv.status_servico !== 'Cancelada',
@@ -3189,6 +3229,17 @@ export default function InvoicesList({
                                               <CheckCircle className="h-2.5 w-2.5 text-emerald-600" />
                                               Autorizada
                                             </span>
+                                          ) : filhaRefRejeitada ? (
+                                            // v0.0.1128: filha rejeitada COM ref (RPS 1692 na
+                                            // REC-161) — estado real + Reemitir (antes o caso não
+                                            // existia: sem ref mostrava "Aguardando emissão", com
+                                            // ref caía no selo falso "Autorizada").
+                                            <span
+                                              className="text-[10px] text-rose-700 bg-rose-100 font-bold px-1.5 py-0.5 rounded border border-rose-300"
+                                              title={`NFS-e de serviços REJEITADA na SEFAZ/Prefeitura — fatura-filha ${filhaSrv?.numero || 'desdobrada_servico'} (ref ${filhaSrv?.numero_provedor}). Clique em Reemitir.`}
+                                            >
+                                              Rejeitada SEFAZ
+                                            </span>
                                           ) : filhaAguardandoEmissao ? (
                                             <span
                                               className="text-[10px] text-amber-800 bg-amber-100 font-semibold px-1.5 py-0.5 rounded border border-amber-300"
@@ -3201,6 +3252,37 @@ export default function InvoicesList({
                                               {sInfo?.status || 'Pendente'}
                                             </span>
                                           )}
+
+                                          {/* Reemitir a NFS-e da filha rejeitada (com ref da
+                                              tentativa rejeitada): mesmo fluxo do provedor
+                                              (handleEmitInvoice na FILHA) — a ref rejeitada é
+                                              descartada no backend (v0.0.1123) e a nova saída usa
+                                              a numeração ajustada (guarda lib_numeracao_guard). */}
+                                          {filhaSrv &&
+                                            filhaRefRejeitada &&
+                                            podeEmitir &&
+                                            hasPermission('financeiro', 'editar') && (
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() =>
+                                                  handleEmitInvoice(filhaSrv, 'servico')
+                                                }
+                                                disabled={
+                                                  emittingId === inv.id ||
+                                                  emittingId === filhaSrv.id
+                                                }
+                                                className="h-5 px-1.5 text-[10px] font-bold border-blue-400 text-blue-900 bg-blue-100 hover:bg-blue-200"
+                                                title={`Reemitir a NFS-e de serviços da fatura-filha ${filhaSrv.numero || ''} (a ref rejeitada ${filhaSrv.numero_provedor} será descartada)`}
+                                              >
+                                                {emittingId === filhaSrv.id ? (
+                                                  <Loader2 className="h-2.5 w-2.5 animate-spin mr-0.5" />
+                                                ) : (
+                                                  <RotateCcw className="h-2.5 w-2.5 mr-0.5" />
+                                                )}
+                                                Reemitir NFS-e
+                                              </Button>
+                                            )}
 
                                           {/* EMITIR a NFS-e da fatura-filha (par bipartido CON-023):
                                               quando a filha desdobrada_servico ainda não foi emitida,
@@ -3371,24 +3453,51 @@ export default function InvoicesList({
                                         filhaSrvPendente.status_servico === 'Autorizada' ||
                                         filhaSrvPendente.status_servico === 'autorizada',
                                       )
+                                      // v0.0.1128: a filha rejeitada COM ref da tentativa
+                                      // (RPS 1692 na REC-161) também precisa do bloco — estado
+                                      // real "Rejeitada SEFAZ" + Reemitir, mesma lógica do ramo
+                                      // de refs acima. Sem isso ela sumia da linha da mãe.
+                                      const filhaRejeitadaPendente = Boolean(
+                                        filhaSrvPendente &&
+                                        !filhaAutorizada &&
+                                        (String(
+                                          filhaSrvPendente.status_servico || '',
+                                        ).toLowerCase() === 'erro' ||
+                                          !!String(
+                                            filhaSrvPendente.numero_provedor || '',
+                                          ).trim()) &&
+                                        filhaSrvPendente.status !== 'Cancelada' &&
+                                        filhaSrvPendente.status_servico !== 'Cancelada',
+                                      )
                                       const filhaAguardandoEmissao = Boolean(
                                         !filhaAutorizada &&
+                                        !filhaRejeitadaPendente &&
                                         !filhaSrvPendente.numero_provedor &&
                                         filhaSrvPendente.status !== 'Cancelada' &&
                                         filhaSrvPendente.status_servico !== 'Cancelada',
                                       )
-                                      if (!filhaAguardandoEmissao) return null
+                                      if (!filhaAguardandoEmissao && !filhaRejeitadaPendente)
+                                        return null
                                       return (
                                         <div className="flex flex-wrap items-center gap-1 justify-end px-1.5 py-0.5 rounded border bg-blue-50/70 border-blue-200">
                                           <span className="font-semibold text-[10px] px-1 py-0.2 rounded bg-blue-200 text-blue-900">
                                             NFS-e SERVIÇOS
                                           </span>
-                                          <span
-                                            className="text-[10px] text-amber-800 bg-amber-100 font-semibold px-1.5 py-0.5 rounded border border-amber-300"
-                                            title={`NFS-e de serviços ainda NÃO emitida — fatura-filha ${filhaSrvPendente.numero || 'desdobrada_servico'} aguardando emissão`}
-                                          >
-                                            Aguardando emissão
-                                          </span>
+                                          {filhaRejeitadaPendente ? (
+                                            <span
+                                              className="text-[10px] text-rose-700 bg-rose-100 font-bold px-1.5 py-0.5 rounded border border-rose-300"
+                                              title={`NFS-e de serviços REJEITADA na SEFAZ/Prefeitura — fatura-filha ${filhaSrvPendente.numero || 'desdobrada_servico'} (ref ${filhaSrvPendente.numero_provedor || ''}). Clique em Reemitir.`}
+                                            >
+                                              Rejeitada SEFAZ
+                                            </span>
+                                          ) : (
+                                            <span
+                                              className="text-[10px] text-amber-800 bg-amber-100 font-semibold px-1.5 py-0.5 rounded border border-amber-300"
+                                              title={`NFS-e de serviços ainda NÃO emitida — fatura-filha ${filhaSrvPendente.numero || 'desdobrada_servico'} aguardando emissão`}
+                                            >
+                                              Aguardando emissão
+                                            </span>
+                                          )}
                                           {podeEmitir && hasPermission('financeiro', 'editar') && (
                                             <Button
                                               size="sm"
@@ -3401,14 +3510,22 @@ export default function InvoicesList({
                                                 emittingId === filhaSrvPendente.id
                                               }
                                               className="h-5 px-1.5 text-[10px] font-bold border-blue-400 text-blue-950 bg-blue-100 hover:bg-blue-200"
-                                              title={`Emitir a NFS-e de serviços da fatura-filha ${filhaSrvPendente.numero || ''} via Focus NFe`}
+                                              title={
+                                                filhaRejeitadaPendente
+                                                  ? `Reemitir a NFS-e de serviços da fatura-filha ${filhaSrvPendente.numero || ''} (a ref rejeitada ${filhaSrvPendente.numero_provedor || ''} será descartada)`
+                                                  : `Emitir a NFS-e de serviços da fatura-filha ${filhaSrvPendente.numero || ''} via Focus NFe`
+                                              }
                                             >
                                               {emittingId === filhaSrvPendente.id ? (
                                                 <Loader2 className="h-2.5 w-2.5 animate-spin mr-0.5" />
+                                              ) : filhaRejeitadaPendente ? (
+                                                <RotateCcw className="h-2.5 w-2.5 mr-0.5" />
                                               ) : (
                                                 <Receipt className="h-2.5 w-2.5 mr-0.5 text-blue-700" />
                                               )}
-                                              Emitir NFS-e
+                                              {filhaRejeitadaPendente
+                                                ? 'Reemitir NFS-e'
+                                                : 'Emitir NFS-e'}
                                             </Button>
                                           )}
                                         </div>
