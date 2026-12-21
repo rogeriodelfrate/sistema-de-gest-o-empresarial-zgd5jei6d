@@ -1370,9 +1370,11 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
 
   try {
     const colInvoices = app.findCollectionByNameOrId('invoices')
+    // Anti-duplicata considera APENAS faturas ATIVAS: fatura Cancelada não
+    // bloqueia a regeração (REC-161 cancelada não trava a proposta 436/26).
     const existingInvoices = app.findRecordsByFilter(
       'invoices',
-      `link_proposta = "${proposal.id}"`,
+      `link_proposta = "${proposal.id}" && status != "Cancelada"`,
       '',
       10,
       0,

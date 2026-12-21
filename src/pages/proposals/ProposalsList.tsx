@@ -137,8 +137,10 @@ export default function ProposalsList() {
   const handleGerarFatura = async (prop: ProposalModel) => {
     try {
       setCheckingInvoiceId(prop.id)
+      // Anti-duplicata considera APENAS faturas ativas: fatura Cancelada não
+      // bloqueia nem redireciona (REC-161 cancelada não trava a proposta 436/26).
       const existing = await pb.collection('invoices').getList(1, 1, {
-        filter: `link_proposta = "${prop.id}"`,
+        filter: `link_proposta = "${prop.id}" && status != "Cancelada"`,
       })
       if (existing.items.length > 0) {
         const inv = existing.items[0]

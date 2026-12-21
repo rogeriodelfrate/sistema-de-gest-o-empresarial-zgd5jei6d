@@ -59,10 +59,11 @@ export async function generateReceivablesForProposal(
     }
   }
 
-  // 1. Verificar idempotência: se já existem faturas vinculadas à proposta
+  // 1. Verificar idempotência: se já existem faturas ATIVAS vinculadas à proposta
+  // (fatura Cancelada não bloqueia a geração de uma nova — caso REC-161/436-26)
   const propNumeroClean = (proposal.numero || '').replace(/"/g, '\\"')
   const existingByRelation = await pb.collection('invoices').getList(1, 1, {
-    filter: `link_proposta = "${proposal.id}" || observacoes ~ "Proposta ${propNumeroClean}"`,
+    filter: `(link_proposta = "${proposal.id}" || observacoes ~ "Proposta ${propNumeroClean}") && status != "Cancelada"`,
   })
 
   if (existingByRelation.totalItems > 0) {

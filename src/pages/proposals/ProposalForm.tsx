@@ -190,8 +190,10 @@ export default function ProposalForm() {
     if (!id) return
     try {
       setCheckingInvoice(true)
+      // Anti-duplicata considera APENAS faturas ativas: fatura Cancelada não
+      // bloqueia nem redireciona (REC-161 cancelada não trava a proposta 436/26).
       const existing = await pb.collection('invoices').getList(1, 1, {
-        filter: `link_proposta = "${id}"`,
+        filter: `link_proposta = "${id}" && status != "Cancelada"`,
       })
       if (existing.items.length > 0) {
         const inv = existing.items[0]
