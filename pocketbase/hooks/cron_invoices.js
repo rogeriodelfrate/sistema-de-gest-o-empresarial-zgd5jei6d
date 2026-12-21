@@ -4800,6 +4800,62 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         const isoEmissao = getIsoDateTimeSp()
         const valorServicoNum = invoice.getFloat('valor')
+        // FIX DESCONTO DO CABEÇALHO NO CRON (v0.0.1131 — espelho exato do fix
+        // v0.0.1130 em route_provider_emit.js): o payload NFS-e da rotina ignorava
+        // invoices.valor_desconto e a nota saía CHEIA. Fatura mista (tem
+        // valor_produtos): fração proporcional ao cheio do lado serviço; fatura
+        // só de serviços (incl. filha -SRV, cujo cabeçalho já traz SÓ o desconto
+        // do lado serviço): o cabeçalho INTEIRO. Guarda fail-fast: desconto maior
+        // que o cheio bloqueia ANTES do provedor (mesma guarda do caminho raiz).
+        var descontoCabecalhoCron = 0
+        try {
+          descontoCabecalhoCron =
+            Math.round((Number(invoice.get('valor_desconto')) || 0) * 100) / 100
+        } catch (_) {
+          descontoCabecalhoCron = 0
+        }
+        const valorProdutosCron = Number(invoice.getFloat('valor_produtos')) || 0
+        const valorServicosCheioCron = Number(invoice.getFloat('valor_servicos')) || valorServicoNum
+        const descontoLadoServicoCron =
+          valorProdutosCron > 0 && valorServicosCheioCron > 0
+            ? Math.round(
+                ((descontoCabecalhoCron * valorServicosCheioCron) /
+                  (valorServicosCheioCron + valorProdutosCron)) *
+                  100,
+              ) / 100
+            : descontoCabecalhoCron
+        const descontoIncondCron = descontoLadoServicoCron > 0.005 ? descontoLadoServicoCron : 0
+        if (descontoIncondCron > valorServicoNum + 0.02) {
+          console.error(
+            '[DESCONTO][NFS-e][CRON][GUARDA] desconto do cabeçalho (R$ ' +
+              descontoIncondCron.toFixed(2) +
+              ') é MAIOR que o valor cheio da nota (R$ ' +
+              Number(valorServicoNum || 0).toFixed(2) +
+              ') — emissão bloqueada antes do provedor.',
+          )
+          return {
+            ok: false,
+            error:
+              'Itens de serviço com desconto maior que o valor cheio (R$ ' +
+              Number(valorServicoNum || 0).toFixed(2) +
+              ' < R$ ' +
+              descontoIncondCron.toFixed(2) +
+              '). Corrija a fatura antes de emitir.',
+          }
+        }
+        // Base do ISS sai do LÍQUIDO (cheio − desconto_incondicionado) — imposto
+        // não muda de valor, exatamente como no caminho raiz (v0.0.1073).
+        const baseLiquidaIssCron = Math.round((valorServicoNum - descontoIncondCron) * 100) / 100
+        console.log(
+          '[DESCONTO][NFS-e][CRON] fatura=' +
+            invoice.getString('numero') +
+            ' | fonte=CABEÇALHO (valor_desconto) | cheio R$ ' +
+            Number(valorServicoNum || 0).toFixed(2) +
+            ' | desconto_incondicionado R$ ' +
+            descontoIncondCron.toFixed(2) +
+            ' | líquido R$ ' +
+            baseLiquidaIssCron.toFixed(2),
+        )
         // PAYLOAD PLANO OFICIAL FOCUS NFE (/v2/nfsen)
         const payload = {
           data_emissao: isoEmissao,
@@ -4834,8 +4890,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           descricao_servico: discriminacao.substring(0, 2000),
+          // FIX v0.0.1131: valor_servico segue CHEIO e o desconto sai no campo
+          // PRÓPRIO do RPS (desconto_incondicionado -> vDescIncond do leiaute NFS-e
+          // Nacional) — ISS sobre o líquido, como no caminho raiz (v0.0.1073).
           valor_servico: valorServicoNum,
           valor_servicos: valorServicoNum,
+          desconto_incondicionado: descontoIncondCron > 0 ? descontoIncondCron : undefined,
           // FIX E0621/E1023/E0625 (v0.0.594): o leiaute da NFS-e Nacional espera a
           // alíquota no campo percentual_aliquota_relativa_municipio (tag XML pAliq,
           // grupo $.servico da Focus). O campo aliquota_iss NÃO existe no leiaute e é
@@ -4844,7 +4904,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           // o campo novo VAI no payload; SEM retenção (tpRetISSQN=1) NEM o campo novo
           // NEM aliquota_iss/valor_iss vão (E0625 — delete explícito, v0.0.593).
           valor_iss: deveReterIssCron
-            ? parseFloat(((valorServicoNum * aliquotaIssEfetivaCron) / 100).toFixed(2))
+            ? parseFloat(((baseLiquidaIssCron * aliquotaIssEfetivaCron) / 100).toFixed(2))
             : undefined,
           // FIX E0621 (v0.0.594): transmissão usa percentual_aliquota_relativa_municipio
           // (pAliq) — aliquota_iss não existe no leiaute NFS-e Nacional e é ignorado.
@@ -4876,9 +4936,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         if (deveReterIssCron) {
           payload.aliquota_iss_retida = aliquotaIssEfetivaCron
-          payload.base_calculo_iss_retida = valorServicoNum
+          payload.base_calculo_iss_retida = baseLiquidaIssCron
           payload.valor_iss_retido = parseFloat(
-            ((valorServicoNum * aliquotaIssEfetivaCron) / 100).toFixed(2),
+            ((baseLiquidaIssCron * aliquotaIssEfetivaCron) / 100).toFixed(2),
           )
         }
 
@@ -9538,6 +9598,39 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const tipoRetencaoSim = simRetencaoAuto ? simRetencaoAuto.tipoRetencao : 1
     const aliquotaIssEfetivaSim = simplesInfoSim.aliquotaIss || 2.0
     const valorServicosNum = parseFloat(valorServicosCalculado.toFixed(2))
+    // FIX DESCONTO DO CABEÇALHO NA SIMULAÇÃO (v0.0.1131 — espelho da transmissão
+    // real do cron): samplePayload reflete campo a campo o payload de emissão,
+    // inclusive o desconto do cabeçalho (invoices.valor_desconto) no lado
+    // serviço. Mistra: fração proporcional ao cheio; só serviços: o inteiro.
+    // Simulação é diagnóstico — desconto maior que o cheio NÃO bloqueia: zera
+    // (com prova em log) e a prova segue.
+    var descontoIncondSim = 0
+    try {
+      var descCabSim =
+        Math.round((Number(invoice ? invoice.get('valor_desconto') : 0) || 0) * 100) / 100
+      var valProdSim = Number(invoice ? invoice.getFloat('valor_produtos') : 0) || 0
+      var valSrvCheioSim =
+        Number(invoice ? invoice.getFloat('valor_servicos') : 0) || valorServicosNum
+      var descLadoSrvSim =
+        valProdSim > 0 && valSrvCheioSim > 0
+          ? Math.round(((descCabSim * valSrvCheioSim) / (valSrvCheioSim + valProdSim)) * 100) / 100
+          : descCabSim
+      if (descLadoSrvSim > valorServicosNum + 0.02) {
+        console.warn(
+          '[DESCONTO][NFS-e][SIM] desconto do cabeçalho (R$ ' +
+            descLadoSrvSim.toFixed(2) +
+            ') maior que o cheio (R$ ' +
+            valorServicosNum.toFixed(2) +
+            ') — desconto ZERADO na simulação.',
+        )
+      } else {
+        descontoIncondSim = descLadoSrvSim > 0.005 ? descLadoSrvSim : 0
+      }
+    } catch (errDescSim) {
+      descontoIncondSim = 0
+      console.error('[DESCONTO][NFS-e][SIM] falha ao calcular desconto: ' + String(errDescSim))
+    }
+    const baseLiquidaIssSim = Math.round((valorServicosNum - descontoIncondSim) * 100) / 100
 
     // NÚMERO DE RPS NA SIMULAÇÃO (v0.0.598): usa o RPS gravado na fatura (LEITURA — sem
     // persistir, sem avançar o contador); quando <= 1629 (queimado), reporta o número que
@@ -9607,6 +9700,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       descricao_servico: discriminacaoReal.substring(0, 2000),
       valor_servico: valorServicosNum,
       valor_servicos: valorServicosNum,
+      // FIX v0.0.1131: campo PRÓPRIO do RPS (vDescIncond), espelho exato da
+      // transmissão real — valor_servico CHEIO, base do ISS sobre o líquido.
+      desconto_incondicionado: descontoIncondSim > 0 ? descontoIncondSim : undefined,
       // FIX E0621/E1023/E0625 (v0.0.594): a simulação espelha a regra da
       // TRANSMISSÃO real campo a campo — alíquota vai em
       // percentual_aliquota_relativa_municipio (pAliq) SÓ quando há retenção
@@ -9614,7 +9710,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       // retenção NEM o campo novo NEM valor_iss/aliquota_iss (E0625).
       percentual_aliquota_relativa_municipio: deveReterIssSim ? aliquotaIssEfetivaSim : undefined,
       valor_iss: deveReterIssSim
-        ? parseFloat(((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2))
+        ? parseFloat(((baseLiquidaIssSim * aliquotaIssEfetivaSim) / 100).toFixed(2))
         : undefined,
       // E0592 (v0.0.588): tributacao_iss = TIPO DE TRIBUTAÇÃO do ISSQN (1 =
       // Operação tributável, 2 = Imunidade) — NUNCA condicional à retenção.
@@ -9659,9 +9755,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
 
     if (deveReterIssSim) {
-      samplePayload.base_calculo_iss_retida = valorServicosNum
+      samplePayload.base_calculo_iss_retida = baseLiquidaIssSim
       samplePayload.valor_iss_retido = parseFloat(
-        ((valorServicosNum * aliquotaIssEfetivaSim) / 100).toFixed(2),
+        ((baseLiquidaIssSim * aliquotaIssEfetivaSim) / 100).toFixed(2),
       )
     } else {
       // E0625: chave com `undefined` MANTÉM a entrada no objeto (hasOwnProperty=true),
