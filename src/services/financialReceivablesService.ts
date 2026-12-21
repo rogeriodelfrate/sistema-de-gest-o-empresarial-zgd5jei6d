@@ -235,30 +235,39 @@ export async function generateReceivablesForProposal(
     data_emissao: acceptanceDate.toISOString().slice(0, 10),
     data_vencimento: undefined, // Sem vencimento preliminar
     status: 'Rascunho', // Aguardando emissão
-    valor: isBipartida ? blocos.liqProd : totalValue,
-    valor_produtos: defaultTipo === 'produto' ? blocos.liqProd : 0,
-    valor_servicos: defaultTipo === 'servico' ? liqServicos : 0,
+    // Valor COMPLETO da proposta no cabeçalho (regra "valor total manda", CON-006):
+    // a fatura-mãe carrega cheio − desconto de TODA a proposta (produtos + serviços
+    // somados); os lados bipartidos ficam nos campos próprios (valor_produtos /
+    // valor_servicos) e nas duas notas na frente (NF-e materiais + NFS-e serviços).
+    // Só quando NÃO é bipartida o valor é o lado único (liqProd ou liqServ).
+    valor: isBipartida ? Math.round((blocos.liqProd + liqServicos) * 100) / 100 : totalValue,
+    valor_produtos: isBipartida || defaultTipo === 'produto' ? blocos.liqProd : 0,
+    valor_servicos: isBipartida || defaultTipo === 'servico' ? liqServicos : 0,
     // MODELO DE CABEÇALHO (fix REC-161): o desconto TOTAL da fatura vai em
     // valor_desconto (campo real da coleção). `desconto_itens` NÃO existe —
     // PocketBase descartava em silêncio e a mãe nascia sem desconto.
-    valor_desconto:
-      (defaultTipo === 'produto' ? descMateriais : descServicos) > 0
+    // Desconto TOTAL da proposta no cabeçalho (materiais + serviços). Em
+    // bipartida, cada NOTA leva só o desconto do SEU bloco (NF-e: descMateriais;
+    // NFS-e: descServAplic da filha) — o excedente aqui nunca vai para a NF-e.
+    valor_desconto: isBipartida
+      ? Math.round((descMateriais + descServicos) * 100) / 100
+      : (defaultTipo === 'produto' ? descMateriais : descServicos) > 0
         ? defaultTipo === 'produto'
           ? descMateriais
           : descServicos
         : 0,
-    status_produto: defaultTipo === 'produto' ? 'Pendente' : undefined,
-    status_servico: defaultTipo === 'servico' ? 'Pendente' : undefined,
+    status_produto: defaultTipo === 'produto' || isBipartida ? 'Pendente' : undefined,
+    status_servico: defaultTipo === 'servico' || isBipartida ? 'Pendente' : undefined,
     custo_total: 0,
     margem: 100,
     provedor: 'manual',
-    link_proposta: proposal.id,
-    link_orcamento: proposal.orcamento_origem || null,
     nota_divisao: isBipartida
-      ? 'desdobrada_produto'
+      ? 'mae'
       : defaultTipo === 'produto'
         ? 'desdobrada_produto'
         : 'desdobrada_servico',
+    link_proposta: proposal.id,
+    link_orcamento: proposal.orcamento_origem || null,
     tipo_documento_financeiro: 'fatura_mae',
     financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
     observacoes:
@@ -555,8 +564,11 @@ export async function generateInstallmentsAfterEmission(params: {
   // isso gerava recebível de "Serviços (NFS-e)" com materiais+serviços somados. Nesses casos o
   // vencimento do componente NÃO é gerado e o resultado sinaliza a pendência para revisão manual
   // (sem recálculo automático de valores — faturamento a partir de OS é somente leitura).
-  const faturaBipartida =
-    (Number(invoice.valor_produtos) || 0) > 0 && (Number(invoice.valor_servicos) || 0) > 0
+  // Bipartida REAL (mãe desdobrada CON-023): nota_divisao = 'mae' (fix valores 436/26).
+  // O fallback por "valor_produtos > 0 && valor_servicos > 0" já não engana mais:
+  // a mãe bipartida nasce com AMBOS os lados preenchidos (v0.0.1147), e o
+  // fallback antigo contava RECEBÍVEL como bipartida (não é — é componente único).
+  const faturaBipartida = (invoice as any).nota_divisao === 'mae'
   const avisosRevisao: string[] = []
 
   // Determinar estrutura de datas de vencimento sincronizadas por condição de pagamento
