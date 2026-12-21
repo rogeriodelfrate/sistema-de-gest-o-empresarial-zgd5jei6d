@@ -148,6 +148,26 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
   const [generatingCarta, setGeneratingCarta] = useState(false)
 
+  // Cancelamento consolidado da REC (v0.0.1132): rota POST /backend/v1/faturas/{id}/cancelar-rec
+  const [recCancelModalOpen, setRecCancelModalOpen] = useState(false)
+  const [recCancelReason, setRecCancelReason] = useState('')
+  const [recCanceling, setRecCanceling] = useState(false)
+
+  // Mesma detecção de mãe bipartida do loadRelated (nota_divisao / fatura_mae / produtos+serviços)
+  const isFaturaMaeRec = useMemo(() => {
+    if (!invoice) return false
+    return (
+      invoice.nota_divisao === 'mae' ||
+      invoice.tipo_documento_financeiro === 'fatura_mae' ||
+      (Boolean(invoice.valor_produtos && invoice.valor_produtos > 0) &&
+        Boolean(invoice.valor_servicos && invoice.valor_servicos > 0))
+    )
+  }, [invoice])
+  const recJaCancelada =
+    String(invoice?.status || '')
+      .trim()
+      .toLowerCase() === 'cancelada'
+
   const handleDownloadCarta = async () => {
     if (!invoice) return
     setGeneratingCarta(true)
@@ -713,6 +733,63 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       })
     } finally {
       setCanceling(false)
+    }
+  }
+
+  // Cancelamento consolidado da REC (mãe bipartida): cancela as notas vinculadas
+  // no provedor (idempotente), inativa os recebíveis abertos e marca a REC como
+  // 'Cancelada' — nada é apagado. Lógica toda no hook route_rec_cancelar.js.
+  const handleConfirmRecCancel = async () => {
+    if (!invoice) return
+    if (recCancelReason.trim().length < 15) {
+      toast({
+        title: 'Justificativa insuficiente',
+        description: 'Informe no mínimo 15 caracteres (exigência fiscal).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setRecCanceling(true)
+    try {
+      const res = await pb.send(
+        `/backend/v1/faturas/${encodeURIComponent(invoice.id)}/cancelar-rec`,
+        {
+          method: 'POST',
+          body: { justificativa: recCancelReason.trim() },
+          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
+          headers: {
+            Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
+          },
+        },
+      )
+
+      if (res && res.ok) {
+        toast({
+          title: 'REC cancelada!',
+          description:
+            res.message ||
+            'Notas vinculadas canceladas no provedor e recebíveis abertos inativados. Nada foi apagado.',
+        })
+        setRecCancelModalOpen(false)
+        if (onInvoiceUpdated) onInvoiceUpdated()
+        onOpenChange(false)
+      } else {
+        throw new Error(res?.error || 'Erro no cancelamento consolidado da REC.')
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao cancelar a REC',
+        description:
+          err?.response?.error ||
+          err?.response?.data?.error ||
+          err?.data?.error ||
+          err?.message ||
+          'Falha na comunicação com o servidor fiscal.',
+        variant: 'destructive',
+      })
+    } finally {
+      setRecCanceling(false)
     }
   }
 
@@ -1708,6 +1785,21 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
               <span>Total de notas mapeadas: {deduplicatedAttempts.length}</span>
             </div>
             <div className="flex items-center gap-2">
+              {isFaturaMaeRec && !recJaCancelada && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setRecCancelReason('')
+                    setRecCancelModalOpen(true)
+                  }}
+                  className="h-8 px-2.5 text-xs font-semibold border-rose-300 text-rose-800 bg-rose-50 hover:bg-rose-100"
+                  title="Cancelar a REC inteira: notas vinculadas no provedor fiscal + recebíveis abertos inativados (nada é apagado)"
+                >
+                  <Ban className="h-3.5 w-3.5 mr-1 text-rose-600" />
+                  <span>Cancelar REC</span>
+                </Button>
+              )}
               {isCartaIsencaoApplicable(invoice) && (
                 <Button
                   size="sm"
@@ -1797,6 +1889,93 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                 </>
               ) : (
                 'Confirmar Cancelamento'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Confirmação do Cancelamento Consolidado da REC (v0.0.1132) */}
+      <Dialog
+        open={recCancelModalOpen && Boolean(invoice)}
+        onOpenChange={(open) => !open && setRecCancelModalOpen(false)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-rose-700">
+              <Ban className="h-5 w-5 text-rose-600" />
+              Cancelar REC {invoice?.numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Cancelamento consolidado no nível da fatura: as notas vinculadas (NF-e e/ou NFS-e, da
+              REC e de suas filhas) serão canceladas na Focus NFe e os recebíveis abertos serão
+              inativados.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded text-rose-900 text-[11px] space-y-1">
+              <p className="font-bold">O que acontecerá:</p>
+              <ul className="list-disc list-inside space-y-0.5">
+                <li>
+                  Notas vinculadas canceladas no provedor fiscal (idempotente — já canceladas são
+                  puladas);
+                </li>
+                <li>
+                  Recebíveis/parcelas abertos da REC ficam INATIVOS (status "Cancelada") — sem
+                  cobrança duplicada;
+                </li>
+                <li>A REC e suas filhas ficam com status "Cancelada" na listagem;</li>
+                <li>
+                  <strong>NADA é apagado</strong> — todo o histórico é preservado.
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">
+                Justificativa do cancelamento (mínimo 15 caracteres) *
+              </label>
+              <Input
+                placeholder="Ex: Cancelamento solicitado pelo tomador devido a ajuste contratual"
+                value={recCancelReason}
+                onChange={(e) => setRecCancelReason(e.target.value)}
+                className="h-9 text-xs"
+              />
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Mínimo de 15 caracteres exigido pelo fisco</span>
+                <span
+                  className={
+                    recCancelReason.length < 15
+                      ? 'text-amber-600 font-semibold'
+                      : 'text-emerald-600 font-semibold'
+                  }
+                >
+                  {recCancelReason.length}/15+
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              disabled={recCanceling}
+              onClick={() => setRecCancelModalOpen(false)}
+            >
+              Voltar
+            </Button>
+            <Button
+              className="bg-rose-700 hover:bg-rose-800 text-white font-semibold"
+              disabled={recCanceling || recCancelReason.trim().length < 15}
+              onClick={handleConfirmRecCancel}
+            >
+              {recCanceling ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> Cancelando REC...
+                </>
+              ) : (
+                'Confirmar Cancelamento da REC'
               )}
             </Button>
           </DialogFooter>
