@@ -92,18 +92,47 @@ export function PreviaConferenciaNotaModal({
   const [itens, setItens] = useState<any[]>([])
   const [carregandoItens, setCarregandoItens] = useState(false)
   const [emitindo, setEmitindo] = useState(false)
+  // Fatura-FONTE da prévia: para NFS-e de fatura bipartida, a filha de serviços
+  // (fatura_pai + nota_divisao='desdobrada_servico') — nunca a mãe de materiais.
+  const [faturaNota, setFaturaNota] = useState<InvoiceModel | null>(null)
 
-  // Carrega os itens da fatura DIRETO DO BANCO — a MESMA fonte de cálculo que o
-  // backend (route_provider_emit) usa na emissão (invoice_items por fatura).
-  // Somente leitura; falha silenciosa mostra totais da fatura como fallback.
+  // RESOLUÇÃO DA FATURA-FONTE (fix REC-161-SRV): fatura bipartida — a NFS-e de
+  // serviços é a FILHA (fatura_pai + nota_divisao='desdobrada_servico'), não a
+  // mãe. A prévia deve ler itens/valores da fatura que o backend de fato emite
+  // (a filha de serviços), nunca os materiais da mãe. Fatura sem filha de
+  // serviços (ou já sendo a filha): segue exatamente como antes.
+  useEffect(() => {
+    if (!open || !invoice?.id || targetTipo !== 'servico') {
+      setFaturaNota(null)
+      return
+    }
+    let cancelled = false
+    pb.collection('invoices')
+      .getFirstListItem(`fatura_pai = "${invoice.id}" && nota_divisao = "desdobrada_servico"`)
+      .then((filha: any) => {
+        if (!cancelled) setFaturaNota(filha as InvoiceModel)
+      })
+      .catch(() => {
+        if (!cancelled) setFaturaNota(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, invoice?.id, targetTipo])
+
+  // Carrega os itens da fatura-FONTE DIRETO DO BANCO — a MESMA fonte de cálculo
+  // que o backend (route_provider_emit) usa na emissão (invoice_items por
+  // fatura). Somente leitura; falha silenciosa mostra totais da fatura como
+  // fallback.
   useEffect(() => {
     if (!open || !invoice?.id) return
+    const fonte = faturaNota || invoice
     let cancelled = false
     setCarregandoItens(true)
     setItens([])
     pb.collection('invoice_items')
       .getFullList({
-        filter: `fatura = "${invoice.id}"`,
+        filter: `fatura = "${fonte.id}"`,
         sort: 'created',
         $autoCancel: false,
       })
@@ -119,7 +148,7 @@ export function PreviaConferenciaNotaModal({
     return () => {
       cancelled = true
     }
-  }, [open, invoice?.id])
+  }, [open, invoice?.id, faturaNota])
 
   useEffect(() => {
     if (open) setEmitindo(false)
@@ -186,11 +215,12 @@ export function PreviaConferenciaNotaModal({
   const totalItens = useMemo(() => itensDaNota.reduce((acc, i) => acc + i.total, 0), [itensDaNota])
 
   const totalFallback = useMemo(() => {
-    if (!invoice) return 0
-    if (targetTipo === 'produto') return Number(invoice.valor_produtos || 0)
-    if (targetTipo === 'servico') return Number(invoice.valor_servicos || 0)
-    return Number(invoice.valor || 0)
-  }, [invoice, targetTipo])
+    const fonte = faturaNota || invoice
+    if (!fonte) return 0
+    if (targetTipo === 'produto') return Number(fonte.valor_produtos || 0)
+    if (targetTipo === 'servico') return Number(fonte.valor_servicos || 0)
+    return Number(fonte.valor || 0)
+  }, [invoice, faturaNota, targetTipo])
 
   const valorTotal = totalItens > 0 ? totalItens : totalFallback
 
@@ -204,9 +234,9 @@ export function PreviaConferenciaNotaModal({
   // desconto incondicionado + ISS sobre o líquido na NFS-e). NADA é recalculado
   // da proposta. Fatura sem desconto (0/vazio): nenhuma linha nova aparece.
   const descontoCabecalho = useMemo(() => {
-    const d = Number((invoice as any)?.valor_desconto ?? 0)
+    const d = Number(((faturaNota || invoice) as any)?.valor_desconto ?? 0)
     return Number.isFinite(d) && d > 0 ? Math.round(d * 100) / 100 : 0
-  }, [invoice])
+  }, [invoice, faturaNota])
 
   // Rateio do desconto entre os LADOS da fatura (NF-e materiais x NFS-e
   // serviços), espelhando __ratearDescontoCabecalhoGrupos do backend: fração
@@ -277,9 +307,9 @@ export function PreviaConferenciaNotaModal({
             Prévia de Conferência — {tituloTipo}
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
-            Fatura <strong>{invoice?.numero || '—'}</strong>. Confira abaixo EXATAMENTE o que será
-            enviado ao provedor fiscal. <strong>Nada é gravado nem transmitido</strong> até você
-            clicar em "Confirmar e Emitir".
+            Fatura <strong>{(faturaNota || invoice)?.numero || '—'}</strong>. Confira abaixo
+            EXATAMENTE o que será enviado ao provedor fiscal.{' '}
+            <strong>Nada é gravado nem transmitido</strong> até você clicar em "Confirmar e Emitir".
           </DialogDescription>
         </DialogHeader>
 
