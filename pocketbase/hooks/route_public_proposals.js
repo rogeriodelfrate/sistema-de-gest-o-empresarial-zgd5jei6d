@@ -1673,9 +1673,12 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       maeInv.set('cliente', clienteId)
       maeInv.set('tipo', defaultTipo)
       maeInv.set('data_emissao', todayDate)
-      // Mãe mista é a NF-e de materiais: a nota_divisao de desdobramento de
-      // produto é dela (a filha NFS-e criada abaixo recebe 'desdobrada_servico').
-      if (isMista) maeInv.set('nota_divisao', 'desdobrada_produto')
+      // Mãe mista (fix 436/26): nota_divisao='mae' — a mãe bipartida nasce com o
+      // VALOR COMPLETO da proposta (valor=valorTotal) e os dois lados em
+      // valor_produtos/valor_servicos (as duas notas "na frente": NF-e de
+      // materiais + filha NFS-e 'desdobrada_servico' criada abaixo). Igual ao
+      // modelo do aceite frontend (financialReceivablesService, v0.0.1147).
+      if (isMista) maeInv.set('nota_divisao', 'mae')
       // SEM vencimento prévio
       maeInv.set('status', 'Rascunho')
       maeInv.set('valor', valorTotal)
