@@ -22,7 +22,7 @@
 //    desdobramento bipartido (fatura_pai ∈ {REC, filhas}, tipo_documento_financeiro =
 //    'recebivel', status != 'Paga') — são INATIVADOS com status='Cancelada' — nada é
 //    deletado, o registro permanece com a marcação e o histórico;
-//    (Causa raiz v0.0.1140: a busca antiga só olhava fatura_pai = REC; numa fatura
+//    (Causa raiz v0.0.1142: a busca antiga só olhava fatura_pai = REC; numa fatura
 //    bipartida os recebíveis do lado serviços pendem da FILHA, e ficavam abertos.)
 // 6. Histórico preservado: tudo vai por unshift em historico_status
 //    (JSON.stringify — campos json recebem string, nunca objeto cru) e a
