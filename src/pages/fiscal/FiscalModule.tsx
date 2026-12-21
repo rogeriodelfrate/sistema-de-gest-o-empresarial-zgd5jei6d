@@ -17,6 +17,14 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
@@ -59,6 +67,8 @@ export default function FiscalModule() {
   const [saving, setSaving] = useState(false)
   const [testingConnection, setTestingConnection] = useState(false)
   const [emittingId, setEmittingId] = useState<string | null>(null)
+  // v0.0.1126 — modal de confirmação de ajuste manual deliberado da numeração de DPS
+  const [confirmAjusteOpen, setConfirmAjusteOpen] = useState(false)
 
   const { toast } = useToast()
 
@@ -196,34 +206,36 @@ export default function FiscalModule() {
     loadData()
   }, [])
 
-  const handleSaveSettings = async (e?: React.FormEvent) => {
+  // v0.0.1126 — confirmadoAjuste: true quando o usuário confirmou no modal que o
+  // Próximo DPS menor que o Último autorizado é um ajuste manual DELIBERADO
+  // (ex.: reinício da numeração após faixa duvidosa no provedor). Sem confirmação,
+  // abre o modal em vez de salvar; recusa = nada é gravado.
+  const handleSaveSettings = async (e?: React.FormEvent, confirmadoAjuste = false) => {
     if (e) e.preventDefault()
 
-    // v0.0.1125 — coerência da numeração de DPS (NFS-e): o Próximo DPS a emitir
-    // nunca pode ficar abaixo do Último DPS já autorizado (geraria reuso de número
-    // já chancelado). Bloqueia o salvamento com mensagem clara.
     const proximo = Number(formData.proximo_numero_nfse) || 0
     const ultimoAutorizado = Number(formData.ultimo_numero_nfse_autorizado) || 0
-    if (ultimoAutorizado > 0 && proximo < ultimoAutorizado) {
-      toast({
-        title: 'Numeração de DPS inconsistente — salvamento bloqueado',
-        description: `Próximo DPS (${proximo}) não pode ser menor que o Último DPS autorizado (${ultimoAutorizado}). Ajuste o Próximo DPS para um valor maior ou igual ao último autorizado.`,
-        variant: 'destructive',
-      })
+    if (ultimoAutorizado > 0 && proximo < ultimoAutorizado && !confirmadoAjuste) {
+      // Não bloqueia: abre modal de confirmação do ajuste manual deliberado.
+      setConfirmAjusteOpen(true)
       return
     }
 
     // v0.0.1125 — ajuste manual da numeração: quando o Próximo DPS salvo difere do
-    // valor carregado do registro, marca o ajuste (bool + data/hora) em
-    // fiscal_settings. A guarda backend (lib_numeracao_guard.js, v0.0.1124) protege
-    // por comparação de valores — este registro é a trilha do ajuste manual.
+    // valor carregado do registro (ou o ajuste menor foi confirmado no modal),
+    // marca o ajuste (bool + data/hora) em fiscal_settings. A guarda backend
+    // (lib_numeracao_guard.js, v0.0.1124) protege por comparação de valores —
+    // este registro é a trilha do ajuste manual.
     const proximoOriginal = Number(settings?.proximo_numero_nfse ?? formData.proximo_numero_nfse)
-    const houveAjusteManual = proximo !== proximoOriginal
+    const alterouProximo = proximo !== proximoOriginal
+    const houveAjusteManual = confirmadoAjuste || alterouProximo
     const payload: Record<string, any> = {
       ...formData,
       numeracao_ajuste_manual: houveAjusteManual ? true : Boolean(formData.numeracao_ajuste_manual),
       numeracao_ajuste_manual_em: houveAjusteManual
-        ? new Date().toISOString()
+        ? alterouProximo
+          ? new Date().toISOString()
+          : formData.numeracao_ajuste_manual_em || new Date().toISOString()
         : formData.numeracao_ajuste_manual_em || '',
     }
 
@@ -238,6 +250,7 @@ export default function FiscalModule() {
         })
       }
       toast({ title: 'Configurações fiscais salvas com sucesso!' })
+      setConfirmAjusteOpen(false)
       loadData()
     } catch (err: any) {
       toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
@@ -1296,6 +1309,63 @@ export default function FiscalModule() {
           </CardContent>
         </Card>
       </form>
+
+      {/* v0.0.1126 — Modal de confirmação de ajuste manual deliberado da numeração
+          de DPS: Próximo DPS menor que o Último autorizado pode colidir com número
+          já chancelado no provedor; o usuário decide consciente. Recusar = nada salva. */}
+      <Dialog
+        open={confirmAjusteOpen}
+        onOpenChange={(open) => !open && setConfirmAjusteOpen(false)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm font-bold text-amber-900">
+              <AlertTriangle className="h-4 w-4 text-amber-600" />
+              Ajuste manual de numeração de DPS — confirmar?
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 space-y-2 pt-1">
+              <span className="block">
+                Próximo DPS (
+                <strong className="font-mono">{Number(formData.proximo_numero_nfse) || 0}</strong>)
+                é menor que o Último DPS autorizado (
+                <strong className="font-mono">
+                  {Number(formData.ultimo_numero_nfse_autorizado) || 0}
+                </strong>
+                ).
+              </span>
+              <span className="block">
+                Isso caracteriza um ajuste manual deliberado da numeração (ex.: reinício após faixa
+                duvidosa no provedor) e pode <strong>colidir com número já autorizado</strong> no
+                Ambiente Nacional. As automações do sistema não reduzirão este valor (guarda
+                backend), e a marca "Ajuste manual" com data/hora será registrada.
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => setConfirmAjusteOpen(false)}
+            >
+              Cancelar (não salvar)
+            </Button>
+            <Button
+              type="button"
+              disabled={saving}
+              onClick={() => handleSaveSettings(undefined, true)}
+              className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium"
+            >
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+              ) : (
+                <Save className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              Confirmar e salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Lista de Faturas em Rascunho Prontas para Emissão */}
       <Card className="border-slate-200 shadow-sm">
