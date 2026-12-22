@@ -1331,24 +1331,12 @@ export default function InvoicesList({
     return Math.round((cheio - desc) * 100) / 100
   }
 
-  // Líquido de um bloco NA PRÓPRIA mãe (v0.0.1117). Mãe que segura os DOIS
-  // lados: rateio proporcional ao cheio com resíduo no lado serviços (espelho
-  // de __ratearDescontoCabecalhoGrupos do backend). Lado único: desconto
-  // inteiro no lado existente. Sem desconto: devolve o cheio.
+  // Valor de um bloco NA PRÓPRIA mãe bipartida. Os blocos (valor_produtos /
+  // valor_servicos) SÃO os valores finais das notas, já líquidos (descontos e
+  // frete embutidos). O valor_desconto do cabeçalho é apenas informativo:
+  // subtraí-lo de novo aqui duplicava o desconto (v0.0.1150). Líquido do bloco = o próprio bloco.
   const liquidoBlocoMae = (inv: InvoiceModel, bloco: 'produto' | 'servico'): number => {
-    const cheio = (bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos) || 0
-    if (!(cheio > 0)) return 0
-    const d = Number((inv as any).valor_desconto ?? 0)
-    if (!(Number.isFinite(d) && d > 0)) return cheio
-    const outro = (bloco === 'produto' ? inv.valor_servicos : inv.valor_produtos) || 0
-    let desc: number
-    if (outro > 0) {
-      const descEste = Math.round(((d * cheio) / (cheio + outro)) * 100) / 100
-      desc = bloco === 'produto' ? descEste : Math.round((d - descEste) * 100) / 100
-    } else {
-      desc = d
-    }
-    return liquidoComDesconto(cheio, desc)
+    return (bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos) || 0
   }
 
   const getSplitBlockStatus = (inv: InvoiceModel, bloco: 'produto' | 'servico') => {
@@ -1432,12 +1420,15 @@ export default function InvoicesList({
   // invoices.valor_desconto do próprio registro. Fonte única: campo gravado —
   // nunca recalculado da proposta. Sem desconto: liquido === cheio.
   const baseBaixa = (inv: InvoiceModel): { cheio: number; liquido: number } => {
+    // Mãe bipartida: os blocos já são líquidos — o devido é a soma dos blocos
+    // e o desconto do cabeçalho NÃO é subtraído de novo (v0.0.1150).
     if (isBipartidaMae(inv)) {
       const p = getSplitBlockStatus(inv, 'produto')
       const s = getSplitBlockStatus(inv, 'servico')
-      const cheio = Math.round(((p?.valor ?? 0) + (s?.valor ?? 0)) * 100) / 100
       const liquido = Math.round(((p?.valorLiquido ?? 0) + (s?.valorLiquido ?? 0)) * 100) / 100
-      if (cheio > 0) return { cheio, liquido }
+      if (liquido > 0) return { cheio: liquido, liquido }
+      const total = Math.round((inv.valor || 0) * 100) / 100
+      return { cheio: total, liquido: total }
     }
     const cheio = Math.round((inv.valor || 0) * 100) / 100
     return { cheio, liquido: liquidoComDesconto(cheio, (inv as any).valor_desconto) }
@@ -2794,7 +2785,14 @@ export default function InvoicesList({
                         <div>{formatCurrency(inv.valor)}</div>
                         {/* Desconto gravado no cabeçalho da fatura (fonte de verdade) —
                             exibição pura, sem recálculo: cheio − valor_desconto = líquido */}
-                        {(inv.valor_desconto ?? 0) > 0 && (
+                        {/* Mãe bipartida: o valor já é o líquido dos blocos — o desconto
+                            do cabeçalho é só informativo, nunca subtraído de novo. */}
+                        {isBipartidaMae(inv) && (inv.valor_desconto ?? 0) > 0 && (
+                          <div className="text-[10px] font-normal mt-0.5 text-rose-600">
+                            Descontos já aplicados: {formatCurrency(inv.valor_desconto)}
+                          </div>
+                        )}
+                        {!isBipartidaMae(inv) && (inv.valor_desconto ?? 0) > 0 && (
                           <div
                             className="text-[10px] font-normal mt-0.5 space-y-0.5"
                             title={`Valor cheio ${formatCurrency(inv.valor)} − desconto ${formatCurrency(inv.valor_desconto)} = líquido ${formatCurrency((inv.valor || 0) - (inv.valor_desconto || 0))}`}
@@ -4197,19 +4195,14 @@ export default function InvoicesList({
                                       title="Quitar ambos os blocos simultaneamente com seleção de carteira"
                                     >
                                       {(() => {
-                                        const cheioTot =
-                                          Math.round(
-                                            ((pInf?.valor ?? 0) + (sInf?.valor ?? 0)) * 100,
-                                          ) / 100
+                                        // Blocos já são líquidos: soma dos valores dos blocos
                                         const liqTot =
                                           Math.round(
                                             ((pInf?.valorLiquido ?? 0) +
                                               (sInf?.valorLiquido ?? 0)) *
                                               100,
                                           ) / 100
-                                        return liqTot !== cheioTot
-                                          ? `Quitar Ambos de uma vez (líquido: ${formatCurrency(liqTot)})`
-                                          : 'Quitar Ambos de uma vez'
+                                        return `Quitar Ambos de uma vez (líquido: ${formatCurrency(liqTot)})`
                                       })()}
                                     </button>
                                   )}
