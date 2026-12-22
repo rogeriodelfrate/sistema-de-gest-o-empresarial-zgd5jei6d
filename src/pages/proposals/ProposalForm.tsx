@@ -3380,6 +3380,9 @@ export default function ProposalForm() {
                             <SelectItem value="4x">4 parcelas (a cada 30 dias)</SelectItem>
                             <SelectItem value="5x">5 parcelas (a cada 30 dias)</SelectItem>
                             <SelectItem value="6x">6 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="7x">7 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="8x">8 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="9x">9 parcelas (a cada 30 dias)</SelectItem>
                             <SelectItem value="10x">10 parcelas (a cada 30 dias)</SelectItem>
                             <SelectItem value="12x">12 parcelas (a cada 30 dias)</SelectItem>
                           </SelectContent>
@@ -3460,6 +3463,10 @@ export default function ProposalForm() {
                                 <SelectItem value="4x">4 parcelas</SelectItem>
                                 <SelectItem value="5x">5 parcelas</SelectItem>
                                 <SelectItem value="6x">6 parcelas</SelectItem>
+                                <SelectItem value="7x">7 parcelas</SelectItem>
+                                <SelectItem value="8x">8 parcelas</SelectItem>
+                                <SelectItem value="9x">9 parcelas</SelectItem>
+                                <SelectItem value="10x">10 parcelas</SelectItem>
                               </SelectContent>
                             </Select>
                           </div>
