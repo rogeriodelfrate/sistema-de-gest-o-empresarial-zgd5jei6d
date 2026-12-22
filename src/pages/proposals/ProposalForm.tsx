@@ -32,6 +32,11 @@ import { ProposalDiscountsDialog } from '@/components/proposals/ProposalDiscount
 import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import { resolveParcelasJsonForProposal } from '@/lib/proposalParcelas'
 import {
+  buildParcelasConditionsKey,
+  gerarParcelasDaCondicao,
+  type ConditionsSnapshot,
+} from '@/lib/proposalParcelasAuto'
+import {
   saveProposalVersionSnapshot,
   createProposalVariation,
   listProposalVersions,
@@ -532,6 +537,14 @@ export default function ProposalForm() {
               orcamento_origem: rec.orcamento_origem || '',
             }
             setFormData(initialForm)
+            // Sincroniza os refs do quadro de parcelas com o registro carregado
+            // para que a abertura NÃO regenere/esvazie o quadro do banco.
+            parcelasCondRef.current = buildParcelasConditionsKey({
+              formaPagamentoTipo: initialForm.forma_pagamento_tipo,
+              formaPagamentoDetalhe: initialForm.forma_pagamento_detalhe,
+              dataBase: initialForm.data,
+            })
+            parcelasTemLinhasRef.current = initialForm.parcelas_json?.length > 0
 
             // Carregar itens do orçamento vinculado se houver
             let loadedEnvs: FormEnvironment[] = []
@@ -615,6 +628,13 @@ export default function ProposalForm() {
               contraproposta_json: null as any,
             }
             setFormData(fallbackForm)
+            // Sincroniza os refs do quadro de parcelas com o orçamento carregado
+            parcelasCondRef.current = buildParcelasConditionsKey({
+              formaPagamentoTipo: fallbackForm.forma_pagamento_tipo,
+              formaPagamentoDetalhe: fallbackForm.forma_pagamento_detalhe,
+              dataBase: fallbackForm.data,
+            })
+            parcelasTemLinhasRef.current = fallbackForm.parcelas_json?.length > 0
             const loadedEnvs = await loadQuoteItems(q.id)
             setInitialSnapshot(JSON.stringify({ form: fallbackForm, envs: loadedEnvs }))
           }
@@ -1151,6 +1171,48 @@ export default function ProposalForm() {
     formData.desconto_materiais_tipo,
     formData.frete,
   ])
+
+  // ============================================================================
+  // Regeneração automática do quadro "Cronograma / Tabela de Parcelas":
+  // quando a condição comercial (forma de pagamento, nº de parcelas, percentual
+  // do sinal) muda, o quadro é regenerado por inteiro a partir da condição
+  // (requisito: a mudança da condição PREVALECE sobre edições manuais antigas).
+  // O valor total vem do summary (memo) e a data base é a data da proposta.
+  // Os refs são sincronizados nos caminhos de CARREGAmento da proposta
+  // (initialForm / fallbackForm) para que o quadro carregado do registro NÃO
+  // seja regenerado/esvaziado na abertura do formulário. Mudança isolada: não
+  // toca nos selects da condição, nos cálculos da proposta, no PDF nem na
+  // emissão fiscal.
+  // ============================================================================
+  const parcelasCondRef = useRef<string>('')
+  const parcelasTemLinhasRef = useRef<boolean>(false)
+
+  useEffect(() => {
+    const snap: ConditionsSnapshot = {
+      formaPagamentoTipo: formData.forma_pagamento_tipo,
+      formaPagamentoDetalhe: formData.forma_pagamento_detalhe,
+      dataBase: formData.data,
+    }
+    const novaChave = buildParcelasConditionsKey(snap)
+    const quadroTemLinhas = (formData.parcelas_json?.length || 0) > 0
+    const mudouCondicao = parcelasCondRef.current !== '' && novaChave !== parcelasCondRef.current
+
+    parcelasCondRef.current = novaChave
+    parcelasTemLinhasRef.current = quadroTemLinhas
+
+    if (!mudouCondicao) return
+
+    // Condição sem parcelamento legível (À Vista, Faturado, Locação):
+    // esvazia o quadro — não faz sentido manter parcelas de outra condição.
+    const novasParcelas = gerarParcelasDaCondicao({
+      formaPagamentoTipo: formData.forma_pagamento_tipo,
+      formaPagamentoDetalhe: formData.forma_pagamento_detalhe,
+      valorTotal: summary.totalGeral,
+      dataBase: formData.data,
+    })
+
+    setFormData((prev) => ({ ...prev, parcelas_json: novasParcelas }))
+  }, [formData, summary.totalGeral])
 
   // Flatten items for preview layout
   const flatItemsForPreview = useMemo(() => {
