@@ -1,18 +1,22 @@
 /**
- * Prévia de Conferência da Nota Fiscal (client-side, v0.0.927).
+ * ESPELHO COMPLETO DA NOTA FISCAL (v0.0.1154).
  *
- * Modal de PRÉVIA que aparece sempre ANTES de qualquer emissão (NFS-e, NF-e,
- * fluxo bipartida de 2 passos e substitutiva). Mostra fielmente o que será
- * enviado ao Focus: emitente, tomador, itens/serviços, totais, tributos
- * (CSOSN/alíquotas), NCM/CFOP e — para substitutiva — a referência à nota
- * substituída. 100% visualização: NENHUMA chamada de backend, NENHUMA gravação.
- * 'Voltar para corrigir' apenas fecha; 'Confirmar e Emitir' chama o callback
- * do chamador, que executa a emissão exatamente como hoje.
+ * Substitui a prévia-simples: em vez de recalcular nada na tela, o espelho
+ * EXIBE o payload real montado no backend — mesma fonte que a emissão usa.
+ * Antes de abrir, o modal consulta POST /backend/v1/fiscal/espelho (novo
+ * endpoint ONLY-PREVIEW do route_provider_emit) com mode:'espelho', que
+ * roda a MESMA montagem de payload da emissão (bipartida, desconto por item,
+ * grupos LC 116) e DEVOLVE o payload sem transmitir nada.
  *
- * A prévia é gerada dos MESMOS dados que o chamador usa (invoice + itens
- * carregados do banco na fonte), para ser uma conferência real, não maquete.
+ * Layout por seções colapsáveis como a nota real (DANFE / NFS-e nacional):
+ * Emitente, Destinatário/Tomador, Dados da nota, Itens (com NCM/CFOP/CST),
+ * Totais, Duplicatas/parcelas, Informações complementares.
+ *
+ * GATE: a transmissão SÓ acontece quando o usuário clica "Aprovar e Emitir"
+ * aqui dentro (chama onConfirmarEmitir — o fluxo existente, inalterado).
+ * "Voltar/Corrigir" fecha sem emitir.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -22,24 +26,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Loader2, Eye, AlertTriangle, Building2, User, Package, Wrench } from 'lucide-react'
+import { Loader2, Eye, AlertTriangle, ShieldCheck } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import type { InvoiceModel } from '@/types/erp'
-import { formatCurrency, formatCPFCNPJ } from '@/lib/formatters'
+import { formatCurrency } from '@/lib/formatters'
+import {
+  EspelhoSecao,
+  EspelhoCampo,
+  EspelhoGrid,
+  EspelhoLinha,
+  EspelhoItemNfe,
+  EspelhoItemNfse,
+} from './EspelhoNotaMirror'
 
 export type PreviaTargetTipo = 'produto' | 'servico' | 'ambos' | 'substitutiva'
-
-export interface PreviaItem {
-  descricao: string
-  quantidade: number
-  valorUnitario: number
-  total: number
-  ncm?: string
-  cfop?: string
-  csosn?: string
-  codigoMunicipal?: string
-}
 
 export interface PreviaConferenciaNotaModalProps {
   open: boolean
@@ -54,31 +54,34 @@ export interface PreviaConferenciaNotaModalProps {
   discriminacaoSubstitutiva?: string
 }
 
-interface EmitenteInfo {
-  razaoSocial: string
-  cnpj: string
-  ie: string
-  im: string
-  regime: string
+/* eslint-disable @typescript-eslint/no-explicit-any */
+interface EspelhoNota {
+  tipo: 'nfe' | 'nfse'
+  titulo: string
+  natureza_operacao?: string
+  dadosNota: Record<string, any>
+  emitente: Record<string, any>
+  destinatario: Record<string, any>
+  itens: any[]
+  totais: Record<string, any>
+  cobranca?: Record<string, any>
+  informacoes?: Record<string, any>
 }
 
-function carregarEmitente(inv: InvoiceModel | null): EmitenteInfo {
-  const cs = (inv as any)?.expand?.company_settings || null
-  const campo = (v: unknown) =>
-    v !== undefined && v !== null && String(v).trim() !== '' ? String(v) : '—'
-  return {
-    razaoSocial: campo(cs?.empresa_razao_social ?? (inv as any)?.empresa_razao_social),
-    cnpj: campo(cs?.empresa_cnpj ?? (inv as any)?.empresa_cnpj),
-    ie: campo(cs?.empresa_ie ?? (inv as any)?.empresa_ie),
-    im: campo(cs?.empresa_im ?? (inv as any)?.empresa_im),
-    regime: campo(cs?.regime_tributario ?? (inv as any)?.regime_tributario),
-  }
+interface EspelhoResponse {
+  ok: boolean
+  fatura_numero?: string
+  notas?: EspelhoNota[]
+  resumo?: Record<string, any>
+  error?: string
 }
 
-function maskCnpjCpf(doc: string): string {
-  if (!doc || doc === '—') return '—'
-  return formatCPFCNPJ(doc) || doc || '—'
+const fmt = (v: any): string => {
+  const n = Number(v)
+  return Number.isFinite(n) ? formatCurrency(n) : '—'
 }
+const txt = (v: any): string =>
+  v === undefined || v === null || String(v).trim() === '' ? '—' : String(v)
 
 export function PreviaConferenciaNotaModal({
   open,
@@ -89,196 +92,68 @@ export function PreviaConferenciaNotaModal({
   referenciaSubstituida,
   discriminacaoSubstitutiva,
 }: PreviaConferenciaNotaModalProps) {
-  const [itens, setItens] = useState<any[]>([])
-  const [carregandoItens, setCarregandoItens] = useState(false)
+  const [carregando, setCarregando] = useState(false)
   const [emitindo, setEmitindo] = useState(false)
-  // Fatura-FONTE da prévia: para NFS-e de fatura bipartida, a filha de serviços
-  // (fatura_pai + nota_divisao='desdobrada_servico') — nunca a mãe de materiais.
-  const [faturaNota, setFaturaNota] = useState<InvoiceModel | null>(null)
-
-  // RESOLUÇÃO DA FATURA-FONTE (fix REC-161-SRV): fatura bipartida — a NFS-e de
-  // serviços é a FILHA (fatura_pai + nota_divisao='desdobrada_servico'), não a
-  // mãe. A prévia deve ler itens/valores da fatura que o backend de fato emite
-  // (a filha de serviços), nunca os materiais da mãe. Fatura sem filha de
-  // serviços (ou já sendo a filha): segue exatamente como antes.
-  useEffect(() => {
-    if (!open || !invoice?.id || targetTipo !== 'servico') {
-      setFaturaNota(null)
-      return
-    }
-    let cancelled = false
-    pb.collection('invoices')
-      .getFirstListItem(`fatura_pai = "${invoice.id}" && nota_divisao = "desdobrada_servico"`)
-      .then((filha: any) => {
-        if (!cancelled) setFaturaNota(filha as InvoiceModel)
-      })
-      .catch(() => {
-        if (!cancelled) setFaturaNota(null)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [open, invoice?.id, targetTipo])
-
-  // Carrega os itens da fatura-FONTE DIRETO DO BANCO — a MESMA fonte de cálculo
-  // que o backend (route_provider_emit) usa na emissão (invoice_items por
-  // fatura). Somente leitura; falha silenciosa mostra totais da fatura como
-  // fallback.
-  useEffect(() => {
-    if (!open || !invoice?.id) return
-    const fonte = faturaNota || invoice
-    let cancelled = false
-    setCarregandoItens(true)
-    setItens([])
-    pb.collection('invoice_items')
-      .getFullList({
-        filter: `fatura = "${fonte.id}"`,
-        sort: 'created',
-        $autoCancel: false,
-      })
-      .then((rows: any[]) => {
-        if (!cancelled) setItens(rows || [])
-      })
-      .catch(() => {
-        if (!cancelled) setItens([])
-      })
-      .finally(() => {
-        if (!cancelled) setCarregandoItens(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [open, invoice?.id, faturaNota])
+  const [erro, setErro] = useState('')
+  const [espelho, setEspelho] = useState<EspelhoResponse | null>(null)
 
   useEffect(() => {
     if (open) setEmitindo(false)
   }, [open])
 
-  const emitente = useMemo(() => carregarEmitente(invoice), [invoice])
+  // Busca o PAYLOAD REAL do backend (modo espelho — nada é transmitido).
+  // Fonte de verdade única: a mesma montagem que a emissão transmite.
+  useEffect(() => {
+    if (!open || !invoice?.id) return
+    let cancelled = false
+    setCarregando(true)
+    setErro('')
+    setEspelho(null)
 
-  const tomador = useMemo(() => {
-    const c: any = (invoice as any)?.expand?.cliente || null
-    const campo = (v: unknown) =>
-      v !== undefined && v !== null && String(v).trim() !== '' ? String(v) : ''
-    return {
-      nome: campo(c?.nome_razao ?? (invoice as any)?.cliente_nome),
-      documento: maskCnpjCpf(
-        campo(c?.cnpj_cpf ?? c?.documento ?? (invoice as any)?.cliente_documento),
-      ),
-      endereco: campo(c?.logradouro),
-      cidade: campo(c?.cidade),
-      uf: campo(c?.uf ?? c?.estado),
-      cep: campo(c?.cep),
-      email: campo(c?.email),
-      ie: campo(c?.inscricao_estadual),
+    const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
+    const body: Record<string, any> = {
+      mode: 'espelho',
+      invoice_id: invoice.id,
+      target_tipo: targetTipo === 'substitutiva' ? 'servico' : targetTipo,
     }
-  }, [invoice])
+    if (targetTipo === 'substitutiva') {
+      body.substituicao = {
+        tpAtoDPS: 4,
+        ref_substituida: referenciaSubstituida || invoice.numero_provedor || invoice.numero || '',
+        discriminacao: discriminacaoSubstitutiva || '',
+      }
+    }
 
-  /** Itens que vão na nota conforme o tipo alvo (produto | serviço | ambos) */
-  const itensDaNota = useMemo<PreviaItem[]>(() => {
-    const mapear = (rows: any[]) =>
-      rows.map((it: any) => ({
-        descricao: String(it.nome_item || '—'),
-        quantidade: Number(it.quantidade ?? 1) || 0,
-        valorUnitario: Number(it.preco_unitario ?? 0) || 0,
-        total: Number(it.subtotal ?? it.preco_unitario ?? 0) || 0,
-        ncm: it.ncm ? String(it.ncm) : undefined,
-        cfop: it.cfop ? String(it.cfop) : undefined,
-        csosn: it.csosn ? String(it.csosn) : it.cst ? String(it.cst) : undefined,
-        codigoMunicipal: it.codigo_municipal
-          ? String(it.codigo_municipal)
-          : it.codigo_servico_municipal
-            ? String(it.codigo_servico_municipal)
-            : undefined,
-      }))
-
-    const rows = itens
-    const alvo = targetTipo
-    if (alvo === 'produto') {
-      const filtrados = rows.filter((it: any) => {
-        const isProd =
-          String(it.item_tipo || it.tipo || '').toLowerCase() !== 'servico' && it.ncm ? true : false
-        return isProd
+    pb.send('/backend/v1/fiscal/espelho', {
+      method: 'POST',
+      headers: { Authorization: token },
+      body,
+    })
+      .then((res: any) => {
+        if (cancelled) return
+        if (res && res.ok && Array.isArray(res.notas) && res.notas.length > 0) {
+          setEspelho(res as EspelhoResponse)
+        } else {
+          setErro((res && res.error) || 'Não foi possível montar o espelho da nota.')
+        }
       })
-      return mapear(filtrados.length > 0 ? filtrados : rows)
-    }
-    if (alvo === 'servico') {
-      const filtrados = rows.filter((it: any) => {
-        const isServ = String(it.item_tipo || it.tipo || '').toLowerCase() === 'servico' || !it.ncm
-        return isServ
+      .catch((err: any) => {
+        if (cancelled) return
+        setErro(
+          err?.data?.error ||
+            err?.response?.data?.error ||
+            err?.message ||
+            'Falha ao montar o espelho da nota.',
+        )
       })
-      return mapear(filtrados.length > 0 ? filtrados : rows)
+      .finally(() => {
+        if (!cancelled) setCarregando(false)
+      })
+
+    return () => {
+      cancelled = true
     }
-    return mapear(rows)
-  }, [itens, targetTipo])
-
-  const totalItens = useMemo(() => itensDaNota.reduce((acc, i) => acc + i.total, 0), [itensDaNota])
-
-  const totalFallback = useMemo(() => {
-    const fonte = faturaNota || invoice
-    if (!fonte) return 0
-    if (targetTipo === 'produto') return Number(fonte.valor_produtos || 0)
-    if (targetTipo === 'servico') return Number(fonte.valor_servicos || 0)
-    return Number(fonte.valor || 0)
-  }, [invoice, faturaNota, targetTipo])
-
-  const valorTotal = totalItens > 0 ? totalItens : totalFallback
-
-  const isServico = targetTipo === 'servico' || targetTipo === 'substitutiva'
-  const isProduto = targetTipo === 'produto'
-  const isAmbos = targetTipo === 'ambos'
-
-  // DESCONTO DO CABEÇALHO (modelo v0.0.1111): a fonte única é o campo
-  // invoices.valor_desconto da PRÓPRIA fatura (mesma fonte que o backend de
-  // emissão, route_provider_emit, aplica: vDesc distribuído nos itens da NF-e;
-  // desconto incondicionado + ISS sobre o líquido na NFS-e). NADA é recalculado
-  // da proposta. Fatura sem desconto (0/vazio): nenhuma linha nova aparece.
-  const descontoCabecalho = useMemo(() => {
-    const d = Number(((faturaNota || invoice) as any)?.valor_desconto ?? 0)
-    return Number.isFinite(d) && d > 0 ? Math.round(d * 100) / 100 : 0
-  }, [invoice, faturaNota])
-
-  // Rateio do desconto entre os LADOS da fatura (NF-e materiais x NFS-e
-  // serviços), espelhando __ratearDescontoCabecalhoGrupos do backend: fração
-  // proporcional ao valor CHEIO de cada lado, com o resíduo de arredondamento
-  // absorvido pelo lado de serviços (o último). Fatura de lado único recebe o
-  // desconto inteiro; sem itens carregados, o cabeçalho inteiro é exibido.
-  const { cheioProdLado, cheioSrvLado } = useMemo(() => {
-    let p = 0
-    let s = 0
-    for (const it of itens) {
-      const sub =
-        Number(
-          it.subtotal ?? (Number(it.quantidade ?? 1) || 0) * (Number(it.preco_unitario ?? 0) || 0),
-        ) || 0
-      const tipoStr = String(it.item_tipo || it.tipo || '').toLowerCase()
-      if (tipoStr === 'servico' || !it.ncm) s += sub
-      else p += sub
-    }
-    return { cheioProdLado: Math.round(p * 100) / 100, cheioSrvLado: Math.round(s * 100) / 100 }
-  }, [itens])
-
-  const descontoNota = useMemo(() => {
-    if (!(descontoCabecalho > 0)) return 0
-    if (isAmbos || !(totalItens > 0)) return descontoCabecalho
-    const cheioTotalSides = Math.round((cheioProdLado + cheioSrvLado) * 100) / 100
-    if (!(cheioTotalSides > 0)) return descontoCabecalho
-    const descProd = Math.round(((descontoCabecalho * cheioProdLado) / cheioTotalSides) * 100) / 100
-    const descSrv = Math.round((descontoCabecalho - descProd) * 100) / 100
-    const descLado = isProduto ? descProd : descSrv
-    const cheioLado = isProduto ? cheioProdLado : cheioSrvLado
-    return Math.max(0, Math.min(descLado, cheioLado))
-  }, [descontoCabecalho, isAmbos, isProduto, totalItens, cheioProdLado, cheioSrvLado])
-
-  const valorLiquido = useMemo(
-    () => Math.round((valorTotal - descontoNota) * 100) / 100,
-    [valorTotal, descontoNota],
-  )
-
-  const aliquotaSimples = useMemo(() => {
-    const cs: any = (invoice as any)?.expand?.company_settings || null
-    return Number(cs?.simples_aliquota_efetiva ?? 0) || 0
-  }, [invoice])
+  }, [open, invoice?.id, targetTipo, referenciaSubstituida, discriminacaoSubstitutiva])
 
   const handleConfirmar = async () => {
     setEmitindo(true)
@@ -289,260 +164,270 @@ export function PreviaConferenciaNotaModal({
     }
   }
 
-  const tituloTipo =
-    targetTipo === 'produto'
-      ? 'NF-e de Materiais (Modelo 55)'
-      : targetTipo === 'servico'
-        ? 'NFS-e de Serviços'
-        : targetTipo === 'ambos'
-          ? 'NF-e + NFS-e (Divisão Fiscal)'
-          : 'NFS-e Substitutiva'
+  const renderNota = (nota: EspelhoNota, indice: number) => {
+    const isNfe = nota.tipo === 'nfe'
+    const itens = Array.isArray(nota.itens) ? nota.itens : []
+    const tot = nota.totais || {}
+    const cob = nota.cobranca || {}
+    const inf = nota.informacoes || {}
+    const emit = nota.emitente || {}
+    const dest = nota.destinatario || {}
+    const dados = nota.dadosNota || {}
+
+    return (
+      <div key={indice} className="space-y-2.5">
+        {espelho && espelho.notas && espelho.notas.length > 1 && (
+          <p className="text-xs font-bold text-slate-700 uppercase tracking-wide pt-1">
+            {indice + 1}ª nota — {nota.titulo}
+          </p>
+        )}
+
+        {/* DADOS DA NOTA */}
+        <EspelhoSecao titulo="Dados da Nota" defaultOpen={indice === 0}>
+          <EspelhoGrid>
+            <EspelhoCampo rotulo="Número" valor={dados.numero || 'gerado na emissão'} />
+            <EspelhoCampo rotulo="Série" valor={dados.serie} />
+            <EspelhoCampo rotulo="Modelo" valor={dados.modelo} />
+            <EspelhoCampo rotulo="Natureza da operação" valor={dados.natureza_operacao} full />
+            <EspelhoCampo rotulo="Data de emissão" valor={dados.data_emissao} />
+            <EspelhoCampo rotulo="Competência" valor={dados.competencia} />
+            {isNfe && <EspelhoCampo rotulo="Tipo (tpNF)" valor={dados.tpNF} />}
+            {isNfe && <EspelhoCampo rotulo="Formato (tpImp)" valor={dados.tpImp} />}
+          </EspelhoGrid>
+        </EspelhoSecao>
+
+        {/* EMITENTE */}
+        <EspelhoSecao titulo="Emitente" defaultOpen={indice === 0}>
+          <EspelhoGrid>
+            <EspelhoCampo rotulo="Razão social" valor={emit.razao_social} destaque full />
+            <EspelhoCampo rotulo="CNPJ" valor={emit.cnpj} />
+            <EspelhoCampo rotulo="IE" valor={emit.inscricao_estadual} />
+            {emit.inscricao_municipal && (
+              <EspelhoCampo rotulo="IM" valor={emit.inscricao_municipal} />
+            )}
+            <EspelhoCampo rotulo="Regime tributário" valor={emit.regime_tributario} />
+            <EspelhoCampo rotulo="Logradouro" valor={emit.logradouro} full />
+            <EspelhoCampo
+              rotulo="Cidade / UF"
+              valor={`${txt(emit.municipio_nome)} / ${txt(emit.uf)}`}
+            />
+            <EspelhoCampo rotulo="CEP" valor={emit.cep} />
+            <EspelhoCampo rotulo="Telefone" valor={emit.telefone} />
+          </EspelhoGrid>
+        </EspelhoSecao>
+
+        {/* DESTINATÁRIO / TOMADOR */}
+        <EspelhoSecao titulo={isNfe ? 'Destinatário' : 'Tomador'} defaultOpen={indice === 0}>
+          <EspelhoGrid>
+            <EspelhoCampo
+              rotulo={isNfe ? 'Razão social' : 'Nome / Razão social'}
+              valor={dest.razao_social}
+              destaque
+              full
+            />
+            <EspelhoCampo rotulo={isNfe ? 'CNPJ/CPF' : 'CPF/CNPJ'} valor={dest.cnpj_cpf} />
+            <EspelhoCampo rotulo="IE" valor={dest.inscricao_estadual} />
+            {dest.email && <EspelhoCampo rotulo="E-mail" valor={dest.email} />}
+            <EspelhoCampo rotulo="Logradouro" valor={dest.logradouro} full />
+            <EspelhoCampo rotulo="Bairro" valor={dest.bairro} />
+            <EspelhoCampo rotulo="CEP" valor={dest.cep} />
+            <EspelhoCampo rotulo="Município" valor={dest.municipio_nome} />
+            <EspelhoCampo rotulo="UF" valor={dest.uf} />
+            <EspelhoCampo rotulo="IBGE" valor={dest.codigo_municipio} />
+            {!isNfe && (
+              <EspelhoCampo rotulo="Município da prestação" valor={inf.municipio_prestacao} />
+            )}
+          </EspelhoGrid>
+        </EspelhoSecao>
+
+        {/* ITENS */}
+        <EspelhoSecao
+          titulo={
+            isNfe ? `Itens — Produtos (${itens.length})` : `Itens — Serviços (${itens.length})`
+          }
+          defaultOpen={indice === 0}
+        >
+          <div className="divide-y divide-slate-100">
+            {itens.length === 0 && (
+              <p className="text-xs text-slate-400 py-2">Nenhum item neste bloco.</p>
+            )}
+            {itens.map((it: any, i: number) =>
+              isNfe ? (
+                <EspelhoItemNfe
+                  key={i}
+                  indice={i}
+                  codigo={it.codigo_emissao}
+                  descricao={txt(it.descricao)}
+                  ncm={it.ncm}
+                  cfop={it.cfop}
+                  csosn={it.csosn || it.cst}
+                  quantidade={Number(it.quantidade ?? 0) || 0}
+                  valorUnitario={Number(it.valor_unitario ?? 0) || 0}
+                  desconto={Number(it.desconto ?? 0) || 0}
+                  total={Number(it.valor_total ?? 0) || 0}
+                />
+              ) : (
+                <EspelhoItemNfse
+                  key={i}
+                  indice={i}
+                  descricao={txt(it.descricao)}
+                  codigoMunicipal={it.codigo_tributario_municipal || it.codigo_municipal}
+                  lc116={it.lc116}
+                  quantidade={Number(it.quantidade ?? 1) || 1}
+                  valorUnitario={Number(it.valor_unitario ?? 0) || 0}
+                  total={Number(it.valor_total ?? 0) || 0}
+                />
+              ),
+            )}
+          </div>
+        </EspelhoSecao>
+
+        {/* TOTAIS */}
+        <EspelhoSecao titulo="Totais" defaultOpen={indice === 0}>
+          <div className="space-y-1">
+            <EspelhoLinha
+              rotulo="Valor dos produtos/serviços"
+              valor={fmt(tot.valor_produtos_ou_servicos)}
+            />
+            {Number(tot.desconto) > 0 && (
+              <EspelhoLinha rotulo="Desconto" valor={'− ' + fmt(tot.desconto)} cor="text-red-600" />
+            )}
+            <EspelhoLinha rotulo="TOTAL DA NOTA" valor={fmt(tot.total_nota)} forte />
+            {isNfe && Number(tot.frete) > 0 && (
+              <EspelhoLinha rotulo="Frete" valor={fmt(tot.frete)} />
+            )}
+            {isNfe && Number(tot.base_calculo_icms) > 0 && (
+              <EspelhoLinha rotulo="Base de cálculo ICMS" valor={fmt(tot.base_calculo_icms)} />
+            )}
+            {isNfe && <EspelhoLinha rotulo="CSOSN" valor={txt(tot.csosn_padrao)} />}
+            {!isNfe && Number(tot.iss) > 0 && <EspelhoLinha rotulo="ISS" valor={fmt(tot.iss)} />}
+            {!isNfe && txt(tot.regime_apsn) !== '—' && (
+              <EspelhoLinha rotulo="RegApTribSN" valor={txt(tot.regime_apsn)} />
+            )}
+            {!isNfe && txt(tot.iss_retido) !== '—' && (
+              <EspelhoLinha rotulo="ISS retido" valor={txt(tot.iss_retido)} />
+            )}
+            {!isNfe && txt(tot.codigo_tributario_municipal) !== '—' && (
+              <EspelhoLinha
+                rotulo="Código tributário municipal"
+                valor={txt(tot.codigo_tributario_municipal)}
+              />
+            )}
+          </div>
+        </EspelhoSecao>
+
+        {/* DUPLICATAS / COBRANÇA */}
+        {cob.parcelas && cob.parcelas.length > 0 && (
+          <EspelhoSecao titulo="Duplicatas / Cobrança">
+            <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">
+              {txt(cob.forma_pagamento)} — {cob.parcelas.length} parcela(s)
+            </p>
+            <div className="divide-y divide-slate-100">
+              {cob.parcelas.map((p: any, i: number) => (
+                <EspelhoLinha
+                  key={i}
+                  rotulo={`Parcela ${p.numero} — venc. ${p.vencimento}`}
+                  valor={fmt(p.valor)}
+                  forte={i === cob.parcelas.length - 1}
+                />
+              ))}
+            </div>
+          </EspelhoSecao>
+        )}
+
+        {/* INFORMAÇÕES COMPLEMENTARES */}
+        <EspelhoSecao titulo="Informações complementares">
+          <EspelhoCampo rotulo="Observações" valor={inf.observacoes} full />
+          {inf.substituicao && (
+            <div className="rounded-md border border-cyan-200 bg-cyan-50 p-2 mt-1 space-y-1 text-[11px] text-cyan-900">
+              <p className="font-bold">Substituição de nota (tpAtoDPS=4)</p>
+              <p>
+                Nota substituída: <strong>{txt(inf.substituicao.ref_substituida)}</strong>
+              </p>
+              {inf.substituicao.discriminacao && (
+                <p className="whitespace-pre-line">{inf.substituicao.discriminacao}</p>
+              )}
+            </div>
+          )}
+        </EspelhoSecao>
+      </div>
+    )
+  }
 
   return (
     <Dialog open={open} onOpenChange={(o) => !emitindo && onOpenChange(o)}>
-      <DialogContent className="max-w-3xl max-h-[88dvh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-slate-900 text-base">
             <Eye className="h-4 w-4 text-cyan-700" />
-            Prévia de Conferência — {tituloTipo}
+            Espelho da Nota — Conferência completa
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
-            Fatura <strong>{(faturaNota || invoice)?.numero || '—'}</strong>. Confira abaixo
-            EXATAMENTE o que será enviado ao provedor fiscal.{' '}
-            <strong>Nada é gravado nem transmitido</strong> até você clicar em "Confirmar e Emitir".
+            Fatura <strong>{(espelho?.fatura_numero as any) || invoice?.numero || '—'}</strong>.
+            Todos os campos abaixo são os MESMOS que serão transmitidos ao provedor fiscal (payload
+            real da emissão). <strong>Nada é transmitido</strong> até você clicar em "Aprovar e
+            Emitir".
           </DialogDescription>
         </DialogHeader>
 
-        {carregandoItens && (
-          <div className="flex items-center gap-2 text-xs text-slate-500 py-2">
+        {carregando && (
+          <div className="flex items-center gap-2 text-xs text-slate-500 py-4">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Carregando itens da fatura para conferência...
+            Montando o espelho com o payload real da emissão...
           </div>
         )}
 
-        {/* EMITENTE */}
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1.5">
-          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-500 tracking-wide">
-            <Building2 className="h-3 w-3" /> Emitente
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 text-xs text-slate-800">
-            <span className="font-semibold sm:col-span-2">{emitente.razaoSocial}</span>
-            <span className="font-mono">{emitente.cnpj}</span>
-            <span>IE: {emitente.ie}</span>
-            <span>IM: {emitente.im}</span>
-            <span>{emitente.regime}</span>
-          </div>
-        </div>
-
-        {/* TOMADOR */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5">
-          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-500 tracking-wide">
-            <User className="h-3 w-3" /> Tomador (Cliente)
-          </p>
-          {tomador.nome ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 text-xs text-slate-800">
-              <span className="font-semibold sm:col-span-2">{tomador.nome}</span>
-              <span className="font-mono">{tomador.documento}</span>
-              {tomador.endereco !== '—' && (
-                <span className="sm:col-span-2">
-                  {tomador.endereco}
-                  {tomador.cidade !== '—'
-                    ? ` — ${tomador.cidade}${tomador.uf !== '—' ? `/${tomador.uf}` : ''}`
-                    : ''}
-                </span>
-              )}
-              {tomador.cep !== '—' && <span>CEP: {tomador.cep}</span>}
-              {tomador.ie !== '—' && <span>IE: {tomador.ie}</span>}
-              {tomador.email !== '—' && (
-                <span className="sm:col-span-2 break-all">{tomador.email}</span>
-              )}
-            </div>
-          ) : (
-            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
-              Tomador não carregado — confira o cadastro do cliente na fatura antes de emitir.
-            </p>
-          )}
-        </div>
-
-        {/* SUBSTITUTIVA: referência à nota substituída */}
-        {targetTipo === 'substitutiva' && (
-          <div className="rounded-lg border border-cyan-200 bg-cyan-50 p-3 space-y-1 text-xs">
-            <p className="font-bold text-cyan-900">Substituição de nota (tpAtoDPS=4)</p>
-            <p className="text-cyan-900 leading-relaxed">
-              Nota substituída:{' '}
-              <strong>
-                {referenciaSubstituida || invoice?.numero_provedor || invoice?.numero || '—'}
-              </strong>
-            </p>
-            {discriminacaoSubstitutiva && (
-              <p className="text-cyan-900 leading-relaxed whitespace-pre-line">
-                <span className="font-semibold">Discriminação que irá na nota:</span>
-                {'\n'}
-                {discriminacaoSubstitutiva}
+        {erro && (
+          <div className="rounded-md border border-amber-200 bg-amber-50 p-3 flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+            <div className="text-xs text-amber-900 leading-relaxed">
+              <p className="font-bold">Espelho indisponível</p>
+              <p>{erro}</p>
+              <p className="text-[10px] mt-1 text-amber-700">
+                Nenhuma transmissão acontece sem aprovação no espelho.
               </p>
-            )}
+            </div>
           </div>
         )}
 
-        {/* ITENS */}
-        <div className="rounded-lg border border-slate-200 overflow-hidden">
-          <div className="flex items-center gap-2 px-3 py-2 bg-slate-100 border-b border-slate-200">
-            {isProduto ? (
-              <Package className="h-3 w-3 text-amber-700" />
-            ) : isServico ? (
-              <Wrench className="h-3 w-3 text-blue-700" />
-            ) : (
-              <Package className="h-3 w-3 text-slate-600" />
-            )}
-            <p className="text-[11px] font-bold uppercase text-slate-600 tracking-wide">
-              {isAmbos ? 'Itens da fatura (NF-e + NFS-e)' : 'Itens/Serviços da nota'}
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-[11px] text-left">
-              <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="px-3 py-1.5">Descrição</th>
-                  <th className="px-2 py-1.5 text-right">Qtd</th>
-                  <th className="px-2 py-1.5 text-right">Vlr Unit.</th>
-                  <th className="px-2 py-1.5 text-right">Total</th>
-                  <th className="px-2 py-1.5">Tributos</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {itensDaNota.map((it, i) => (
-                  <tr key={i}>
-                    <td className="px-3 py-1.5 text-slate-800 leading-snug">{it.descricao}</td>
-                    <td className="px-2 py-1.5 text-right font-mono text-slate-700">
-                      {it.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}
-                    </td>
-                    <td className="px-2 py-1.5 text-right font-mono text-slate-700">
-                      {formatCurrency(it.valorUnitario)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right font-mono font-semibold text-slate-900">
-                      {formatCurrency(it.total)}
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <div className="flex flex-wrap gap-1">
-                        {it.ncm && (
-                          <Badge variant="outline" className="text-[9px] px-1 py-0">
-                            NCM {it.ncm}
-                          </Badge>
-                        )}
-                        {it.cfop && (
-                          <Badge variant="outline" className="text-[9px] px-1 py-0">
-                            CFOP {it.cfop}
-                          </Badge>
-                        )}
-                        {it.csosn && (
-                          <Badge variant="outline" className="text-[9px] px-1 py-0">
-                            CSOSN {it.csosn}
-                          </Badge>
-                        )}
-                        {it.codigoMunicipal && (
-                          <Badge variant="outline" className="text-[9px] px-1 py-0">
-                            Cód. mun. {it.codigoMunicipal}
-                          </Badge>
-                        )}
-                        {!it.ncm && !it.cfop && !it.csosn && !it.codigoMunicipal && (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {itensDaNota.length === 0 && !carregandoItens && (
-                  <tr>
-                    <td colSpan={5} className="px-3 py-4 text-center text-slate-400">
-                      Nenhum item na fatura — a emissão pode ser bloqueada por falta de itens.
-                    </td>
-                  </tr>
+        {!carregando && !erro && espelho && (
+          <div className="space-y-2">
+            {espelho.notas?.map((n, i) => renderNota(n, i))}
+
+            {/* RESUMO DA FATURA (bipartida) */}
+            {espelho.resumo && (
+              <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-1">
+                <p className="text-[11px] font-bold uppercase text-slate-600 tracking-wide">
+                  Resumo da fatura — duas notas
+                </p>
+                {espelho.resumo.nfe && (
+                  <EspelhoLinha rotulo="NF-e Materiais" valor={fmt(espelho.resumo.nfe)} />
                 )}
-              </tbody>
-            </table>
-          </div>
-          <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 space-y-1">
-            {descontoNota > 0 ? (
-              <div className="flex justify-between items-center">
-                <span className="text-[11px] font-semibold text-slate-600">
-                  Valor cheio dos itens
-                </span>
-                <span className="font-mono text-slate-900">{formatCurrency(valorTotal)}</span>
+                {espelho.resumo.nfse && (
+                  <EspelhoLinha rotulo="NFS-e Serviços" valor={fmt(espelho.resumo.nfse)} />
+                )}
+                <EspelhoLinha rotulo="TOTAL DA FATURA" valor={fmt(espelho.resumo.total)} forte />
               </div>
-            ) : null}
-            {descontoNota > 0 ? (
-              <div className="flex justify-between items-center">
-                <span className="text-[11px] font-semibold text-slate-600">
-                  Desconto {isAmbos ? '(rateado materiais/serviços)' : ''}
-                </span>
-                <span className="font-mono font-semibold text-red-600">
-                  − {formatCurrency(descontoNota)}
-                </span>
-              </div>
-            ) : null}
-            <div className="flex justify-between items-center">
-              <span className="text-[11px] font-semibold text-slate-600">
-                {descontoNota > 0 ? 'Valor líquido da nota' : 'Valor total da nota'}
-              </span>
-              <span className="font-mono font-bold text-slate-900">
-                {formatCurrency(descontoNota > 0 ? valorLiquido : valorTotal)}
-              </span>
-            </div>
-            {descontoNota > 0 ? (
-              <p className="text-[10px] text-slate-400 leading-tight text-right">
-                Desconto incondicionado do cabeçalho da fatura (campo valor_desconto) — mesmo
-                cálculo da emissão: ISS e ICMS sobre o líquido.
+            )}
+
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 flex items-start gap-2">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                Espelho montado pelo MESMO código de montagem da emissão (route_provider_emit) —
+                nenhum valor é recalculado nesta tela. Após autorizar, o cancelamento depende de
+                prazo junto à SEFAZ/prefeitura.
               </p>
-            ) : null}
+            </div>
           </div>
-        </div>
-
-        {/* TRIBUTOS */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5">
-          <p className="text-[11px] font-bold uppercase text-slate-500 tracking-wide">
-            Tributos e regime
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 text-xs text-slate-800">
-            <span>Regime: {emitente.regime}</span>
-            {aliquotaSimples > 0 && (
-              <span>Alíquota efetiva Simples: {aliquotaSimples.toFixed(2)}%</span>
-            )}
-            {isProduto && <span>CSOSN: 102 (Simples Nacional, CRT=1)</span>}
-            {isServico && (
-              <span>
-                ISS: conforme retenção configurada na emissão (1 = não retido / 2 = retido pelo
-                tomador)
-              </span>
-            )}
-            {isAmbos && (
-              <>
-                <span>NF-e: Simples Nacional, CSOSN 102</span>
-                <span>NFS-e: código municipal por item (07498 em SP)</span>
-              </>
-            )}
-          </div>
-          <p className="text-[10px] text-slate-400 leading-tight">
-            Valores de tributos calculados pelo backend no ato da transmissão (mesma fonte de
-            cálculo da emissão — esta prévia não recalcula nada).
-          </p>
-        </div>
-
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 flex items-start gap-2">
-          <AlertTriangle className="h-3.5 w-3.5 text-amber-600 mt-0.5 shrink-0" />
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            Emissão de nota fiscal com validade jurídica. Após autorizar, o cancelamento depende de
-            prazo junto à SEFAZ/prefeitura. <strong>Confira tomador, itens e valores</strong> antes
-            de confirmar.
-          </p>
-        </div>
+        )}
 
         <DialogFooter className="gap-2">
           <Button variant="outline" disabled={emitindo} onClick={() => onOpenChange(false)}>
-            Voltar para corrigir
+            Voltar / Corrigir
           </Button>
           <Button
             className="bg-cyan-700 hover:bg-cyan-800 text-white font-semibold"
-            disabled={emitindo || carregandoItens}
+            disabled={emitindo || carregando || !espelho || Boolean(erro)}
             onClick={handleConfirmar}
           >
             {emitindo ? (
@@ -552,8 +437,8 @@ export function PreviaConferenciaNotaModal({
               </>
             ) : (
               <>
-                <Eye className="h-4 w-4 mr-1.5" />
-                Confirmar e Emitir
+                <ShieldCheck className="h-4 w-4 mr-1.5" />
+                Aprovar e Emitir
               </>
             )}
           </Button>
