@@ -3936,9 +3936,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         valor_frete: globalThis.__freteNfeValorEmit || 0,
         valor_total: valorTotalProd,
         valor_produtos: valorTotalProd - (globalThis.__freteNfeValorEmit || 0),
-        // v0.0.1073: desconto total da nota em campo próprio (vDesc do total, topo
-        // do payload — se omitido, a Focus calcula automaticamente pelos itens).
-        valor_desconto: Math.round(somaDescItensNfe * 100) / 100,
+        // v0.0.1149: o campo de topo `valor_desconto` SAIU do payload — ele
+        // dobrava o desconto: os itens já levam seu vDesc distribuído
+        // (somaDescItensNfe) e a Focus, sem o campo de topo, calcula o desconto
+        // total automaticamente pelos itens (doc. Focus). Com o campo presente,
+        // lados já líquidos (bipartida) saíam com desconto em dobro.
         modalidade_frete: (globalThis.__freteNfeValorEmit || 0) > 0 ? 0 : 9,
         duplicatas: duplicatasList,
         informacoes_adicionais_contribuinte: infoComplementarCompleta,
