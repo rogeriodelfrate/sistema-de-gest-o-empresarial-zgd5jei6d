@@ -1,20 +1,23 @@
 /**
- * ESPELHO COMPLETO DA NOTA FISCAL (v0.0.1154).
+ * ESPELHO COMPLETO DA NOTA FISCAL — FIAÇÃO REAL (v0.0.1156).
  *
- * Substitui a prévia-simples: em vez de recalcular nada na tela, o espelho
- * EXIBE o payload real montado no backend — mesma fonte que a emissão usa.
- * Antes de abrir, o modal consulta POST /backend/v1/fiscal/espelho (novo
- * endpoint ONLY-PREVIEW do route_provider_emit) com mode:'espelho', que
- * roda a MESMA montagem de payload da emissão (bipartida, desconto por item,
- * grupos LC 116) e DEVOLVE o payload sem transmitir nada.
+ * O modal consulta POST /backend/v1/fiscal/espelho (route_fiscal_espelho.js,
+ * somente leitura: não chama provedor, não consome DPS/RPS, não grava nada)
+ * e RENDERIZA a resposta real do endpoint — nada é recalculado nesta tela.
  *
- * Layout por seções colapsáveis como a nota real (DANFE / NFS-e nacional):
- * Emitente, Destinatário/Tomador, Dados da nota, Itens (com NCM/CFOP/CST),
- * Totais, Duplicatas/parcelas, Informações complementares.
+ * Contrato da resposta (hook deployado):
+ *   { invoice_id, numero_fatura, status_fatura, is_bipartida,
+ *     fatura: { valorProdutos, valorServicos, valorDesconto, valorFrete,
+ *               valorTotal, totalDevido, notaDivisao },
+ *     duplicatas: [{ numero, vencimento, valor }],
+ *     notas: [ { tipo: 'NF-e'|'NFS-e', modelo, faturaOrigem, cabecalho,
+ *                emitente, destinatario|tomador, itens, totais, conferencia } ],
+ *     aviso }
  *
  * GATE: a transmissão SÓ acontece quando o usuário clica "Aprovar e Emitir"
  * aqui dentro (chama onConfirmarEmitir — o fluxo existente, inalterado).
- * "Voltar/Corrigir" fecha sem emitir.
+ * "Voltar/Corrigir" fecha sem emitir. Se o endpoint falhar, o botão fica
+ * bloqueado — não existe emissão sem conferência.
  */
 import { useEffect, useState } from 'react'
 import {
@@ -26,7 +29,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Loader2, Eye, AlertTriangle, ShieldCheck } from 'lucide-react'
+import { Loader2, Eye, AlertTriangle, ShieldCheck, CheckCircle2, XCircle } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import type { InvoiceModel } from '@/types/erp'
 import { formatCurrency } from '@/lib/formatters'
@@ -55,24 +58,28 @@ export interface PreviaConferenciaNotaModalProps {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-interface EspelhoNota {
-  tipo: 'nfe' | 'nfse'
-  titulo: string
-  natureza_operacao?: string
-  dadosNota: Record<string, any>
-  emitente: Record<string, any>
-  destinatario: Record<string, any>
-  itens: any[]
-  totais: Record<string, any>
-  cobranca?: Record<string, any>
-  informacoes?: Record<string, any>
+interface EspelhoBloco {
+  tipo: string // 'NF-e' | 'NFS-e'
+  modelo?: string
+  faturaOrigem?: string
+  cabecalho?: Record<string, any>
+  emitente?: Record<string, any>
+  destinatario?: Record<string, any>
+  tomador?: Record<string, any>
+  itens?: any[]
+  totais?: Record<string, any>
+  conferencia?: Record<string, any>
 }
 
 interface EspelhoResponse {
-  ok: boolean
-  fatura_numero?: string
-  notas?: EspelhoNota[]
-  resumo?: Record<string, any>
+  invoice_id?: string
+  numero_fatura?: string
+  status_fatura?: string
+  is_bipartida?: boolean
+  fatura?: Record<string, any>
+  duplicatas?: any[]
+  notas?: EspelhoBloco[]
+  aviso?: string
   error?: string
 }
 
@@ -101,8 +108,7 @@ export function PreviaConferenciaNotaModal({
     if (open) setEmitindo(false)
   }, [open])
 
-  // Busca o PAYLOAD REAL do backend (modo espelho — nada é transmitido).
-  // Fonte de verdade única: a mesma montagem que a emissão transmite.
+  // Busca o ESPELHO REAL no backend (somente leitura — nada é transmitido).
   useEffect(() => {
     if (!open || !invoice?.id) return
     let cancelled = false
@@ -111,27 +117,14 @@ export function PreviaConferenciaNotaModal({
     setEspelho(null)
 
     const token = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
-    const body: Record<string, any> = {
-      mode: 'espelho',
-      invoice_id: invoice.id,
-      target_tipo: targetTipo === 'substitutiva' ? 'servico' : targetTipo,
-    }
-    if (targetTipo === 'substitutiva') {
-      body.substituicao = {
-        tpAtoDPS: 4,
-        ref_substituida: referenciaSubstituida || invoice.numero_provedor || invoice.numero || '',
-        discriminacao: discriminacaoSubstitutiva || '',
-      }
-    }
-
     pb.send('/backend/v1/fiscal/espelho', {
       method: 'POST',
       headers: { Authorization: token },
-      body,
+      body: { invoice_id: invoice.id },
     })
       .then((res: any) => {
         if (cancelled) return
-        if (res && res.ok && Array.isArray(res.notas) && res.notas.length > 0) {
+        if (res && Array.isArray(res.notas) && res.notas.length > 0) {
           setEspelho(res as EspelhoResponse)
         } else {
           setErro((res && res.error) || 'Não foi possível montar o espelho da nota.')
@@ -153,7 +146,7 @@ export function PreviaConferenciaNotaModal({
     return () => {
       cancelled = true
     }
-  }, [open, invoice?.id, targetTipo, referenciaSubstituida, discriminacaoSubstitutiva])
+  }, [open, invoice?.id])
 
   const handleConfirmar = async () => {
     setEmitindo(true)
@@ -164,78 +157,107 @@ export function PreviaConferenciaNotaModal({
     }
   }
 
-  const renderNota = (nota: EspelhoNota, indice: number) => {
-    const isNfe = nota.tipo === 'nfe'
+  const renderNota = (nota: EspelhoBloco, indice: number) => {
+    const isNfe = String(nota.tipo).toUpperCase() === 'NF-E' || nota.tipo === 'NF-e'
     const itens = Array.isArray(nota.itens) ? nota.itens : []
     const tot = nota.totais || {}
-    const cob = nota.cobranca || {}
-    const inf = nota.informacoes || {}
+    const conf = nota.conferencia || {}
     const emit = nota.emitente || {}
-    const dest = nota.destinatario || {}
-    const dados = nota.dadosNota || {}
+    // NF-e usa `destinatario`; NFS-e usa `tomador` — mesma pessoa, campos iguais.
+    const dest = nota.destinatario || nota.tomador || {}
+    const cab = nota.cabecalho || {}
 
     return (
       <div key={indice} className="space-y-2.5">
-        {espelho && espelho.notas && espelho.notas.length > 1 && (
+        {(espelho?.notas?.length ?? 0) > 1 && (
           <p className="text-xs font-bold text-slate-700 uppercase tracking-wide pt-1">
-            {indice + 1}ª nota — {nota.titulo}
+            {indice + 1}ª nota — {isNfe ? 'NF-e Materiais' : 'NFS-e Serviços'}
           </p>
         )}
 
         {/* DADOS DA NOTA */}
         <EspelhoSecao titulo="Dados da Nota" defaultOpen={indice === 0}>
           <EspelhoGrid>
-            <EspelhoCampo rotulo="Número" valor={dados.numero || 'gerado na emissão'} />
-            <EspelhoCampo rotulo="Série" valor={dados.serie} />
-            <EspelhoCampo rotulo="Modelo" valor={dados.modelo} />
-            <EspelhoCampo rotulo="Natureza da operação" valor={dados.natureza_operacao} full />
-            <EspelhoCampo rotulo="Data de emissão" valor={dados.data_emissao} />
-            <EspelhoCampo rotulo="Competência" valor={dados.competencia} />
-            {isNfe && <EspelhoCampo rotulo="Tipo (tpNF)" valor={dados.tpNF} />}
-            {isNfe && <EspelhoCampo rotulo="Formato (tpImp)" valor={dados.tpImp} />}
+            {isNfe ? (
+              <>
+                <EspelhoCampo
+                  rotulo="Número oficial"
+                  valor={cab.numeroNfeOficial || 'gerado na emissão'}
+                />
+                <EspelhoCampo rotulo="Série" valor={cab.serieNfeOficial} />
+              </>
+            ) : (
+              <>
+                <EspelhoCampo
+                  rotulo="Número do DPS"
+                  valor={
+                    cab.numeroDps
+                      ? String(cab.numeroDps)
+                      : txt(cab.numeroDpsObservacao || 'gerado na emissão (não reservado)')
+                  }
+                />
+                <EspelhoCampo
+                  rotulo="RPS (previsão)"
+                  valor={cab.numeroRpsPrevisao || 'gerado na emissão'}
+                />
+                <EspelhoCampo rotulo="Série" valor={cab.serie} />
+              </>
+            )}
+            <EspelhoCampo rotulo="Modelo" valor={nota.modelo} />
+            <EspelhoCampo rotulo="Natureza da operação" valor={cab.naturezaOperacao} full />
           </EspelhoGrid>
         </EspelhoSecao>
 
         {/* EMITENTE */}
         <EspelhoSecao titulo="Emitente" defaultOpen={indice === 0}>
           <EspelhoGrid>
-            <EspelhoCampo rotulo="Razão social" valor={emit.razao_social} destaque full />
+            <EspelhoCampo rotulo="Razão social" valor={emit.razaoSocial} destaque full />
             <EspelhoCampo rotulo="CNPJ" valor={emit.cnpj} />
-            <EspelhoCampo rotulo="IE" valor={emit.inscricao_estadual} />
-            {emit.inscricao_municipal && (
-              <EspelhoCampo rotulo="IM" valor={emit.inscricao_municipal} />
+            <EspelhoCampo rotulo="IE" valor={emit.inscricaoEstadual} />
+            {emit.inscricaoMunicipal && (
+              <EspelhoCampo rotulo="IM" valor={emit.inscricaoMunicipal} />
             )}
-            <EspelhoCampo rotulo="Regime tributário" valor={emit.regime_tributario} />
-            <EspelhoCampo rotulo="Logradouro" valor={emit.logradouro} full />
-            <EspelhoCampo
-              rotulo="Cidade / UF"
-              valor={`${txt(emit.municipio_nome)} / ${txt(emit.uf)}`}
-            />
-            <EspelhoCampo rotulo="CEP" valor={emit.cep} />
-            <EspelhoCampo rotulo="Telefone" valor={emit.telefone} />
+            <EspelhoCampo rotulo="Regime tributário" valor={emit.regime} />
+            {Number(emit.aliquotaSimplesEfetiva) > 0 && (
+              <EspelhoCampo
+                rotulo="Alíquota efetiva SN"
+                valor={`${Number(emit.aliquotaSimplesEfetiva).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`}
+              />
+            )}
           </EspelhoGrid>
+          {!isNfe && txt(emit.regApTribSNObservacao) !== '—' && (
+            <p className="text-[10px] text-slate-500 leading-snug mt-1">
+              {emit.regApTribSNObservacao}
+            </p>
+          )}
         </EspelhoSecao>
 
         {/* DESTINATÁRIO / TOMADOR */}
         <EspelhoSecao titulo={isNfe ? 'Destinatário' : 'Tomador'} defaultOpen={indice === 0}>
           <EspelhoGrid>
+            <EspelhoCampo rotulo="Nome / Razão social" valor={dest.nome} destaque full />
+            <EspelhoCampo rotulo="CNPJ/CPF" valor={dest.documento} />
+            <EspelhoCampo rotulo="Tipo" valor={dest.tipo} />
+            <EspelhoCampo rotulo="IE" valor={dest.inscricaoEstadual} />
             <EspelhoCampo
-              rotulo={isNfe ? 'Razão social' : 'Nome / Razão social'}
-              valor={dest.razao_social}
-              destaque
+              rotulo="Logradouro"
+              valor={[dest.logradouro, dest.numero, dest.complemento].filter(Boolean).join(', ')}
               full
             />
-            <EspelhoCampo rotulo={isNfe ? 'CNPJ/CPF' : 'CPF/CNPJ'} valor={dest.cnpj_cpf} />
-            <EspelhoCampo rotulo="IE" valor={dest.inscricao_estadual} />
-            {dest.email && <EspelhoCampo rotulo="E-mail" valor={dest.email} />}
-            <EspelhoCampo rotulo="Logradouro" valor={dest.logradouro} full />
             <EspelhoCampo rotulo="Bairro" valor={dest.bairro} />
             <EspelhoCampo rotulo="CEP" valor={dest.cep} />
-            <EspelhoCampo rotulo="Município" valor={dest.municipio_nome} />
+            <EspelhoCampo rotulo="Município" valor={dest.cidade} />
             <EspelhoCampo rotulo="UF" valor={dest.uf} />
-            <EspelhoCampo rotulo="IBGE" valor={dest.codigo_municipio} />
+            <EspelhoCampo rotulo="IBGE" valor={dest.municipioIbge} />
             {!isNfe && (
-              <EspelhoCampo rotulo="Município da prestação" valor={inf.municipio_prestacao} />
+              <>
+                <EspelhoCampo
+                  rotulo="Município da prestação"
+                  valor={dest.municipioPrestacaoCidade}
+                />
+                <EspelhoCampo rotulo="IBGE da prestação" valor={dest.municipioPrestacaoIbge} />
+                <EspelhoCampo rotulo="Tipo contribuinte ICMS" valor={dest.tipoContribuinteIcms} />
+              </>
             )}
           </EspelhoGrid>
         </EspelhoSecao>
@@ -256,26 +278,26 @@ export function PreviaConferenciaNotaModal({
                 <EspelhoItemNfe
                   key={i}
                   indice={i}
-                  codigo={it.codigo_emissao}
+                  codigo={it.cst}
                   descricao={txt(it.descricao)}
                   ncm={it.ncm}
                   cfop={it.cfop}
-                  csosn={it.csosn || it.cst}
+                  csosn={it.cst}
                   quantidade={Number(it.quantidade ?? 0) || 0}
-                  valorUnitario={Number(it.valor_unitario ?? 0) || 0}
-                  desconto={Number(it.desconto ?? 0) || 0}
-                  total={Number(it.valor_total ?? 0) || 0}
+                  valorUnitario={Number(it.valorUnitario ?? 0) || 0}
+                  desconto={Number(it.vDesc ?? 0) || 0}
+                  total={Number(it.total ?? 0) || 0}
                 />
               ) : (
                 <EspelhoItemNfse
                   key={i}
                   indice={i}
                   descricao={txt(it.descricao)}
-                  codigoMunicipal={it.codigo_tributario_municipal || it.codigo_municipal}
+                  codigoMunicipal={it.codigoMunicipal}
                   lc116={it.lc116}
                   quantidade={Number(it.quantidade ?? 1) || 1}
-                  valorUnitario={Number(it.valor_unitario ?? 0) || 0}
-                  total={Number(it.valor_total ?? 0) || 0}
+                  valorUnitario={Number(it.valorUnitario ?? 0) || 0}
+                  total={Number(it.total ?? 0) || 0}
                 />
               ),
             )}
@@ -286,67 +308,47 @@ export function PreviaConferenciaNotaModal({
         <EspelhoSecao titulo="Totais" defaultOpen={indice === 0}>
           <div className="space-y-1">
             <EspelhoLinha
-              rotulo="Valor dos produtos/serviços"
-              valor={fmt(tot.valor_produtos_ou_servicos)}
+              rotulo={isNfe ? 'Valor dos produtos' : 'Valor dos serviços'}
+              valor={fmt(tot.somaItensCheios)}
             />
-            {Number(tot.desconto) > 0 && (
-              <EspelhoLinha rotulo="Desconto" valor={'− ' + fmt(tot.desconto)} cor="text-red-600" />
-            )}
-            <EspelhoLinha rotulo="TOTAL DA NOTA" valor={fmt(tot.total_nota)} forte />
-            {isNfe && Number(tot.frete) > 0 && (
-              <EspelhoLinha rotulo="Frete" valor={fmt(tot.frete)} />
-            )}
-            {isNfe && Number(tot.base_calculo_icms) > 0 && (
-              <EspelhoLinha rotulo="Base de cálculo ICMS" valor={fmt(tot.base_calculo_icms)} />
-            )}
-            {isNfe && <EspelhoLinha rotulo="CSOSN" valor={txt(tot.csosn_padrao)} />}
-            {!isNfe && Number(tot.iss) > 0 && <EspelhoLinha rotulo="ISS" valor={fmt(tot.iss)} />}
-            {!isNfe && txt(tot.regime_apsn) !== '—' && (
-              <EspelhoLinha rotulo="RegApTribSN" valor={txt(tot.regime_apsn)} />
-            )}
-            {!isNfe && txt(tot.iss_retido) !== '—' && (
-              <EspelhoLinha rotulo="ISS retido" valor={txt(tot.iss_retido)} />
-            )}
-            {!isNfe && txt(tot.codigo_tributario_municipal) !== '—' && (
+            {Number(tot.valorDesconto || tot.descontoLadoServicoEmit || 0) > 0 && (
               <EspelhoLinha
-                rotulo="Código tributário municipal"
-                valor={txt(tot.codigo_tributario_municipal)}
+                rotulo="Desconto (por item — vDesc)"
+                valor={'− ' + fmt(tot.valorDesconto ?? tot.descontoLadoServicoEmit)}
+                cor="text-red-600"
               />
             )}
+            {isNfe && Number(tot.valorFrete) > 0 && (
+              <EspelhoLinha rotulo="Frete" valor={fmt(tot.valorFrete)} />
+            )}
+            <EspelhoLinha rotulo="TOTAL DA NOTA" valor={fmt(tot.totalNota)} forte />
+            {!isNfe && txt(tot.regime) !== '—' && (
+              <EspelhoLinha rotulo="Regime" valor={txt(tot.regime)} />
+            )}
           </div>
-        </EspelhoSecao>
-
-        {/* DUPLICATAS / COBRANÇA */}
-        {cob.parcelas && cob.parcelas.length > 0 && (
-          <EspelhoSecao titulo="Duplicatas / Cobrança">
-            <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">
-              {txt(cob.forma_pagamento)} — {cob.parcelas.length} parcela(s)
-            </p>
-            <div className="divide-y divide-slate-100">
-              {cob.parcelas.map((p: any, i: number) => (
-                <EspelhoLinha
-                  key={i}
-                  rotulo={`Parcela ${p.numero} — venc. ${p.vencimento}`}
-                  valor={fmt(p.valor)}
-                  forte={i === cob.parcelas.length - 1}
-                />
-              ))}
-            </div>
-          </EspelhoSecao>
-        )}
-
-        {/* INFORMAÇÕES COMPLEMENTARES */}
-        <EspelhoSecao titulo="Informações complementares">
-          <EspelhoCampo rotulo="Observações" valor={inf.observacoes} full />
-          {inf.substituicao && (
-            <div className="rounded-md border border-cyan-200 bg-cyan-50 p-2 mt-1 space-y-1 text-[11px] text-cyan-900">
-              <p className="font-bold">Substituição de nota (tpAtoDPS=4)</p>
-              <p>
-                Nota substituída: <strong>{txt(inf.substituicao.ref_substituida)}</strong>
-              </p>
-              {inf.substituicao.discriminacao && (
-                <p className="whitespace-pre-line">{inf.substituicao.discriminacao}</p>
+          {txt(conf.formula) !== '—' && (
+            <div
+              className={
+                'mt-2 rounded-md border p-2 flex items-start gap-2 text-[11px] leading-snug ' +
+                (conf.conferido
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-red-200 bg-red-50 text-red-900')
+              }
+            >
+              {conf.conferido ? (
+                <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600" />
+              ) : (
+                <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-red-600" />
               )}
+              <div>
+                <p className="font-semibold">
+                  {conf.conferido ? 'Conferência OK' : 'Divergência detectada'}
+                  {Number(conf.diferenca) !== 0 && Number.isFinite(Number(conf.diferenca))
+                    ? ` (diferença ${fmt(conf.diferenca)})`
+                    : ''}
+                </p>
+                <p className="font-mono text-[10px]">{conf.formula}</p>
+              </div>
             </div>
           )}
         </EspelhoSecao>
@@ -363,17 +365,18 @@ export function PreviaConferenciaNotaModal({
             Espelho da Nota — Conferência completa
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
-            Fatura <strong>{(espelho?.fatura_numero as any) || invoice?.numero || '—'}</strong>.
-            Todos os campos abaixo são os MESMOS que serão transmitidos ao provedor fiscal (payload
-            real da emissão). <strong>Nada é transmitido</strong> até você clicar em "Aprovar e
-            Emitir".
+            Fatura <strong>{espelho?.numero_fatura || invoice?.numero || '—'}</strong>
+            {espelho?.is_bipartida && ' (bipartida — duas notas)'} · status{' '}
+            {espelho?.status_fatura || invoice?.status || '—'}. Todos os campos abaixo vêm do
+            endpoint de espelho (mesmos dados da emissão). <strong>Nada é transmitido</strong> até
+            você clicar em "Aprovar e Emitir".
           </DialogDescription>
         </DialogHeader>
 
         {carregando && (
           <div className="flex items-center gap-2 text-xs text-slate-500 py-4">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Montando o espelho com o payload real da emissão...
+            Montando o espelho com os dados reais da fatura...
           </div>
         )}
 
@@ -384,7 +387,8 @@ export function PreviaConferenciaNotaModal({
               <p className="font-bold">Espelho indisponível</p>
               <p>{erro}</p>
               <p className="text-[10px] mt-1 text-amber-700">
-                Nenhuma transmissão acontece sem aprovação no espelho.
+                Nenhuma transmissão acontece sem aprovação no espelho — o botão de emitir permanece
+                bloqueado até o espelho carregar.
               </p>
             </div>
           </div>
@@ -394,30 +398,94 @@ export function PreviaConferenciaNotaModal({
           <div className="space-y-2">
             {espelho.notas?.map((n, i) => renderNota(n, i))}
 
-            {/* RESUMO DA FATURA (bipartida) */}
-            {espelho.resumo && (
+            {/* DUPLICATAS / COBRANÇA (vêm no topo da resposta, uma vez só) */}
+            {Array.isArray(espelho.duplicatas) && espelho.duplicatas.length > 0 && (
+              <EspelhoSecao titulo="Duplicatas / Cobrança">
+                <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">
+                  {espelho.duplicatas.length} parcela(s)
+                </p>
+                <div className="divide-y divide-slate-100">
+                  {espelho.duplicatas.map((p: any, i: number) => (
+                    <EspelhoLinha
+                      key={i}
+                      rotulo={`Parcela ${p.numero} — venc. ${txt(p.vencimento)}`}
+                      valor={fmt(p.valor)}
+                      forte={i === espelho.duplicatas!.length - 1}
+                    />
+                  ))}
+                </div>
+              </EspelhoSecao>
+            )}
+
+            {/* RESUMO DA FATURA */}
+            {espelho.fatura && (
               <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-1">
                 <p className="text-[11px] font-bold uppercase text-slate-600 tracking-wide">
-                  Resumo da fatura — duas notas
+                  Resumo da fatura{espelho.is_bipartida ? ' — duas notas' : ''}
                 </p>
-                {espelho.resumo.nfe && (
-                  <EspelhoLinha rotulo="NF-e Materiais" valor={fmt(espelho.resumo.nfe)} />
+                {Number(espelho.fatura.valorProdutos) > 0 && (
+                  <EspelhoLinha
+                    rotulo="NF-e Materiais (líquido)"
+                    valor={fmt(espelho.fatura.valorProdutos)}
+                  />
                 )}
-                {espelho.resumo.nfse && (
-                  <EspelhoLinha rotulo="NFS-e Serviços" valor={fmt(espelho.resumo.nfse)} />
+                {Number(espelho.fatura.valorServicos) > 0 && (
+                  <EspelhoLinha
+                    rotulo="NFS-e Serviços (líquido)"
+                    valor={fmt(espelho.fatura.valorServicos)}
+                  />
                 )}
-                <EspelhoLinha rotulo="TOTAL DA FATURA" valor={fmt(espelho.resumo.total)} forte />
+                {Number(espelho.fatura.valorDesconto) > 0 && (
+                  <EspelhoLinha
+                    rotulo="Desconto total"
+                    valor={'− ' + fmt(espelho.fatura.valorDesconto)}
+                    cor="text-red-600"
+                  />
+                )}
+                {Number(espelho.fatura.valorFrete) > 0 && (
+                  <EspelhoLinha rotulo="Frete" valor={fmt(espelho.fatura.valorFrete)} />
+                )}
+                <EspelhoLinha
+                  rotulo="TOTAL DA FATURA"
+                  valor={fmt(espelho.fatura.totalDevido ?? espelho.fatura.valorTotal)}
+                  forte
+                />
+                {Number(espelho.fatura.valorTotal) > 0 &&
+                  Number(espelho.fatura.totalDevido) > 0 &&
+                  Number(espelho.fatura.valorTotal) !== Number(espelho.fatura.totalDevido) && (
+                    <p className="text-[10px] text-slate-500">
+                      Valor gravado na fatura: {fmt(espelho.fatura.valorTotal)} · total devido
+                      (blocos líquidos): {fmt(espelho.fatura.totalDevido)}
+                    </p>
+                  )}
               </div>
             )}
 
             <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 flex items-start gap-2">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
               <p className="text-[11px] text-slate-600 leading-relaxed">
-                Espelho montado pelo MESMO código de montagem da emissão (route_provider_emit) —
-                nenhum valor é recalculado nesta tela. Após autorizar, o cancelamento depende de
-                prazo junto à SEFAZ/prefeitura.
+                {espelho.aviso ||
+                  'Espelho de conferência — nenhum número de DPS/RPS consumido, nenhuma transmissão ao provedor realizada.'}{' '}
+                Após autorizar, o cancelamento depende de prazo junto à SEFAZ/prefeitura.
               </p>
             </div>
+
+            {/* Substitutiva: dados conhecidos no frontend (o endpoint espelha a fatura; o
+                tpAtoDPS=4 e a discriminação entram apenas na emissão real) */}
+            {targetTipo === 'substitutiva' && (
+              <div className="rounded-md border border-cyan-200 bg-cyan-50 p-2 space-y-1 text-[11px] text-cyan-900">
+                <p className="font-bold">Substituição de nota (tpAtoDPS=4)</p>
+                <p>
+                  Nota substituída:{' '}
+                  <strong>
+                    {referenciaSubstituida || invoice?.numero_provedor || invoice?.numero}
+                  </strong>
+                </p>
+                {discriminacaoSubstitutiva && (
+                  <p className="whitespace-pre-line">{discriminacaoSubstitutiva}</p>
+                )}
+              </div>
+            )}
           </div>
         )}
 

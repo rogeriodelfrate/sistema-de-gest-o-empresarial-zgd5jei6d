@@ -28,6 +28,10 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { validarCoerenciaIeContribuinteDestinatario } from '@/lib/fiscalGuards'
+import {
+  PreviaConferenciaNotaModal,
+  type PreviaTargetTipo,
+} from '@/components/financial/PreviaConferenciaNotaModal'
 import { isNotaFiscalParaModoFiscal } from '@/pages/financial/InvoicesList'
 import {
   Receipt,
@@ -63,6 +67,9 @@ export default function FiscalModule() {
   const canEditFiscal = Boolean(isAdmin || isGestor)
   const [settings, setSettings] = useState<FiscalSettingsModel | null>(null)
   const [draftInvoices, setDraftInvoices] = useState<InvoiceModel[]>([])
+  const [previaOpen, setPreviaOpen] = useState(false)
+  const [previaInvoice, setPreviaInvoice] = useState<InvoiceModel | null>(null)
+  const [previaTipo, setPreviaTipo] = useState<PreviaTargetTipo>('produto')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [testingConnection, setTestingConnection] = useState(false)
@@ -302,7 +309,10 @@ export default function FiscalModule() {
     }
   }
 
-  const handleEmitDraft = async (invId: string) => {
+  // REGRA PERMANENTE: nenhum caminho de emissão pula o espelho de conferência.
+  // "Emitir Agora" abre a PRÉVIA (espelho do endpoint fiscal/espelho, só leitura);
+  // a transmissão /fiscal/emit acontece SÓ pelo "Aprovar e Emitir" dentro do modal.
+  const abrirPreviaEmissao = async (inv: InvoiceModel) => {
     if (!formData.conectado || formData.provedor === 'nenhum') {
       toast({
         title: 'Provedor Inativo',
@@ -312,11 +322,11 @@ export default function FiscalModule() {
       return
     }
 
-    setEmittingId(invId)
+    setEmittingId(inv.id)
     try {
       // GUARDA FISCAL PRÉ-TRANSMISSÃO: se a fatura envolver materiais (NF-e), validar IE x Contribuinte ICMS
       try {
-        const invRecord = await pb.collection('invoices').getOne(invId, {
+        const invRecord = await pb.collection('invoices').getOne(inv.id, {
           expand: 'cliente',
           $autoCancel: false,
         })
@@ -336,7 +346,6 @@ export default function FiscalModule() {
               description: checkGuardaIe.erro,
               variant: 'destructive',
             })
-            setEmittingId(null)
             return
           }
         }
@@ -344,6 +353,20 @@ export default function FiscalModule() {
         console.warn('[FiscalModule] Aviso na validação pré-emissão:', valErr)
       }
 
+      setPreviaInvoice(inv)
+      setPreviaTipo(inv.tipo === 'servico' ? 'servico' : 'produto')
+      setPreviaOpen(true)
+    } finally {
+      setEmittingId(null)
+    }
+  }
+
+  // Chamado APENAS pelo botão "Aprovar e Emitir" dentro do espelho.
+  const handleEmitDraft = async () => {
+    if (!previaInvoice) return
+    const invId = previaInvoice.id
+    setEmittingId(invId)
+    try {
       const res = await pb.send('/backend/v1/fiscal/emit', {
         method: 'POST',
         body: { invoice_id: invId },
@@ -358,6 +381,7 @@ export default function FiscalModule() {
           title: 'Nota Fiscal Emitida!',
           description: `Documento gerado: ${res.numero_provedor}`,
         })
+        setPreviaOpen(false)
         loadData()
       } else {
         toast({
@@ -1438,7 +1462,7 @@ export default function FiscalModule() {
                       <Button
                         size="sm"
                         disabled={emittingId === inv.id || !isConnected}
-                        onClick={() => handleEmitDraft(inv.id)}
+                        onClick={() => abrirPreviaEmissao(inv)}
                         className={`h-7 text-xs ${
                           isConnected
                             ? 'bg-teal-700 hover:bg-teal-800 text-white'
@@ -1470,6 +1494,15 @@ export default function FiscalModule() {
           </div>
         </CardContent>
       </Card>
+
+      {/* ESPELHO DE CONFERÊNCIA PRÉ-EMISSÃO — único caminho para transmitir */}
+      <PreviaConferenciaNotaModal
+        open={previaOpen}
+        onOpenChange={setPreviaOpen}
+        invoice={previaInvoice}
+        targetTipo={previaTipo}
+        onConfirmarEmitir={handleEmitDraft}
+      />
     </div>
   )
 }
