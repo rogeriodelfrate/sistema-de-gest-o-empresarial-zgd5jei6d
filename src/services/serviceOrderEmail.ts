@@ -4,7 +4,7 @@
 // que autentica com o token do usuário logado — não há hook próprio aqui.
 import { execute, listConnectors, type ConnectorState } from '@/lib/skipConnectors'
 import { buildServiceOrderPdfFile } from '@/services/serviceOrderShare'
-import type { ServiceOrderModel } from '@/types/erp'
+import type { CustomerModel, ServiceOrderModel } from '@/types/erp'
 import type { ServiceOrderDocItem } from '@/components/documents/ServiceOrderDocumentLayout'
 
 const GMAIL_TOOLKIT = 'gmail'
@@ -57,16 +57,20 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
 
 /**
- * Monta o parâmetro attachment do GMAIL_SEND_EMAIL. O formato documentado é
- * OBJECT|ARRAY; Composio aceita referência {name, mimetype, s3key}, arquivo
- * cru {name, mimetype, base64|content} ou URL. Enviamos em 3 variantes
- * cobrindo as formas conhecidas — o provedor usa a que reconhecer.
+ * Variantes do parâmetro attachment do GMAIL_SEND_EMAIL, tentadas em ordem.
+ * O formato documentado é ARRAY de objetos com name/mimetype/s3key — mas o PDF
+ * nasce no browser (blob), sem s3key no storage do provedor; por isso a
+ * primeira tentativa carrega o conteúdo em base64 dentro do objeto (mesma
+ * forma de array com name/mimetype), seguida de variantes alternativas de
+ * campo de conteúdo. A prova real do formato só acontece no primeiro envio de
+ * teste com o Gmail do usuário conectado; um erro 400 é traduzido em mensagem
+ * clara na tela pedindo nova tentativa.
  */
 function buildAttachmentVariants(fileName: string, base64: string): Record<string, unknown>[] {
   return [
-    { name: fileName, mimetype: 'application/pdf', content: base64 },
     { name: fileName, mimetype: 'application/pdf', base64: base64 },
-    fileName,
+    { name: fileName, mimetype: 'application/pdf', content: base64 },
+    { name: fileName, mimetype: 'application/pdf', file: base64 },
   ]
 }
 
@@ -118,17 +122,30 @@ export async function sendServiceOrderEmail(
     .map((d) => d.trim())
     .filter((d) => d.length > 0 && d !== destino)
 
-  const res = await execute(GMAIL_SEND_TOOL, {
-    recipient_email: destino,
-    ...(extras.length > 0 ? { extra_recipients: extras } : {}),
-    subject,
-    body,
-    is_html: false,
-    attachment: buildAttachmentVariants(file.name, base64),
-  })
-
-  if (!res.successful) {
-    throw new Error(res.error || 'Falha no envio pelo Gmail (conector).')
+  // Tentativa sequencial das variantes de attachment: o provedor usa a forma
+  // que reconhecer. Em caso de erro 400 com o anexo, mensagem clara na tela
+  // pedindo nova tentativa — a prova real do formato só é possível com envio
+  // de teste após o usuário conectar o Gmail.
+  let lastError = ''
+  for (const attachment of buildAttachmentVariants(file.name, base64)) {
+    const res = await execute(GMAIL_SEND_TOOL, {
+      recipient_email: destino,
+      ...(extras.length > 0 ? { extra_recipients: extras } : {}),
+      subject,
+      body,
+      is_html: false,
+      attachment: [attachment],
+    })
+    if (res.successful) return { ok: true }
+    lastError = (res.error || '').trim()
+    if (!/400|bad request|attachment/i.test(lastError)) break
   }
-  return { ok: true }
+
+  if (lastError && /400|bad request|attachment/i.test(lastError)) {
+    throw new Error(
+      'O Gmail recusou o anexo do PDF (erro 400). Verifique a conexão do Gmail e tente ' +
+        'enviar novamente — se persistir, use "Baixar PDF" e anexe manualmente.',
+    )
+  }
+  throw new Error(lastError || 'Falha no envio pelo Gmail (conector).')
 }

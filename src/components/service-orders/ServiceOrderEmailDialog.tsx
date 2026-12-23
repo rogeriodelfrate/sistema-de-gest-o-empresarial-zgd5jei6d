@@ -29,7 +29,6 @@ import { ServiceOrderDocItem } from '@/components/documents/ServiceOrderDocument
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { useToast } from '@/hooks/use-toast'
 import { ConnectorButton } from '@/components/skip/ConnectorButton'
-import { ConnectPopupBlockedError } from '@/lib/skipConnectors'
 import {
   GMAIL_CONNECT_HELP,
   buildEmailDraft,
@@ -124,6 +123,15 @@ export function ServiceOrderEmailDialog({
     showPrices,
     refreshGmailState,
   ])
+
+  // O ConnectorButton atualiza o próprio status; ao voltar do pop-up de
+  // consentimento (window.focus), o diálogo reconsulta para liberar o envio.
+  useEffect(() => {
+    if (!open) return
+    const refresh = () => refreshGmailState()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [open, refreshGmailState])
 
   const gmailConectado = gmailState === 'connected'
 
@@ -253,20 +261,7 @@ export function ServiceOrderEmailDialog({
               </p>
             </div>
           </div>
-          {!gmailConectado && (
-            <ConnectorButton
-              toolkit="gmail"
-              onConnected={() => {
-                void refreshGmailState()
-              }}
-              onPopupBlocked={(err: ConnectPopupBlockedError) => {
-                setErrorMessage(
-                  'O navegador bloqueou a janela de conexão. Toque no link para conectar: ' +
-                    err.url,
-                )
-              }}
-            />
-          )}
+          {!gmailConectado && <ConnectorButton toolkit="gmail" name="Gmail" className="pt-1" />}
         </div>
 
         {/* Mensagens de Sucesso / Erro */}

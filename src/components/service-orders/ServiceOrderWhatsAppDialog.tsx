@@ -1,7 +1,7 @@
 // Compartilhar a OS via compartilhamento NATIVO do celular (Web Share API),
-// com o PDF oficial anexado. O usuário escolhe o contato no compartilhador
-// (WhatsApp, Telegram, e-mail...). Fallback: download do PDF quando o
-// navegador não suporta share de arquivos (ex.: desktop).
+// com o PDF oficial anexado, ou mensagem DIRETA no WhatsApp (wa.me) com texto
+// pronto e link da OS. Fallback: download do PDF quando o navegador não
+// suporta share de arquivos (ex.: desktop).
 import { useState } from 'react'
 import {
   Dialog,
@@ -14,10 +14,14 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
-import { Share2, Loader2, FileDown, MessageCircle, DollarSign } from 'lucide-react'
+import { Share2, Loader2, FileDown, MessageCircle, DollarSign, ExternalLink } from 'lucide-react'
 import { CustomerModel, ServiceOrderModel } from '@/types/erp'
 import { ServiceOrderDocItem } from '@/components/documents/ServiceOrderDocumentLayout'
 import { shareServiceOrderPdf } from '@/services/serviceOrderShare'
+import {
+  buildServiceOrderWaMeLink,
+  buildServiceOrderWhatsAppMessage,
+} from '@/services/serviceOrderShare'
 
 export interface ServiceOrderWhatsAppDialogProps {
   open: boolean
@@ -58,6 +62,13 @@ export function ServiceOrderWhatsAppDialog({
     }
   }
 
+  const handleDirectMessage = () => {
+    const msg = buildServiceOrderWhatsAppMessage(order, client, { showPrices })
+    const url = buildServiceOrderWaMeLink(msg)
+    window.open(url, '_blank', 'noopener,noreferrer')
+    onOpenChange(false)
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md w-[94vw] sm:w-full rounded-2xl">
@@ -70,7 +81,7 @@ export function ServiceOrderWhatsAppDialog({
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
             Gera o PDF oficial da OS {orderNum} e abre o compartilhamento do celular — você escolhe
-            o contato. Se o aparelho não suportar compartilhar arquivos, o PDF é baixado.
+            o contato. Ou envie uma mensagem direta com o link da OS.
           </DialogDescription>
         </DialogHeader>
 
@@ -99,12 +110,12 @@ export function ServiceOrderWhatsAppDialog({
               className="text-xs font-bold text-amber-950 flex items-center gap-1.5 cursor-pointer"
             >
               <DollarSign className="h-4 w-4 text-amber-700" />
-              Mostrar valores no PDF
+              Mostrar valores no PDF e na mensagem
             </Label>
             <p className="text-[11px] text-amber-800 leading-tight">
               {showPrices
-                ? 'Ativo: o PDF inclui preços unitários, subtotais e total.'
-                : 'Desativado: o PDF mostra apenas descrições e quantidades.'}
+                ? 'Ativo: o PDF e a mensagem incluem preços, subtotais e total.'
+                : 'Desativado: o PDF e a mensagem mostram apenas descrições e quantidades.'}
             </p>
           </div>
           <Switch
@@ -125,16 +136,13 @@ export function ServiceOrderWhatsAppDialog({
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancelar
-          </Button>
+        <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
           <Button
             type="button"
             size="sm"
             disabled={busy}
             onClick={handleShare}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 min-h-[44px] sm:min-h-9"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 min-h-[44px] sm:min-h-9 w-full"
           >
             {busy ? (
               <>
@@ -145,6 +153,27 @@ export function ServiceOrderWhatsAppDialog({
                 <Share2 className="h-3.5 w-3.5" /> Compartilhar PDF (Recomendado)
               </>
             )}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={handleDirectMessage}
+            className="gap-1.5 min-h-[44px] sm:min-h-9 w-full border-emerald-500/60 text-emerald-800 hover:bg-emerald-50 font-semibold"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            Mensagem direta (wa.me)
+            <ExternalLink className="h-3 w-3" />
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            disabled={busy}
+            className="min-h-[44px] sm:min-h-9 w-full"
+          >
+            Cancelar
           </Button>
         </div>
       </DialogContent>

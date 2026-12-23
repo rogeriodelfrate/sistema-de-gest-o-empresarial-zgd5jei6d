@@ -42,6 +42,7 @@ import {
   Share2,
   Mail,
   MessageSquare,
+  MessageCircle,
   ChevronRight,
   FileText,
 } from 'lucide-react'
@@ -1316,6 +1317,30 @@ export default function ServiceOrdersList() {
                         </div>
                       </div>
 
+                      {/* Botões de compartilhamento: WhatsApp (PDF/compart. nativo + wa.me) e E-mail */}
+                      {canShareOS && (
+                        <div className="flex items-center gap-1 shrink-0 relative z-10">
+                          <button
+                            type="button"
+                            title="Enviar por WhatsApp"
+                            aria-label={`Enviar OS ${o.numero} por WhatsApp`}
+                            onClick={() => handleOpenWhatsAppShare(o)}
+                            className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-emerald-500/50 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                          >
+                            <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Enviar por E-mail"
+                            aria-label={`Enviar OS ${o.numero} por e-mail`}
+                            onClick={() => handleOpenEmailShare(o)}
+                            className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-teal-500/50 bg-teal-950/60 text-teal-300 hover:bg-teal-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-500/60"
+                          >
+                            <Mail className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+
                       {/* Fallback secundário do número da OS no rodapé caso telas ultracompactas */}
                       <span className="font-mono text-[11px] text-slate-400 font-medium shrink-0">
                         {o.numero}
@@ -1660,11 +1685,6 @@ export default function ServiceOrdersList() {
           order={whatsappShareTarget}
           client={whatsappShareTarget.expand?.cliente || null}
           items={shareItems}
-          onPrintPdf={() => {
-            setSelectedOrderForPreview(whatsappShareTarget)
-            setPreviewItems(shareItems)
-            setPreviewOpen(true)
-          }}
         />
       )}
 

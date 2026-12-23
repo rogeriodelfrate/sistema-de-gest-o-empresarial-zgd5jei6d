@@ -1,6 +1,7 @@
 // Compartilhamento de PDF da OS: usa o gerador oficial (serviceOrderPdfExport)
 // e abre o compartilhamento nativo do celular; fallback = download.
 import { generateServiceOrderPdfBlob } from '@/services/serviceOrderPdfExport'
+import { formatCurrency } from '@/lib/formatters'
 import type { CustomerModel, ServiceOrderModel } from '@/types/erp'
 import type { ServiceOrderDocItem } from '@/components/documents/ServiceOrderDocumentLayout'
 
@@ -71,4 +72,49 @@ async function downloadBlob(file: File): Promise<void> {
   a.click()
   document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+export interface ServiceOrderWhatsAppTextOptions {
+  showPrices?: boolean
+}
+
+/**
+ * Mensagem pronta de WhatsApp para a OS: texto amigável + link do app.
+ * Mesma regra dos demais canais: valores só quando showPrices está ligado.
+ */
+export function buildServiceOrderWhatsAppMessage(
+  order: ServiceOrderModel,
+  client?: CustomerModel | null,
+  options?: ServiceOrderWhatsAppTextOptions,
+): string {
+  const numero = order.numero || 'OS'
+  const nomeCliente = client?.nome_razao || client?.nome_fantasia || ''
+  const servico = order.descricao?.trim() || 'Atendimento técnico em campo'
+  const status = order.status || 'Aberta'
+
+  const linhas: string[] = []
+  linhas.push(`Olá${nomeCliente ? `, ${nomeCliente}` : ''}!`)
+  linhas.push('')
+  linhas.push(`Segue a Ordem de Serviço nº ${numero} — RD Engenharia e Segurança.`)
+  linhas.push(`Serviço: ${servico}`)
+  linhas.push(`Status: ${status}`)
+  if (options?.showPrices && typeof order.valor_total === 'number' && order.valor_total > 0) {
+    linhas.push(`Valor total: ${formatCurrency(order.valor_total)}`)
+  }
+  linhas.push('')
+  linhas.push(`Veja os detalhes completos no link: ${buildServiceOrderLink(order)}`)
+  linhas.push('')
+  linhas.push('Qualquer dúvida, estamos à disposição.')
+  return linhas.join('\n')
+}
+
+/** Link público do app para abrir a OS (usado na mensagem de WhatsApp). */
+export function buildServiceOrderLink(order: ServiceOrderModel): string {
+  const origem = typeof window !== 'undefined' ? window.location.origin : ''
+  return `${origem}/ordens-servico/${order.id}/editar`
+}
+
+/** Link wa.me (WhatsApp) com mensagem pronta, sem número fixado — o usuário escolhe o contato. */
+export function buildServiceOrderWaMeLink(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`
 }
