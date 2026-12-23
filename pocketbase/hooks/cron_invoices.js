@@ -4799,7 +4799,33 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // Classificação tributária federal (cClassTrib) e CSTs da Reforma Tributária são
         // resolvidos em buildNfseNacionalTributoCampos() (fiscal_nfse_nacional_payload.js).
 
-        const isoEmissao = getIsoDateTimeSp()
+        // FIX E0008 (v0.0.1159): dhEmi da NFS-e da rotina com fuso de Brasília REAL
+        // — instante atual − 3h, montado campo a campo em UTC com offset -03:00.
+        // NUNCA instante UTC re-rotulado como -03:00 (adiantava 3h → rejeição
+        // [E0008] "data de emissão posterior ao processamento", bug da 1ª
+        // transmissão da NFS-048 às 12:00:59Z). Mesma semântica canônica do
+        // getSaoPauloIsoDateTime() (route_provider_emit.js v0.0.1128) + prova
+        // [PROVA_DHEMI] em TODOS os caminhos de transmissão NFS-e.
+        const __agoraBrlCron = new Date(Date.now() - 3 * 60 * 60 * 1000)
+        const __pad2BrlCron = (nBrl) => String(nBrl).padStart(2, '0')
+        const isoEmissao =
+          String(__agoraBrlCron.getUTCFullYear()) +
+          '-' +
+          __pad2BrlCron(__agoraBrlCron.getUTCMonth() + 1) +
+          '-' +
+          __pad2BrlCron(__agoraBrlCron.getUTCDate()) +
+          'T' +
+          __pad2BrlCron(__agoraBrlCron.getUTCHours()) +
+          ':' +
+          __pad2BrlCron(__agoraBrlCron.getUTCMinutes()) +
+          ':' +
+          __pad2BrlCron(__agoraBrlCron.getUTCSeconds()) +
+          '-03:00'
+        console.log(
+          '[PROVA_DHEMI] (cron NFS-e) dhEmi da DPS enviada: ' +
+            isoEmissao +
+            ' (fuso de Brasília real, gerado no dispatch)',
+        )
         const valorServicoNum = invoice.getFloat('valor')
         // FIX DESCONTO DO CABEÇALHO NO CRON (v0.0.1131 — espelho exato do fix
         // v0.0.1130 em route_provider_emit.js): o payload NFS-e da rotina ignorava
@@ -5912,6 +5938,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             ? 2
             : 1
 
+        // PROVA DHEMI (NF-e do cron — v0.0.1159): log da data de emissão no
+        // dispatch (fuso de Brasília real, offset -03:00 — mesma semântica do
+        // getSaoPauloIsoDateTime() de route_provider_emit.js).
+        console.log(
+          '[PROVA_DHEMI] (cron NF-e) data_emissao enviada: ' +
+            getIsoDateTimeSp() +
+            ' (fuso de Brasília real, gerado no dispatch)',
+        )
         const payload = {
           natureza_operacao: 'Remessa de locacao ou material',
           data_emissao: getIsoDateTimeSp(),
@@ -9666,9 +9700,36 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         rpsSimuladoRenumerado,
     )
 
+    // FIX E0008 (v0.0.1159): dhEmi da simulação com fuso de Brasília REAL
+    // (instante atual − 3h, montado campo a campo em UTC, offset -03:00) — NUNCA
+    // instante UTC re-rotulado como -03:00 (`toISOString().replace(...,'-03:00')`
+    // adiantava 3h e a SEFAZ rejeitava [E0008] "data de emissão posterior ao
+    // processamento"; foi exatamente o bug da 1ª transmissão da NFS-048 às
+    // 12:00:59Z). Mesma semântica do getSaoPauloIsoDateTime() do caminho manual
+    // (route_provider_emit.js v0.0.1128/v0.0.1159) — espelho fiel da transmissão.
+    const __agoraBrlSim = new Date(Date.now() - 3 * 60 * 60 * 1000)
+    const __pad2BrlSim = (nBrl) => String(nBrl).padStart(2, '0')
+    const dataEmissaoSim =
+      String(__agoraBrlSim.getUTCFullYear()) +
+      '-' +
+      __pad2BrlSim(__agoraBrlSim.getUTCMonth() + 1) +
+      '-' +
+      __pad2BrlSim(__agoraBrlSim.getUTCDate()) +
+      'T' +
+      __pad2BrlSim(__agoraBrlSim.getUTCHours()) +
+      ':' +
+      __pad2BrlSim(__agoraBrlSim.getUTCMinutes()) +
+      ':' +
+      __pad2BrlSim(__agoraBrlSim.getUTCSeconds()) +
+      '-03:00'
+    console.log(
+      '[PROVA_DHEMI] (simulação cron) dhEmi da DPS simulada: ' +
+        dataEmissaoSim +
+        ' (fuso de Brasília real, gerado no dispatch)',
+    )
     const samplePayload = {
-      data_emissao: new Date().toISOString().replace(/\.\d{3}Z$/, '-03:00'),
-      data_competencia: new Date().toISOString().slice(0, 10),
+      data_emissao: dataEmissaoSim,
+      data_competencia: dataEmissaoSim.slice(0, 10),
       serie_dps: '1',
       numero_dps: rpsSimulado,
       numero_rps: rpsSimulado,

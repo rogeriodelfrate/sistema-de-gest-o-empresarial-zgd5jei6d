@@ -247,6 +247,15 @@ routerAdd(
       }
       var isoEmissao = getSaoPauloIso()
       var dataCompetencia = isoEmissao.slice(0, 10)
+      // FIX E0008 (v0.0.1159): prova espelhando o branch manual
+      // (route_provider_emit.js): log da dhEmi no dispatch — instante de Brasília
+      // real com offset -03:00, NUNCA instante UTC re-rotulado (adiantava 3h e a
+      // SEFAZ rejeitava [E0008] "data de emissão posterior ao processamento").
+      console.log(
+        '[PROVA_DHEMI] (substitutiva v2) dhEmi da DPS enviada: ' +
+          isoEmissao +
+          ' (fuso de Brasília real, gerado no dispatch)',
+      )
       // cIndOp (6 dígitos oficiais) e cTribNacional (6 dígitos) — regra canônica inline
       var lcClean = String(codigoLc116 || '').replace(/\D/g, '')
       var cIndOp = '100301'

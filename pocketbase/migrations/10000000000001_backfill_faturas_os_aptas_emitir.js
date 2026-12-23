@@ -44,14 +44,9 @@ migrate(
       // --- Itens: copiar fiscal do cadastro do produto onde falta ---
       let itens = []
       try {
-        itens = app.findRecordsByFilter(
-          'invoice_items',
-          'fatura = {:id}',
-          'created',
-          500,
-          0,
-          { id: fatura.id },
-        )
+        itens = app.findRecordsByFilter('invoice_items', 'fatura = {:id}', 'created', 500, 0, {
+          id: fatura.id,
+        })
       } catch (errItens) {
         itens = []
       }
@@ -97,15 +92,21 @@ migrate(
       console.log(
         '[backfill-faturas-os] fatura ' +
           String(fatura.get('numero')) +
-          ' (' + fatura.id + ') corrigida: status_servico=Pendente, valor_servicos=' +
-          (Math.round((valor - valorFrete) * 100) / 100) +
-          ', itens corrigidos nesta fatura até aqui: ' + itensCorrigidos,
+          ' (' +
+          fatura.id +
+          ') corrigida: status_servico=Pendente, valor_servicos=' +
+          Math.round((valor - valorFrete) * 100) / 100 +
+          ', itens corrigidos nesta fatura até aqui: ' +
+          itensCorrigidos,
       )
     }
 
     console.log(
-      '[backfill-faturas-os] fim: ' + faturasCorrigidas + ' fatura(s), ' +
-        itensCorrigidos + ' item(ns) corrigido(s)',
+      '[backfill-faturas-os] fim: ' +
+        faturasCorrigidas +
+        ' fatura(s), ' +
+        itensCorrigidos +
+        ' item(ns) corrigido(s)',
     )
   },
   (app) => {

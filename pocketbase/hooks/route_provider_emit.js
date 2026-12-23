@@ -2847,21 +2847,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // SEFAZ rejeitava "[E0008] data de emissão posterior ao processamento" nas
       // refs REC161_SRV_mxx3zr82 / REC161_SRV_mxx4197n). A competência é o mesmo
       // dia da emissão.
-      const __agoraBrl = new Date(Date.now() - 3 * 60 * 60 * 1000)
-      const __pad2Brl = (nBrl) => String(nBrl).padStart(2, '0')
-      const isoEmissao =
-        String(__agoraBrl.getUTCFullYear()) +
-        '-' +
-        __pad2Brl(__agoraBrl.getUTCMonth() + 1) +
-        '-' +
-        __pad2Brl(__agoraBrl.getUTCDate()) +
-        'T' +
-        __pad2Brl(__agoraBrl.getUTCHours()) +
-        ':' +
-        __pad2Brl(__agoraBrl.getUTCMinutes()) +
-        ':' +
-        __pad2Brl(__agoraBrl.getUTCSeconds()) +
-        '-03:00'
+      // Padronização E0008 (v0.0.1159): a montagem inline foi substituída pela
+      // helper getSaoPauloIsoDateTime() (definida neste arquivo, MESMA semântica:
+      // instante atual + offset -03:00 real, campo a campo em UTC). Fonte única
+      // para TODOS os caminhos deste arquivo — nunca instante UTC re-rotulado.
+      const isoEmissao = getSaoPauloIsoDateTime()
       const dataCompetencia = isoEmissao.slice(0, 10)
       console.log(
         '[PROVA_DHEMI] (manual) dhEmi da DPS enviada: ' +
@@ -3904,6 +3894,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // 1 = Consumidor final (não contribuinte, isento ou pessoa física)
       const consumidorFinalCalculado = tipoContribuinteIcms === 'contribuinte' ? 0 : 1
 
+      // PROVA DHEMI (NF-e manual — v0.0.1159): log da data de emissão no
+      // dispatch (fuso de Brasília real, offset -03:00).
+      console.log(
+        '[PROVA_DHEMI] (manual NF-e) data_emissao enviada: ' +
+          getSaoPauloIsoDateTime() +
+          ' (fuso de Brasília real, gerado no dispatch)',
+      )
       const endpoint = '/v2/nfe?ref=' + encodeURIComponent(refNota)
       const payload = {
         natureza_operacao: 'Venda de mercadoria',
