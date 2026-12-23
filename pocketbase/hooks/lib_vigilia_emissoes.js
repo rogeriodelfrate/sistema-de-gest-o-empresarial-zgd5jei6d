@@ -391,6 +391,7 @@
     var reemitidasOk = 0
     var desistidas = 0
     var aguardando = 0
+    var pendentesConsultadas = 0
 
     // ------- helpers aninhados (escopo do callback do cron) -------
     function refDaFaturaC(rec) {
@@ -624,11 +625,131 @@
           )
         }
       }
+    } catch (errVigilia) {
+      console.error('[VIGILIA] Erro na varredura: ' + String(errVigilia))
+    }
+
+    // =======================================================================
+    // SEGUNDA VARREDURA — POLLER DE PENDENTES (NFS-e/NF-e assíncronas).
+    // Provedor (Focus/Ambiente Nacional) responde "processando_autorizacao":
+    // a fatura fica status_servico/status_produto = 'Pendente' (ou texto com
+    // "processando") com numero_provedor preenchido. Aqui SÓ CONSULTAMOS o
+    // provedor via rota GET /backend/v1/fiscal/nfe/{ref}/consultar
+    // (route_nfe_consultar.js), que grava autorização/rejeição, número
+    // oficial, chave, mãe/filha e contador fiscal. NADA é reemitido aqui —
+    // mesmo sem a rota acima responder, nada muda nesta varredura.
+    // Mesmo QUIRK JSVM: tudo aninhado DENTRO do callback do cron.
+    // =======================================================================
+    function chamarRotaConsultaC(refLocal) {
+      var baseC = String($os.getenv('PB_INSTANCE_URL') || '').replace(/\/+$/, '')
+      var tokC = String($os.getenv('PB_SUPERUSER_TOKEN') || '').trim()
+      if (!baseC || !tokC) {
+        return {
+          httpStatus: 0,
+          data: { ok: false, error: 'Poller: PB_INSTANCE_URL/PB_SUPERUSER_TOKEN ausentes' },
+        }
+      }
+      try {
+        var respC = $http.send({
+          url: baseC + '/backend/v1/fiscal/nfe/' + encodeURIComponent(refLocal) + '/consultar',
+          method: 'GET',
+          headers: {
+            Authorization: 'Bearer ' + tokC,
+            Accept: 'application/json',
+          },
+          timeout: 120,
+        })
+        var bodyC = respC && respC.raw ? respC.raw : ''
+        var dataC = null
+        try {
+          dataC = JSON.parse(bodyC)
+        } catch (_) {
+          // JSON do Go tem ordem de chaves não determinística — não confiar em
+          // ordem; só strings primitivas. Resposta não-JSON vira erro textual.
+          dataC = {
+            ok: false,
+            error: 'Resposta não-JSON da rota de consulta: ' + String(bodyC).slice(0, 300),
+          }
+        }
+        return { httpStatus: (respC && respC.statusCode) || 0, data: dataC }
+      } catch (errHttpC) {
+        return {
+          httpStatus: 0,
+          data: { ok: false, error: 'Falha HTTP na rota de consulta: ' + String(errHttpC) },
+        }
+      }
+    }
+
+    try {
+      var candidatos = $app.findRecordsByFilter(
+        'invoices',
+        'status_servico ~ "Pendente" || status_servico ~ "processando" || status_produto ~ "Pendente" || status_produto ~ "processando"',
+        '-updated',
+        15,
+        0,
+      )
+      for (var p = 0; p < candidatos.length; p++) {
+        try {
+          var recP = candidatos[p]
+          var faturaIdP = String(recP.id)
+          if (estaAutorizadaC(recP)) continue
+          var refP = refDaFaturaC(recP)
+          if (!refP) continue
+          var numeroP = recP.getString('numero') || recP.id
+          console.log(
+            '[POLLER Pendentes] Consultando ' +
+              numeroP +
+              ' (' +
+              faturaIdP +
+              ') ref ' +
+              refP +
+              ' — status_servico="' +
+              String(recP.getString('status_servico') || '') +
+              '" status_produto="' +
+              String(recP.getString('status_produto') || '') +
+              '"',
+          )
+          var resC = chamarRotaConsultaC(refP)
+          var resumoC = ''
+          var dataC2 = resC.data
+          if (dataC2) {
+            if (dataC2.ok === true) {
+              resumoC =
+                'ok=true status="' +
+                String(dataC2.status_provedor || dataC2.status || '') +
+                '" numero="' +
+                String(dataC2.numero_nota || dataC2.numero || '') +
+                '"'
+            } else {
+              resumoC =
+                'ok=false erro="' +
+                String(dataC2.error || dataC2.message || 'desconhecido').slice(0, 240) +
+                '"'
+            }
+          } else {
+            resumoC = 'corpo vazio'
+          }
+          console.log(
+            '[POLLER Pendentes] ' + numeroP + ': HTTP ' + resC.httpStatus + ' — ' + resumoC,
+          )
+          pendentesConsultadas++
+        } catch (errUmaP) {
+          console.error(
+            '[POLLER Pendentes] Erro ao processar fatura ' +
+              candidatos[p].id +
+              ': ' +
+              String(errUmaP),
+          )
+        }
+      }
+      // emErro é var do primeiro bloco (hoisted): pode não existir se a primeira
+      // busca falhou — daí a guarda, para o resumo nunca morrer.
+      var analisadasTotais = typeof emErro !== 'undefined' && emErro ? emErro.length : 0
       console.log(
         '[VIGILIA] Fim da varredura em ' +
           new Date().toISOString() +
           ': analisadas=' +
-          emErro.length +
+          analisadasTotais +
           ' processadas=' +
           processadas +
           ' ok=' +
@@ -636,10 +757,12 @@
           ' desistidas=' +
           desistidas +
           ' aguardando=' +
-          aguardando,
+          aguardando +
+          ' pendentesConsultadas=' +
+          pendentesConsultadas,
       )
-    } catch (errVigilia) {
-      console.error('[VIGILIA] Erro na varredura: ' + String(errVigilia))
+    } catch (errPendentes) {
+      console.error('[POLLER Pendentes] Erro na varredura: ' + String(errPendentes))
     }
   })
 })()
