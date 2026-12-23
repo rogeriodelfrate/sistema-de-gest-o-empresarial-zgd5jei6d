@@ -93,8 +93,8 @@ import { getTechnicianLocation, getCentralStockLocation } from '@/services/stock
 import { registerLaborCostFromCompletedServiceOrder } from '@/services/projectCostService'
 import {
   compressImageToJpegFile,
-  signatureToPngFile,
   resolveServiceOrderFileUrl,
+  recomprimirDataUrlGrande,
 } from '@/services/serviceOrderFiles'
 import {
   MobileStickyBottomBar,
@@ -845,7 +845,12 @@ export default function ServiceOrderForm() {
     }
 
     try {
-      const dataUrl = await comprimirImagemParaDataUrl(file)
+      // Orçamento por foto: 10 fotos × ~85KB ≈ 850KB — bem abaixo do teto de
+      // 1MB de JSON do PocketBase (fotos_galeria_json vai no corpo do registro)
+      const dataUrl = await comprimirImagemParaDataUrl(file, {
+        maxEdge: 1280,
+        maxBytes: 85_000,
+      })
       const novoItem: OSFotoGaleriaItem = {
         id: `foto_cam_${Date.now()}`,
         url: dataUrl,
@@ -923,76 +928,44 @@ export default function ServiceOrderForm() {
     const filesToProcess = Array.from(files).slice(0, vagasDisponiveis)
     const MAX_FILE_SIZE = 20 * 1024 * 1024 // 20 MB
 
-    const processSingleFile = (file: File): Promise<OSFotoGaleriaItem | null> => {
-      return new Promise((resolve) => {
-        if (file.size > MAX_FILE_SIZE) {
-          toast({
-            title: 'Arquivo excede 20MB',
-            description: `A foto "${file.name}" ultrapassa o limite de 20MB.`,
-            variant: 'destructive',
-          })
-          return resolve(null)
+    const processSingleFile = async (file: File): Promise<OSFotoGaleriaItem | null> => {
+      if (file.size > MAX_FILE_SIZE) {
+        toast({
+          title: 'Arquivo excede 20MB',
+          description: `A foto "${file.name}" ultrapassa o limite de 20MB.`,
+          variant: 'destructive',
+        })
+        return null
+      }
+
+      const isImg = file.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(file.name)
+      if (!isImg) {
+        toast({
+          title: 'Formato não suportado',
+          description: `"${file.name}" deve ser JPG, PNG ou WEBP.`,
+          variant: 'destructive',
+        })
+        return null
+      }
+
+      // Mesmo caminho de compressão da foto de câmera: data URL JPEG pequeno
+      // (teto por foto garante que fotos_galeria_json não estoure o 1MB de JSON)
+      try {
+        const dataUrl = await comprimirImagemParaDataUrl(file, {
+          maxEdge: 1280,
+          maxBytes: 85_000,
+        })
+        return {
+          id: `foto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          url: dataUrl,
+          timestamp: new Date().toLocaleString('pt-BR'),
+          gps_texto: gpsTxt,
+          latitude: coordsObj?.latitude,
+          longitude: coordsObj?.longitude,
         }
-
-        const isImg = file.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(file.name)
-        if (!isImg) {
-          toast({
-            title: 'Formato não suportado',
-            description: `"${file.name}" deve ser JPG, PNG ou WEBP.`,
-            variant: 'destructive',
-          })
-          return resolve(null)
-        }
-
-        const reader = new FileReader()
-        reader.onload = (event) => {
-          const src = event.target?.result as string
-          if (!src) return resolve(null)
-
-          const img = new Image()
-          img.onload = () => {
-            const canvas = document.createElement('canvas')
-            const MAX_WIDTH = 1280
-            const MAX_HEIGHT = 1280
-            let width = img.width
-            let height = img.height
-
-            if (width > height) {
-              if (width > MAX_WIDTH) {
-                height = Math.round((height * MAX_WIDTH) / width)
-                width = MAX_WIDTH
-              }
-            } else {
-              if (height > MAX_HEIGHT) {
-                width = Math.round((width * MAX_HEIGHT) / height)
-                height = MAX_HEIGHT
-              }
-            }
-
-            canvas.width = width
-            canvas.height = height
-            const ctx = canvas.getContext('2d')
-            if (ctx) {
-              ctx.drawImage(img, 0, 0, width, height)
-              const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
-              resolve({
-                id: `foto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                url: dataUrl,
-                timestamp: new Date().toLocaleString('pt-BR'),
-                gps_texto: gpsTxt,
-                latitude: coordsObj?.latitude,
-                longitude: coordsObj?.longitude,
-              })
-            } else {
-              resolve(null)
-            }
-          }
-          img.onerror = () => resolve(null)
-          img.src = src
-        }
-        reader.onerror = () => resolve(null)
-        reader.readAsDataURL(file)
-      })
+      } catch {
+        return null
+      }
     }
 
     const novosItens = (await Promise.all(filesToProcess.map(processSingleFile))).filter(
@@ -1327,17 +1300,52 @@ export default function ServiceOrderForm() {
       }
 
       if (assinaturaTecnico && assinaturaTecnico.startsWith('data:')) {
-        assinaturaTecnicoFile = signatureToPngFile(
-          assinaturaTecnico,
-          `assinatura_tecnico_${numero.trim() || 'os'}_${Date.now()}.png`,
-        )
+        // Causa raiz do estouro de 1MB: assinatura PNG full-res (dpr do celular)
+        // convertida em arquivo sem compressão. Mesmo tratamento da foto:
+        // compressão com fundo branco (mantém legibilidade sobre a linha).
+        try {
+          assinaturaTecnicoFile = await compressImageToJpegFile(
+            assinaturaTecnico,
+            `assinatura_tecnico_${numero.trim() || 'os'}_${Date.now()}.jpg`,
+            900,
+            0.85,
+          )
+        } catch (errSig) {
+          console.warn('[ServiceOrderForm] Falha ao comprimir assinatura (técnico):', errSig)
+        }
       }
 
       if (assinaturaCliente && assinaturaCliente.startsWith('data:')) {
-        assinaturaClienteFile = signatureToPngFile(
-          assinaturaCliente,
-          `assinatura_cliente_${numero.trim() || 'os'}_${Date.now()}.png`,
+        try {
+          assinaturaClienteFile = await compressImageToJpegFile(
+            assinaturaCliente,
+            `assinatura_cliente_${numero.trim() || 'os'}_${Date.now()}.jpg`,
+            900,
+            0.85,
+          )
+        } catch (errSig) {
+          console.warn('[ServiceOrderForm] Falha ao comprimir assinatura (cliente):', errSig)
+        }
+      }
+
+      // Fotos legadas gravadas como data URL base64 grande (versões antigas do app)
+      // são reenviadas no JSON a CADA salvamento e podem, sozinhas, estourar o
+      // limite de 1MB — recomprime as que passarem do teto antes de montar o corpo.
+      let fotosGaleriaParaPayload = fotosGaleria
+      if (fotosGaleria.some((fg) => (fg.url || '').length > 120_000)) {
+        fotosGaleriaParaPayload = await Promise.all(
+          fotosGaleria.map(async (fg) =>
+            (fg.url || '').length > 120_000
+              ? { ...fg, url: await recomprimirDataUrlGrande(fg.url) }
+              : fg,
+          ),
         )
+        setFotosGaleria(fotosGaleriaParaPayload)
+        toast({
+          title: 'Fotos antigas otimizadas',
+          description:
+            'Fotos grandes gravadas em versões anteriores foram recomprimidas para caber no registro.',
+        })
       }
 
       // Se foto/assinaturas forem URLs externas (http/https) ou caminhos curtos, mantém no campo de texto legado (se < 5000 chars)
@@ -1485,7 +1493,7 @@ export default function ServiceOrderForm() {
         pendencias_descricao: sanitizeText(pendenciasDescricao),
 
         // Requisito 2: Galeria de até 5 fotos em fotos_galeria_json
-        fotos_galeria_json: fotosGaleria.map((fg) => ({
+        fotos_galeria_json: fotosGaleriaParaPayload.map((fg) => ({
           url: fg.url,
           arquivo: fg.arquivo,
           timestamp: fg.timestamp,

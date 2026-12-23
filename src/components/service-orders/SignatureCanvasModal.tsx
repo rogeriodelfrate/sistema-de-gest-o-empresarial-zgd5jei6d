@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Eraser, Check, X, PenTool } from 'lucide-react'
+import { comprimirAssinaturaParaDataUrl } from '@/lib/imagem'
 
 export interface SignatureCanvasModalProps {
   open: boolean
@@ -172,13 +173,27 @@ export default function SignatureCanvasModal({
     setHasDrawn(false)
   }
 
-  const handleConfirm = () => {
+  const [gerando, setGerando] = useState(false)
+
+  const handleConfirm = async () => {
     const canvas = canvasRef.current
-    if (!canvas) return
-    // Gera PNG otimizado
-    const dataUrl = canvas.toDataURL('image/png')
-    onSave(dataUrl, signerName.trim())
-    onClose()
+    if (!canvas || gerando) return
+    setGerando(true)
+    // Gera imagem compacta da assinatura: canvas full-res (dpr) vira JPEG
+    // redimensionado (≤900px) com fundo branco — nunca um PNG base64 gigante
+    // (causa raiz do erro "maximum allowed JSON size is 1048576 bytes").
+    try {
+      const pngTemporario = canvas.toDataURL('image/png')
+      const dataUrl = await comprimirAssinaturaParaDataUrl(pngTemporario)
+      onSave(dataUrl, signerName.trim())
+      onClose()
+    } catch {
+      // Canvas indisponível para compressão: mantém o PNG direto (comportamento anterior)
+      onSave(canvas.toDataURL('image/png'), signerName.trim())
+      onClose()
+    } finally {
+      setGerando(false)
+    }
   }
 
   if (!open) return null
@@ -296,7 +311,7 @@ export default function SignatureCanvasModal({
               type="button"
               size="sm"
               onClick={handleConfirm}
-              disabled={!hasDrawn}
+              disabled={!hasDrawn || gerando}
               className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
             >
               <Check className="mr-1 h-3.5 w-3.5" /> Confirmar Assinatura

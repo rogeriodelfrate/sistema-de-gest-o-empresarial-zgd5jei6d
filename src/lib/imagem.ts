@@ -42,6 +42,21 @@ async function carregarImagem(src: string): Promise<HTMLImageElement> {
   })
 }
 
+/** Igual a desenharRedimensionado, mas pinta fundo branco por baixo
+ * (PNG com transparência — ex. assinatura — continua legível em JPEG). */
+function desenharRedimensionadoFundoBranco(
+  img: HTMLImageElement,
+  maxEdge: number,
+): HTMLCanvasElement {
+  const canvas = desenharRedimensionado(img, maxEdge)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas não suportado neste navegador')
+  ctx.globalCompositeOperation = 'destination-over'
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
 /** Desenha a imagem num canvas redimensionado (mantém proporção; nunca amplia). */
 function desenharRedimensionado(img: HTMLImageElement, maxEdge: number): HTMLCanvasElement {
   const w = img.naturalWidth || img.width
@@ -98,4 +113,22 @@ export async function comprimirImagemParaArquivo(
   const blob = await (await fetch(dataUrl)).blob()
   const baseName = src instanceof File && src.name ? src.name.replace(/\.[^.]+$/, '') : 'foto'
   return new File([blob], `${baseName}.jpg`, { type: JPEG_MIME })
+}
+
+/** Compressão para ASSINATURA (traço escuro sobre fundo claro): mesma
+ * mecânica de comprimirImagemParaDataUrl, mas com teto e fundo próprios —
+ * maior borda ≤ 900px e fundo branco pintado por baixo (PNG com
+ * transparência continua legível ao virar JPEG). Teto de bytes bem menor
+ * (assinar em tela nunca gera imagem de cupom) para o registro da OS
+ * ficar longe do limite de 1MB de JSON do PocketBase. */
+export async function comprimirAssinaturaParaDataUrl(
+  src: string,
+  opcoes?: CompressaoImagemOpcoes,
+): Promise<string> {
+  return comprimirImagemParaDataUrl(src, {
+    maxEdge: 900,
+    qualidade: 0.85,
+    maxBytes: 120_000,
+    ...opcoes,
+  })
 }

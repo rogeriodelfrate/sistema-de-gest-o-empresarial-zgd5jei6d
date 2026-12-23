@@ -113,10 +113,34 @@ export async function compressImageToJpegFile(
 }
 
 /**
- * Converte assinatura PNG (canvas) em File PNG preservando transparência/traço
+ * Converte data URL (base64) em File preservando o mime original — mantido
+ * como utilitário interno de compatibilidade para outras telas que gravam
+ * imagens pequenas como arquivo.
  */
 export function signatureToPngFile(dataUrl: string, filename: string): File | null {
   return dataURLtoFile(dataUrl, filename.endsWith('.png') ? filename : `${filename}.png`)
+}
+
+/**
+ * Fotos de galeria gravadas em versões legadas como data URL base64 grande
+ * (às vezes >1MB cada) são reenviadas no JSON do registro a CADA salvamento —
+ * causa raiz do erro "The maximum allowed JSON size is 1048576 bytes".
+ * Recomprime data URLs que passem do teto (JPEG ≤900px), devolvendo a string
+ * compacta para substituir a original antes de montar o payload.
+ */
+export async function recomprimirDataUrlGrande(dataUrl: string): Promise<string> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return dataUrl
+  if (dataUrl.length <= 120_000) return dataUrl // ~120KB de base64 já é seguro
+  try {
+    const { comprimirImagemParaDataUrl } = await import('@/lib/imagem')
+    return await comprimirImagemParaDataUrl(dataUrl, {
+      maxEdge: 900,
+      maxBytes: 85_000,
+    })
+  } catch (err) {
+    console.warn('[serviceOrderFiles] Falha ao recomprimir foto legada grande:', err)
+    return dataUrl
+  }
 }
 
 /**
