@@ -10,7 +10,6 @@ import {
   ServiceOrderNoteModel,
   VehicleModel,
   SerialNumberModel,
-  getNextSequence,
   OSPausaMotivo,
   OSPausaRegistro,
   ClientAddressModel,
@@ -83,6 +82,7 @@ import {
   Pencil,
 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
+import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import SignatureCanvasModal from '@/components/service-orders/SignatureCanvasModal'
 import { comprimirImagemParaDataUrl } from '@/lib/imagem'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -173,7 +173,14 @@ export default function ServiceOrderForm() {
   const [newNoteText, setNewNoteText] = useState('')
   const [addingNote, setAddingNote] = useState(false)
   const [invoicePromptOpen, setInvoicePromptOpen] = useState(false)
+  // RAIZ NFS-048: geração de fatura da OS via GERADOR OFICIAL (modal com escopo
+  // → createInvoiceFromOS), no lugar do gerador improvisado que nascia sem
+  // dados fiscais (itens sem lc116/codigo_municipal, status_servico vazio,
+  // valor_servicos 0) e ficava "nada a emitir" no espelho.
+  const [generateFromOsModalOpen, setGenerateFromOsModalOpen] = useState(false)
   const [docPreviewOpen, setDocPreviewOpen] = useState(false)
+  // Registro da OS carregado (edição) — usado pelo modal oficial de geração de fatura.
+  const [loadedOrder, setLoadedOrder] = useState<ServiceOrderModel | null>(null)
 
   // 1. Identificação Geral da OS
   const [numero, setNumero] = useState('')
@@ -336,6 +343,7 @@ export default function ServiceOrderForm() {
 
         if (id) {
           const rec = await pb.collection('service_orders').getOne(id)
+          setLoadedOrder(rec as unknown as ServiceOrderModel)
           setNumero(rec.numero)
           setCliente(rec.cliente || '')
           setEnderecoExecucao(rec.endereco_execucao || '')
@@ -1796,6 +1804,12 @@ export default function ServiceOrderForm() {
       toast({ title: 'Ordem de Serviço salva com sucesso!' })
 
       // Se concluída, oferecer gerar fatura (somente para quem tem perfil de gestão/permissão explícita)
+      // RAIZ NFS-048: a geração agora usa o GERADOR OFICIAL (modal com escopo →
+      // createInvoiceFromOS), que grava lado fiscal Pendente (status_servico/
+      // status_produto), valor_servicos/valor_produtos e itens com dados fiscais
+      // (lc116/codigo_municipal/cnae do cadastro do produto) — a fatura nasce
+      // APTA a emitir NFS-e/NF-e pelo espelho. O gerador improvisado que criava
+      // fatura "crua" (sem dados fiscais, "nada a emitir" no espelho) foi removido.
       if (status === 'Concluida' && canGenerateInvoiceFromOS) {
         setInvoicePromptOpen(true)
       } else {
@@ -1806,71 +1820,6 @@ export default function ServiceOrderForm() {
       toast({ title: 'Erro ao salvar', description: msg, variant: 'destructive' })
     } finally {
       setLoading(false)
-    }
-  }
-
-  const handleGenerateInvoiceFromOS = async () => {
-    try {
-      const invNum = await getNextSequence('invoices', 'NFS')
-      const targetOsId =
-        id ||
-        (numero
-          ? (
-              await pb
-                .collection('service_orders')
-                .getFirstListItem(`numero="${numero}"`)
-                .catch(() => null)
-            )?.id
-          : null)
-      const inv = await pb.collection('invoices').create({
-        numero: invNum,
-        cliente,
-        tipo: 'servico',
-        data_emissao: getLocalDateYMD(),
-        data_vencimento: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-        status: 'Rascunho',
-        valor: totalOS,
-        custo_total: 0,
-        margem: 100,
-        provedor: 'manual',
-        link_os: targetOsId || null,
-        observacoes: `Fatura gerada a partir da conclusão da OS ${numero}`,
-        historico_status: [
-          {
-            data: new Date().toISOString(),
-            usuario: user?.id,
-            usuario_nome: user?.name || user?.email || 'Sistema',
-            status_anterior: 'Nenhum',
-            novo_status: 'Rascunho',
-            motivo: `Geração a partir da OS ${numero}`,
-          },
-        ],
-      })
-
-      // Inserir itens na fatura
-      for (const it of items) {
-        await pb.collection('invoice_items').create({
-          fatura: inv.id,
-          produto: it.produtoId || null,
-          nome_item: it.nome,
-          quantidade: it.quantidade,
-          preco_unitario: it.preco,
-          subtotal: it.subtotal,
-        })
-      }
-
-      toast({
-        title: 'Fatura gerada com sucesso!',
-        description: `Fatura ${invNum} criada em Rascunho vinculada à OS ${numero}.`,
-      })
-      navigate('/financeiro/faturas')
-    } catch (err: any) {
-      toast({
-        title: 'Erro ao gerar fatura',
-        description: getErrorMessage(err) || err?.message,
-        variant: 'destructive',
-      })
-      navigate('/ordens-servico')
     }
   }
 
@@ -4114,19 +4063,37 @@ export default function ServiceOrderForm() {
             módulo Financeiro com os itens e valor total de{' '}
             <strong>{formatCurrency(totalOS)}</strong>?
           </p>
+          <p className="text-[11px] text-slate-500 -mt-2">
+            A geração usa o fluxo fiscal completo: os itens saem com os dados de emissão do cadastro
+            (LC 116 / código municipal / CNAE) e o lado fiscal nasce Pendente, pronto para emitir a
+            NFS-e pelo espelho de conferência.
+          </p>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => navigate('/ordens-servico')}>
               Apenas Concluir OS
             </Button>
             <Button
               className="bg-teal-700 hover:bg-teal-800 text-white"
-              onClick={handleGenerateInvoiceFromOS}
+              onClick={() => {
+                setInvoicePromptOpen(false)
+                setGenerateFromOsModalOpen(true)
+              }}
             >
-              <Receipt className="mr-1.5 h-3.5 w-3.5" /> Gerar Fatura Agora
+              <Receipt className="mr-1.5 h-3.5 w-3.5" /> Escolher Itens e Gerar Fatura
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* RAIZ NFS-048: geração de fatura a partir da OS usa o GERADOR OFICIAL
+          (GenerateInvoiceFromOsModal → createInvoiceFromOS) — fatura nasce com
+          lado fiscal Pendente e itens com dados fiscais, apta a emitir pelo espelho. */}
+      <GenerateInvoiceFromOsModal
+        open={generateFromOsModalOpen}
+        onOpenChange={setGenerateFromOsModalOpen}
+        order={loadedOrder}
+        onSuccess={() => navigate('/financeiro/faturas')}
+      />
 
       {/* Visualizador de Foto em Tela Cheia */}
       <Dialog
