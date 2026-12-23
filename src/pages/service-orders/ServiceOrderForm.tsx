@@ -8,6 +8,7 @@ import {
   CustomerModel,
   ProductModel,
   ServiceOrderNoteModel,
+  getNextSequence,
   VehicleModel,
   SerialNumberModel,
   OSPausaMotivo,
