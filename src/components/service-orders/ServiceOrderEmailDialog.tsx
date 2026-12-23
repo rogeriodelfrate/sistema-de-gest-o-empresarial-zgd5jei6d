@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -22,12 +22,20 @@ import {
   FileDown,
   Printer,
   DollarSign,
+  ShieldCheck,
 } from 'lucide-react'
 import { CustomerModel, ServiceOrderModel } from '@/types/erp'
 import { ServiceOrderDocItem } from '@/components/documents/ServiceOrderDocumentLayout'
 import { formatCurrency, formatDate } from '@/lib/formatters'
-import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
+import { ConnectorButton } from '@/components/skip/ConnectorButton'
+import { ConnectPopupBlockedError } from '@/lib/skipConnectors'
+import {
+  GMAIL_CONNECT_HELP,
+  buildEmailDraft,
+  getGmailConnectionState,
+  sendServiceOrderEmail,
+} from '@/services/serviceOrderEmail'
 import { downloadServiceOrderPdf } from '@/services/serviceOrderPdfExport'
 
 export interface ServiceOrderEmailDialogProps {
@@ -55,6 +63,7 @@ export function ServiceOrderEmailDialog({
 
   // Toggle de valores dos itens e totais: padrão FALSE
   const [showPrices, setShowPrices] = useState(false)
+  const [gmailState, setGmailState] = useState<string | null>(null)
   const [recipientEmail, setRecipientEmail] = useState(clientEmail)
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
@@ -62,11 +71,21 @@ export function ServiceOrderEmailDialog({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
+  const refreshGmailState = useCallback(async () => {
+    try {
+      const state = await getGmailConnectionState()
+      setGmailState(state?.status ?? null)
+    } catch {
+      setGmailState(null)
+    }
+  }, [])
+
   useEffect(() => {
     if (open) {
       setRecipientEmail(clientEmail)
       setErrorMessage(null)
       setSuccessMessage(null)
+      refreshGmailState()
 
       setSubject(`Ordem de Serviço ${orderNum} - RD Engenharia e Segurança`)
 
@@ -103,7 +122,10 @@ export function ServiceOrderEmailDialog({
     clientEmail,
     clientName,
     showPrices,
+    refreshGmailState,
   ])
+
+  const gmailConectado = gmailState === 'connected'
 
   const handleSendEmail = async () => {
     if (!recipientEmail || !recipientEmail.trim()) {
@@ -116,38 +138,23 @@ export function ServiceOrderEmailDialog({
     setSuccessMessage(null)
 
     try {
-      const response = await pb.send('/backend/v1/service-orders/send-email', {
-        method: 'POST',
-        // Gate $apis.requireAuth: exige "Bearer <token>" (token puro do SDK é rejeitado com 401)
-        headers: { Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '' },
-        body: {
-          order_id: order.id,
-          recipient_email: recipientEmail.trim(),
-          subject: subject.trim(),
-          message: message.trim(),
-          show_prices: showPrices,
-        },
+      await sendServiceOrderEmail({
+        order,
+        to: recipientEmail.trim(),
+        subject: subject.trim(),
+        body: message.trim(),
+        showPrices,
+        client,
+        items,
       })
-
-      if (response && response.ok) {
-        setSuccessMessage(response.message || `E-mail enviado com sucesso para ${recipientEmail}!`)
-        toast({
-          title: 'E-mail enviado com sucesso!',
-          description: `Ordem de Serviço ${orderNum} enviada para ${recipientEmail}.`,
-        })
-      } else {
-        const err =
-          response?.error || response?.message || 'Falha ao enviar e-mail via servidor SMTP.'
-        setErrorMessage(err)
-      }
-    } catch (err: any) {
+      setSuccessMessage(`E-mail com o PDF da OS ${orderNum} enviado para ${recipientEmail}!`)
+      toast({
+        title: 'E-mail enviado com sucesso!',
+        description: `Ordem de Serviço ${orderNum} enviada para ${recipientEmail}.`,
+      })
+    } catch (err) {
       console.error('Erro ao enviar e-mail da OS:', err)
-      const diag =
-        err?.response?.error ||
-        err?.response?.message ||
-        err?.message ||
-        'Falha ao conectar com o servidor SMTP.'
-      setErrorMessage(diag)
+      setErrorMessage(err instanceof Error ? err.message : 'Falha ao enviar o e-mail.')
     } finally {
       setIsSending(false)
     }
@@ -178,7 +185,7 @@ export function ServiceOrderEmailDialog({
                 Enviar Ordem de Serviço por E-mail
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500">
-                Disparo via servidor SMTP institucional (Google Workspace)
+                PDF anexado, enviado pelo seu próprio Gmail
               </DialogDescription>
             </div>
           </div>
@@ -231,6 +238,37 @@ export function ServiceOrderEmailDialog({
           />
         </div>
 
+        {/* Conexão Gmail (users' own): no 1º uso, explica e oferece o botão de conectar */}
+        <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-blue-950 leading-tight">
+                {GMAIL_CONNECT_HELP}
+              </p>
+              <p className="text-[11px] text-blue-700 leading-tight">
+                {gmailConectado
+                  ? 'Gmail conectado ✓ — o envio usará a sua conta.'
+                  : 'Conecte agora para habilitar o envio (leva menos de 1 minuto).'}
+              </p>
+            </div>
+          </div>
+          {!gmailConectado && (
+            <ConnectorButton
+              toolkit="gmail"
+              onConnected={() => {
+                void refreshGmailState()
+              }}
+              onPopupBlocked={(err: ConnectPopupBlockedError) => {
+                setErrorMessage(
+                  'O navegador bloqueou a janela de conexão. Toque no link para conectar: ' +
+                    err.url,
+                )
+              }}
+            />
+          )}
+        </div>
+
         {/* Mensagens de Sucesso / Erro */}
         {successMessage && (
           <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg flex items-start gap-2.5 text-xs text-emerald-900 animate-fade-in-up">
@@ -246,7 +284,7 @@ export function ServiceOrderEmailDialog({
           <div className="p-3 bg-rose-50 border border-rose-300 rounded-lg flex items-start gap-2.5 text-xs text-rose-900 animate-fade-in-up">
             <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <span className="font-semibold block">Falha no envio via SMTP</span>
+              <span className="font-semibold block">Falha no envio</span>
               <p className="text-[11px] text-rose-800 leading-relaxed">{errorMessage}</p>
             </div>
           </div>
@@ -351,19 +389,19 @@ export function ServiceOrderEmailDialog({
             type="button"
             variant="default"
             size="sm"
-            disabled={isSending}
+            disabled={isSending || !gmailConectado}
             onClick={handleSendEmail}
             className="w-full sm:flex-1 text-xs min-h-[44px] sm:min-h-9 bg-teal-700 hover:bg-teal-800 text-white font-semibold shadow-xs"
           >
             {isSending ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                Enviando E-mail via SMTP...
+                Enviando pelo seu Gmail...
               </>
             ) : (
               <>
                 <Send className="h-3.5 w-3.5 mr-1.5" />
-                Disparar E-mail
+                Enviar pelo Gmail
               </>
             )}
           </Button>
