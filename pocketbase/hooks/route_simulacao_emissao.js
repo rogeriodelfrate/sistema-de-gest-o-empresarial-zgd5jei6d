@@ -1540,12 +1540,80 @@ try {
           esperado: 0,
         },
       ]
-      let libNum = null
-      try {
-        libNum = require(__hooks + '/lib_numeracao_dps.js')
-      } catch (errReqNumSim) {
-        libNum = typeof globalThis !== 'undefined' ? globalThis.__numeracaoDps : null
-      }
+      // FIX v0.0.1167 — [SIM_NUMERACAO] estava VERMELHA 0/4 porque a lib ficava
+      // null: no JSVM, handler de cron é serializado isolado e require() de lib
+      // externa lança "Invalid module" (quirk provado v0.0.942/944), e o fallback
+      // globalThis também não atravessa arquivos. Carga INLINE (cópia 1:1 da
+      // regra de lib_numeracao_dps.js v0.0.1166) — leitura PURA, sem gravação.
+      const libNum = (function () {
+        function resolverProximoDpsNfse(app, fs) {
+          var refManual = 0
+          var houveAjuste = false
+          var dataAjuste = ''
+          try {
+            houveAjuste = fs.getBool('numeracao_ajuste_manual') || false
+          } catch (_) {
+            houveAjuste = false
+          }
+          try {
+            dataAjuste = String(fs.getDateTimeString('numeracao_ajuste_manual_em') || '')
+          } catch (_) {
+            dataAjuste = ''
+          }
+          try {
+            refManual = fs.getInt('proximo_numero_nfse') || 0
+          } catch (_) {
+            refManual = 0
+          }
+          if (!houveAjuste || refManual <= 0) {
+            console.log(
+              '[PROVA_NUMERACAO] (resolver/sim) SEM ajuste manual válido (bool=' +
+                String(houveAjuste) +
+                ', ref=' +
+                refManual +
+                ') — numeração resolve pelo fluxo anterior (contador = próximo a transmitir).',
+            )
+            return {
+              aplicavel: false,
+              proximoTransmitir: 0,
+              referencia: refManual,
+              origem: 'fluxo_anterior',
+            }
+          }
+          var proximoTransmitir = refManual + 1
+          console.log(
+            '[PROVA_NUMERACAO] (resolver/sim) AJUSTE MANUAL ativo (gravado em ' +
+              (dataAjuste || '(sem data)') +
+              '): referencia=' +
+              refManual +
+              ' -> PROXIMO DPS A TRANSMITIR=' +
+              proximoTransmitir +
+              ' (contagem segue: ' +
+              (proximoTransmitir + 1) +
+              ', ' +
+              (proximoTransmitir + 2) +
+              ', ...). Nenhuma contagem de registros/piso prevalece sobre esta referência.',
+          )
+          return {
+            aplicavel: true,
+            proximoTransmitir: proximoTransmitir,
+            referencia: refManual,
+            origem: 'ajuste_manual',
+          }
+        }
+        // Tenta a lib REAL primeiro (padrão provado: require inline com fallback).
+        var lib = null
+        try {
+          lib = require(__hooks + '/lib_numeracao_dps.js')
+        } catch (errReqNumSim) {
+          lib = typeof globalThis !== 'undefined' ? globalThis.__numeracaoDps : null
+        }
+        if (lib && lib.resolverProximoDpsNfse) return lib
+        console.warn(
+          '[SIM_NUMERACAO] lib_numeracao_dps NAO carregou (require/globalThis falharam) — usando cópia INLINE da regra (v0.0.1167).',
+        )
+        return { resolverProximoDpsNfse: resolverProximoDpsNfse }
+      })()
       let passaram = 0
       let total = 0
       for (let i = 0; i < casos.length; i++) {

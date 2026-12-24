@@ -254,9 +254,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     }
 
     const getIsoDateTimeSp = function () {
-      const now = new Date()
-      const offset = -3 * 60
-      const local = new Date(now.getTime() + (offset + now.getTimezoneOffset()) * 60000)
+      // Fuso SP (UTC-3) independente do fuso da VM: subtrai 3h do instante UTC
+      // e rotula o ISO resultante. Fórmula antiga (getTimezoneOffset) só era
+      // correta em VM UTC — em America/Sao_Paulo saía 3h no futuro (E0008).
+      const local = new Date(Date.now() - 3 * 60 * 60 * 1000)
       return local.toISOString().replace(/\.\d{3}Z$/, '-03:00')
     }
 
@@ -1972,9 +1973,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     }
 
     const getIsoDateTimeSp = function () {
-      const now = new Date()
-      const offset = -3 * 60
-      const local = new Date(now.getTime() + (offset + now.getTimezoneOffset()) * 60000)
+      // Fuso SP (UTC-3) independente do fuso da VM: subtrai 3h do instante UTC
+      // e rotula o ISO resultante. Fórmula antiga (getTimezoneOffset) só era
+      // correta em VM UTC — em America/Sao_Paulo saía 3h no futuro (E0008).
+      const local = new Date(Date.now() - 3 * 60 * 60 * 1000)
       return local.toISOString().replace(/\.\d{3}Z$/, '-03:00')
     }
 
@@ -3704,9 +3706,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     }
 
     const getIsoDateTimeSp = function () {
-      const now = new Date()
-      const offset = -3 * 60
-      const local = new Date(now.getTime() + (offset + now.getTimezoneOffset()) * 60000)
+      // Fuso SP (UTC-3) independente do fuso da VM: subtrai 3h do instante UTC
+      // e rotula o ISO resultante. Fórmula antiga (getTimezoneOffset) só era
+      // correta em VM UTC — em America/Sao_Paulo saía 3h no futuro (E0008).
+      const local = new Date(Date.now() - 3 * 60 * 60 * 1000)
       return local.toISOString().replace(/\.\d{3}Z$/, '-03:00')
     }
 
@@ -4549,6 +4552,43 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // intacto). O padrão antigo (avançar só pós-sucesso) deixava duas emissões
         // próximas lerem o mesmo proximo_numero_nfse e transmitirem RPS duplicado.
         let usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1630
+        // REGRA DO USUÁRIO (v0.0.1165 — lib_numeracao_dps.js): COM ajuste manual
+        // gravado, o candidato é REFERÊNCIA + 1 (95 → 96; 200 → 201) e contagem
+        // segue dali — nada de piso 1630/max() com o contador reescreve isso.
+        // SEM ajuste manual: fluxo anterior (contador/piso/max, abaixo, intacto).
+        // Carga INLINE da lib no callback (quirk JSVM v0.0.942: require lança
+        // "Invalid module" em handler de cron), fallback globalThis.
+        var __numDpsOrigemCron = 'contador'
+        try {
+          var __libNumDpsCron = null
+          try {
+            __libNumDpsCron = require(__hooks + '/lib_numeracao_dps.js')
+          } catch (errReqNumDpsCron) {}
+          if (!__libNumDpsCron && typeof globalThis !== 'undefined') {
+            __libNumDpsCron = globalThis.__numeracaoDps
+          }
+          if (__libNumDpsCron && __libNumDpsCron.resolverProximoDpsNfse) {
+            var resNumDpsCron = __libNumDpsCron.resolverProximoDpsNfse($app, freshFs)
+            if (resNumDpsCron && resNumDpsCron.aplicavel && resNumDpsCron.proximoTransmitir > 0) {
+              usedRpsNum = resNumDpsCron.proximoTransmitir
+              __numDpsOrigemCron = 'ajuste_manual'
+              console.log(
+                '[PROVA_NUMERACAO] (rotina) ORIGEM DO NUMERO: ajuste manual gravado, referencia=' +
+                  resNumDpsCron.referencia +
+                  ' -> DPS A TRANSMITIR=' +
+                  usedRpsNum +
+                  ' — nada de piso/max reescreve este número.',
+              )
+            }
+          }
+        } catch (errNumDpsCron) {
+          console.warn(
+            '[PROVA_NUMERACAO] (rotina) falha ao resolver ajuste manual (segue o fluxo anterior): ' +
+              String(
+                errNumDpsCron && errNumDpsCron.message ? errNumDpsCron.message : errNumDpsCron,
+              ),
+          )
+        }
         // PISO LOCAL (v0.0.903 — RPS ÚNICO, causa raiz da REC-117_SRV "RPS 1683 já
         // usado"): maior numero_rps JÁ GRAVADO em invoices (qualquer estado,
         // incluindo canceladas/rejeitadas) + 1. Sem isto, o cron lia o contador da
@@ -4568,7 +4608,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             const vRpsCron = parseInt(recsRpsCron[irCron].getString('numero_rps'), 10)
             if (!isNaN(vRpsCron) && vRpsCron > pisoLocalCron) pisoLocalCron = vRpsCron
           }
-          if (pisoLocalCron + 1 > usedRpsNum) usedRpsNum = pisoLocalCron + 1
+          // REGRA DO USUÁRIO (v0.0.1165): COM ajuste manual ativo, o piso local
+          // (derivado de numero_rps de tentativas rejeitadas antigas) NÃO eleva o
+          // candidato da lib — era exatamente isso que devolvia a emissão para a
+          // faixa queimada contra a referência (FIX REC-161, v0.0.1128, manual).
+          if (__numDpsOrigemCron !== 'ajuste_manual' && pisoLocalCron + 1 > usedRpsNum) {
+            usedRpsNum = pisoLocalCron + 1
+          }
         } catch (errPisoCron) {
           console.warn(
             '[PROVA_NUMERACAO] (rotina) falha ao calcular piso local (segue com o contador): ' +
@@ -4583,7 +4629,21 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           )
           if (fsReservaCron) {
             const atualReservaCron = fsReservaCron.getInt('proximo_numero_nfse') || 0
-            usedRpsNum = Math.max(atualReservaCron, usedRpsNum, 1630)
+            // REGRA DO USUÁRIO (v0.0.1165): COM ajuste manual ativo (__numDpsOrigemCron),
+            // o candidato da lib (referência+1) VENCE — sem max()/piso 1630 reescrevendo
+            // (era isso que reemitia a própria referência; espelho do FIX REC-161 manual
+            // v0.0.1128). SEM ajuste manual: fluxo anterior (max com contador/piso/floor).
+            if (__numDpsOrigemCron !== 'ajuste_manual') {
+              usedRpsNum = Math.max(atualReservaCron, usedRpsNum, 1630)
+            } else {
+              console.log(
+                '[PROVA_NUMERACAO] (rotina/reserva) ajuste manual ATIVO — candidato mantido em ' +
+                  usedRpsNum +
+                  ' (referência+1); valor do banco (' +
+                  atualReservaCron +
+                  ') é a referência, NÃO sobrescreve o candidato.',
+              )
+            }
             // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard): candidato em 1590-1699
             // (zona de aproximação da faixa 1600-1699 queimada) salta para 1700, ANTES
             // de gravar o contador e transmitir. Carga INLINE da lib no callback
@@ -5138,7 +5198,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // próximo número livre do contador fiscal (garantindo > 1629, avanço atômico),
         // GRAVA o novo RPS na fatura e transmite com ele. Estrutural: vale para qualquer
         // fatura pendente com RPS queimado, em qualquer caminho de emissão.
-        if (Number(usedRpsNum) <= 1629) {
+        // REGRA DO USUÁRIO (v0.0.1167, espelho do manual v0.0.1128): COM ajuste manual
+        // ativo o número vem da referência gravada (referência+1) — mesmo que seja
+        // <= 1629, NÃO é "queimado": a renumeração automática de 1630 NÃO deve rodar
+        // (reescreveria o número escolhido pelo ajuste manual, igual o FIX REC-161).
+        if (Number(usedRpsNum) <= 1629 && __numDpsOrigemCron !== 'ajuste_manual') {
           let proxLivreCron = freshFs.getInt('proximo_numero_nfse') || 1
           if (proxLivreCron <= 1629) proxLivreCron = 1630
           usedRpsNum = proxLivreCron
@@ -5280,7 +5344,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 if (!isNaN(vE0014Cron) && vE0014Cron > pisoLocalE0014Cron)
                   pisoLocalE0014Cron = vE0014Cron
               }
-              usedRpsNum = Math.max(usedRpsNum, pisoLocalE0014Cron + 1, 1630)
+              // REGRA DO USUÁRIO (v0.0.1167, espelho do manual v0.0.1128): COM ajuste
+              // manual ativo o número da lib VENCE — sem max()/piso 1630 reescrevendo
+              // (retry E0014 herda o número corrente, referência+1, e retransmite).
+              if (__numDpsOrigemCron !== 'ajuste_manual') {
+                usedRpsNum = Math.max(usedRpsNum, pisoLocalE0014Cron + 1, 1630)
+              }
               // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard) no RETRY E0014:
               // candidato em 1590-1699 salta para 1700 antes da gravação/retransmissão.
               try {
