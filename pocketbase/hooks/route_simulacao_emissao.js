@@ -1507,6 +1507,101 @@ try {
       return { nome: nome, ok: ok, esperado: esperado, obtido: obtido, detalhe: detalhes.join(' ') }
     }
 
+    // ============================================================
+    // SIMULAÇÃO DE NUMERAÇÃO DA DPS (v0.0.1165 — regra do usuário 21/12:
+    // referência manual 95 → próxima 96; 200 → 201; contagem segue dali).
+    // Leitura PURA — NÃO grava e NÃO reserva número, nunca toca no contador
+    // real de fiscal_settings nem transmite nada.
+    // ============================================================
+    function simNumeracaoDpsC() {
+      const casos = [
+        {
+          nome: 'ref. manual 95 gravada (estado do usuário) → próxima = 96',
+          referencia: 95,
+          houveAjuste: true,
+          esperado: 96,
+        },
+        {
+          nome: 'segunda emissão com a mesma ref. 95 → seguinte = 97',
+          referencia: 96,
+          houveAjuste: true,
+          esperado: 97,
+        },
+        {
+          nome: 'nova ref. manual 200 gravada → próxima = 201',
+          referencia: 200,
+          houveAjuste: true,
+          esperado: 201,
+        },
+        {
+          nome: 'sem ajuste manual gravado → lib NÃO se aplica (fallback: contador)',
+          referencia: 95,
+          houveAjuste: false,
+          esperado: 0,
+        },
+      ]
+      let libNum = null
+      try {
+        libNum = require(__hooks + '/lib_numeracao_dps.js')
+      } catch (errReqNumSim) {
+        libNum = typeof globalThis !== 'undefined' ? globalThis.__numeracaoDps : null
+      }
+      let passaram = 0
+      let total = 0
+      for (let i = 0; i < casos.length; i++) {
+        const caso = casos[i]
+        total++
+        let aplicavel = false
+        let proximoTransmitir = 0
+        let origem = ''
+        if (libNum && libNum.resolverProximoDpsNfse) {
+          // FS FALSO em memória: nenhum dado real é tocado, nada é gravado.
+          const fsFalso = {
+            getBool: function () {
+              return caso.houveAjuste
+            },
+            getDateTimeString: function () {
+              return '2026-12-21 06:10:00.000Z'
+            },
+            getInt: function () {
+              return caso.referencia
+            },
+          }
+          const res = libNum.resolverProximoDpsNfse($app, fsFalso)
+          aplicavel = !!(res && res.aplicavel)
+          proximoTransmitir = res && res.proximoTransmitir ? res.proximoTransmitir : 0
+          origem = String((res && res.origem) || '')
+        }
+        let ok = false
+        if (caso.houveAjuste) {
+          ok = aplicavel && proximoTransmitir === caso.esperado && origem === 'ajuste_manual'
+        } else {
+          ok = !aplicavel && proximoTransmitir === 0 && origem === 'fluxo_anterior'
+        }
+        if (ok) passaram++
+        console.log(
+          '[SIM_NUMERACAO][CASO] ' +
+            caso.nome +
+            ' | ok=' +
+            String(ok) +
+            ' | esperado: próxima DPS = ' +
+            (caso.esperado > 0 ? caso.esperado : 'fluxo anterior (sem ajuste)') +
+            ' | obtido: próxima DPS = ' +
+            (proximoTransmitir > 0 ? proximoTransmitir : 'fluxo anterior') +
+            ' (origem=' +
+            origem +
+            ') | NADA gravado (simulação pura)',
+        )
+      }
+      console.log(
+        '[SIM_NUMERACAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (passaram === total ? ' — bateria de numeração VERDE' : ' — bateria VERMELHA'),
+      )
+    }
+
     function simExecutarBateriaC() {
       const cenarios = [
         simCenarioCon006MistoC(),
@@ -1553,6 +1648,7 @@ try {
 
     console.log('[SIM_EMISSAO][PROVA] tick do cron sim_emissao_prova — iniciando bateria')
     simExecutarBateriaC()
+    simNumeracaoDpsC()
   })
 } catch (errCron) {
   console.error(

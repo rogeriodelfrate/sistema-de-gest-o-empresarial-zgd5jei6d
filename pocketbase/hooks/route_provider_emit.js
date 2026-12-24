@@ -2310,22 +2310,60 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // continua JAMAIS regrindo o contador, piso 1630 intacto).
       // =========================================================================
       let rpsReservado = Number(nfseNumberingInfo.usedRpsNumero) || 1
-      // FIX REC-161 (v0.0.1128): o número da DPS vem do CONTADOR oficial
-      // (fiscal_settings.proximo_numero_nfse — hoje 95, gravado pelo AJUSTE MANUAL
-      // do usuário) e NUNCA do numero_rps da tentativa rejeitada anterior: as 3
-      // reemissões REC161_SRV_{mxx3zr82,mxx4197n,mxx427dt} saíram 1693/1694/1695
-      // porque o piso local abaixo continuava a sequência do 1692 rejeitado,
-      // ignorando o ajuste manual. Contador definido => contador vence.
+      // REGRADO USUÁRIO (21/12/2026, v0.0.1165 — lib_numeracao_dps.js): o número
+      // gravado no AJUSTE MANUAL é a REFERÊNCIA (a última DPS). A próxima
+      // emissão transmite referência + 1 (95 → 96; nova ref 200 → 201) e a
+      // contagem SEGUE dali (97, 98, ...). O número manual NÃO é reemitido —
+      // ele é a base. SEMPRE lê o campo de ajuste manual (numeracao_ajuste_manual)
+      // quando existir; contagem por registros/piso é SÓ fallback sem referência.
+      // FIX REC-161 (v0.0.1128) segue valendo: o número NUNCA vem do numero_rps
+      // da tentativa rejeitada anterior (base usadaRps é só fallback final).
+      var __libNumDps = null
+      try {
+        __libNumDps = require(__hooks + '/lib_numeracao_dps.js')
+      } catch (errReqNumDps) {
+        __libNumDps = typeof globalThis !== 'undefined' ? globalThis.__numeracaoDps : null
+      }
+      var __numDpsOrigem = 'contador'
       try {
         const fsFonteNum = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
-        if (fsFonteNum) {
+        if (fsFonteNum && __libNumDps && __libNumDps.resolverProximoDpsNfse) {
+          var resNumDps = __libNumDps.resolverProximoDpsNfse($app, fsFonteNum)
+          if (resNumDps && resNumDps.aplicavel && resNumDps.proximoTransmitir > 0) {
+            rpsReservado = resNumDps.proximoTransmitir
+            __numDpsOrigem = 'ajuste_manual'
+            console.log(
+              '[PROVA_NUMERACAO] (manual) ORIGEM DO NUMERO: ajuste manual gravado, referencia=' +
+                resNumDps.referencia +
+                ' -> DPS A TRANSMITIR=' +
+                rpsReservado +
+                '; numero_rps da tentativa anterior (' +
+                (Number(nfseNumberingInfo.usedRpsNumero) || 1) +
+                ') IGNORADO.',
+            )
+          } else if (fsFonteNum) {
+            // Fallback estrutural: SEM ajuste manual gravado, o contador oficial
+            // continua sendo o próximo a transmitir (fluxo anterior preservado).
+            const proxContador = fsFonteNum.getInt('proximo_numero_nfse') || 0
+            if (proxContador > 0) {
+              rpsReservado = proxContador
+              console.log(
+                '[PROVA_NUMERACAO] (manual) ORIGEM DO NUMERO (fallback): proximo_numero_nfse=' +
+                  proxContador +
+                  ' (sem ajuste manual válido); numero_rps da tentativa anterior (' +
+                  (Number(nfseNumberingInfo.usedRpsNumero) || 1) +
+                  ') IGNORADO.',
+              )
+            }
+          }
+        } else if (fsFonteNum) {
           const proxContador = fsFonteNum.getInt('proximo_numero_nfse') || 0
           if (proxContador > 0) {
             rpsReservado = proxContador
             console.log(
-              '[PROVA_NUMERACAO] (manual) ORIGEM DO NUMERO: proximo_numero_nfse=' +
+              '[PROVA_NUMERACAO] (manual) ORIGEM DO NUMERO (sem lib): proximo_numero_nfse=' +
                 proxContador +
-                ' (fiscal_settings — ajuste manual vence); numero_rps da tentativa anterior (' +
+                ' (fiscal_settings); numero_rps da tentativa anterior (' +
                 (Number(nfseNumberingInfo.usedRpsNumero) || 1) +
                 ') IGNORADO.',
             )
@@ -2421,10 +2459,27 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       try {
         const fsReserva = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
         if (fsReserva) {
-          const atualReserva = fsReserva.getInt('proximo_numero_nfse') || 0
-          // FIX REC-161 (v0.0.1128): contador oficial vence — sem max() com o
-          // candidato derivado do numero_rps rejeitado e sem floor 1630.
-          if (atualReserva > 0) rpsReservado = atualReserva
+          // REGRA DO USUÁRIO (v0.0.1165 — lib_numeracao_dps.js): COM ajuste manual
+          // gravado, o candidato (referência + 1 da lib) VENCE — o banco em
+          // proximo_numero_nfse é a REFERÊNCIA (última DPS), não o próximo a
+          // transmitir. Reescrever o candidato pelo valor do banco reemitiria a
+          // própria referência (foi exatamente isso que gerou o [E0014] da 95).
+          // SEM ajuste manual: fluxo anterior (contador do banco = próximo).
+          var __numDpsAjusteAtivo = __numDpsOrigem === 'ajuste_manual'
+          if (!__numDpsAjusteAtivo) {
+            const atualReserva = fsReserva.getInt('proximo_numero_nfse') || 0
+            // FIX REC-161 (v0.0.1128): contador oficial vence — sem max() com o
+            // candidato derivado do numero_rps rejeitado e sem floor 1630.
+            if (atualReserva > 0) rpsReservado = atualReserva
+          } else {
+            console.log(
+              '[PROVA_NUMERACAO] (manual/reserva) ajuste manual ATIVO — candidato mantido em ' +
+                rpsReservado +
+                ' (referência+1); valor do banco (' +
+                (fsReserva.getInt('proximo_numero_nfse') || 0) +
+                ') é a referência, NÃO sobrescreve o candidato.',
+            )
+          }
           // TRAVA DE FAIXA (v0.0.1096) aplicada ao RESERVAR: no banco, o contador
           // ainda pode estar em 1610 (piso 94 + faixa queimada) — o max() acima
           // promove isso a rpsReservado=1610 e gravaria 1611, herdando a faixa
@@ -2480,7 +2535,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           console.log(
             '[PROVA_NUMERACAO] (manual) RPS ' +
               rpsReservado +
-              ' RESERVADO atomicamente para esta transmissão (origem=ajuste manual via proximo_numero_nfse=' +
+              ' RESERVADO atomicamente para esta transmissão (origem=' +
+              __numDpsOrigem +
+              ' | ajuste_manual=' +
+              String(__numDpsAjusteAtivo) +
+              ' | proximo_numero_nfse=' +
               fsReserva.getInt('proximo_numero_nfse') +
               ') — nenhuma outra emissão pode usar este número.',
           )
