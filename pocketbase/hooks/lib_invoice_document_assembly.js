@@ -181,6 +181,7 @@
 
     let srvSub = 0
     let prodSub = 0
+    let firstServItem = null
     for (let k = 0; k < itens.length; k++) {
       const item = itens[k]
       const sub = Number(item.get('subtotal')) || 0
@@ -193,6 +194,7 @@
 
       if (ehServicoItem) {
         srvSub += sub
+        if (!firstServItem) firstServItem = item
         continue // item já classificado como serviço — intocável
       }
       if (ncm) {
@@ -226,9 +228,11 @@
         item.set('lc116', prodLc)
         item.set('codigo_municipal', prodCm)
         item.set('cnae', prodCnae)
+        if (!item.get('codigo_emissao') && prodLc) item.set('codigo_emissao', prodLc)
         app.save(item)
         itensAlterados++
         srvSub += sub
+        if (!firstServItem) firstServItem = item
       } else {
         prodSub += sub
       }
@@ -257,6 +261,22 @@
     if (temProd && (Number(fatura.get('valor_produtos')) || 0) === 0 && round2(prodSub) > 0) {
       fatura.set('valor_produtos', round2(prodSub))
       alterados.push('valor_produtos=' + round2(prodSub))
+    }
+
+    // Cabeçalho fiscal complementar (estrutura TODA): item_lista_servico e
+    // codigo_indicador_operacao — copiados do PRIMEIRO item de serviço (que já
+    // carrega o cadastro do produto). Nunca inventa: só grava se a fonte existe.
+    if (temServ && firstServItem) {
+      const itCm = String(firstServItem.get('codigo_municipal') || '').trim()
+      const itC6 = String(firstServItem.get('lc116_codigo6') || '').trim()
+      if (String(fatura.get('item_lista_servico') || '').trim() === '' && itCm) {
+        fatura.set('item_lista_servico', itCm)
+        alterados.push('item_lista_servico=' + itCm)
+      }
+      if (String(fatura.get('codigo_indicador_operacao') || '').trim() === '' && itC6) {
+        fatura.set('codigo_indicador_operacao', itC6)
+        alterados.push('codigo_indicador_operacao=' + itC6)
+      }
     }
 
     return { alterados: alterados, itensAlterados: itensAlterados }

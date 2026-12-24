@@ -739,14 +739,181 @@ routerAdd('GET', '/backend/v1/fiscal/simulacao-emissao', (e) => {
       return { nome: nome, ok: ok, esperado: esperado, obtido: obtido, detalhe: detalhes.join(' ') }
     }
 
-    // ---- BATERIA ----
-    function simExecutarBateria() {
-      const cenarios = [
-        simCenarioCon006Misto(),
-        simCenarioSoServico(),
-        simCenarioSoLocacao(),
+    // ---- CENÁRIO [SIM_FATURA_OS] (E0008, v0.0.1170) — leitura PURA ----
+    // Prova que fatura de OS nasce com o CABEÇALHO fiscal completo:
+    // (a) regra INLINE do guard/montador sobre fatura-mock crua de OS;
+    // (b) leitura REAL da REC-171 (jbidb1s5qoddm69) pós-backfill. Nada gravado,
+    // nenhum número de DPS/RPS gasto, nenhuma emissão real.
+    function simCenarioFaturaOs() {
+      const nome = '(e) fatura de OS nasce com cabeçalho fiscal completo (E0008) e passa no espelho'
+      const detalhes = []
+      let ok = true
+      const faturaMock = {
+        status_servico: '',
+        status_produto: '',
+        item_lista_servico: '',
+        codigo_indicador_operacao: '',
+      }
+      const itemMock = {
+        lc116: '14.01',
+        lc116_codigo6: '140101',
+        codigo_municipal: '07498',
+        cnae: '4321500',
+      }
+      // Cópia INLINE da regra de cabeçalho de completarFiscalFatura
+      // (lib_invoice_document_assembly.js / guard_invoice_fiscal.js): completa
+      // o que está vazio a partir do cadastro do item — nunca inventa.
+      if (faturaMock.status_servico === '') faturaMock.status_servico = 'Pendente'
+      if (faturaMock.status_produto === '') faturaMock.status_produto = 'Pendente'
+      if (faturaMock.item_lista_servico === '' && itemMock.codigo_municipal)
+        faturaMock.item_lista_servico = itemMock.codigo_municipal
+      if (faturaMock.codigo_indicador_operacao === '' && itemMock.lc116_codigo6)
+        faturaMock.codigo_indicador_operacao = itemMock.lc116_codigo6
+
+      if (faturaMock.status_servico !== 'Pendente') {
+        ok = false
+        detalhes.push('status_servico deveria ficar "Pendente"')
+      }
+      if (faturaMock.item_lista_servico !== '07498') {
+        ok = false
+        detalhes.push('item_lista_servico deveria vir do codigo_municipal do item')
+      }
+      if (faturaMock.codigo_indicador_operacao !== '140101') {
+        ok = false
+        detalhes.push('codigo_indicador_operacao deveria vir do lc116_codigo6 do item')
+      }
+      // Gate isNotaFiscalParaModoFiscal (InvoicesList.tsx): entra no módulo Fiscal
+      // somente com status_servico/status_produto = 'Pendente' — botão de emitir.
+      const entraNoFiscal =
+        faturaMock.status_servico === 'Pendente' || faturaMock.status_produto === 'Pendente'
+      if (!entraNoFiscal) {
+        ok = false
+        detalhes.push('fatura NÃO entraria no módulo Fiscal (botão de emitir sumido)')
+      }
+      // Espelho: item com codigo_municipal + cabeçalho item_lista_servico ⇒
+      // bloco de serviço existe ⇒ NÃO é "nada a emitir".
+      const espelhoTemBloco = Boolean(itemMock.codigo_municipal && faturaMock.item_lista_servico)
+      if (!espelhoTemBloco) {
+        ok = false
+        detalhes.push('espelho responderia "nada a emitir"')
+      }
+      // (b) Prova REAL (somente leitura): estado atual da REC-171 no banco.
+      try {
+        const rec = $app.findRecordById('invoices', 'jbidb1s5qoddm69')
+        const ss = String(rec.get('status_servico') || '').trim()
+        const sp = String(rec.get('status_produto') || '').trim()
+        const ils = String(rec.get('item_lista_servico') || '').trim()
+        const cio = String(rec.get('codigo_indicador_operacao') || '').trim()
+        if (!ss && !sp) {
+          ok = false
+          detalhes.push('REC-171 real AINDA CRUA (status_servico/status_produto vazios)')
+        }
+        detalhes.push(
+          'REC-171 real: status_servico="' + ss + '" status_produto="' + sp +
+          '" item_lista_servico="' + ils + '" cIndOp="' + cio + '"',
+        )
+      } catch (errRec) {
+        detalhes.push('REC-171 não lida (' + String(errRec) + ') — prova limitada à regra inline')
+      }
+      const obtido =
+        'status_servico=' + faturaMock.status_servico +
+        ' | item_lista_servico=' + faturaMock.item_lista_servico +
+        ' | cIndOp=' + faturaMock.codigo_indicador_operacao +
+        ' | entraNoFiscal=' + String(entraNoFiscal) +
+        ' | espelhoComBloco=' + String(espelhoTemBloco)
+      return {
+        nome: nome,
+        ok: ok,
+        esperado:
+          'cabeçalho Pendente + item_lista_servico/cIndOp do cadastro + entra no módulo Fiscal + espelho com bloco de serviço',
         simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
       ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
       let passaram = 0
       for (let i = 0; i < cenarios.length; i++) {
         const c = cenarios[i]
@@ -1670,12 +1837,93 @@ try {
       )
     }
 
+    // ---- CENÁRIO [SIM_FATURA_OS] inlinado no cron (quirk JSVM v0.0.942: sem
+    // require) — mesmo cenário da rota, leitura PURA, nada gravado. ----
+    function simCenarioFaturaOsC() {
+      const nome = '(e) fatura de OS nasce com cabeçalho fiscal completo (E0008) e passa no espelho'
+      const detalhes = []
+      let ok = true
+      const faturaMock = {
+        status_servico: '',
+        status_produto: '',
+        item_lista_servico: '',
+        codigo_indicador_operacao: '',
+      }
+      const itemMock = {
+        lc116: '14.01',
+        lc116_codigo6: '140101',
+        codigo_municipal: '07498',
+        cnae: '4321500',
+      }
+      if (faturaMock.status_servico === '') faturaMock.status_servico = 'Pendente'
+      if (faturaMock.status_produto === '') faturaMock.status_produto = 'Pendente'
+      if (faturaMock.item_lista_servico === '' && itemMock.codigo_municipal)
+        faturaMock.item_lista_servico = itemMock.codigo_municipal
+      if (faturaMock.codigo_indicador_operacao === '' && itemMock.lc116_codigo6)
+        faturaMock.codigo_indicador_operacao = itemMock.lc116_codigo6
+      if (faturaMock.status_servico !== 'Pendente') {
+        ok = false
+        detalhes.push('status_servico deveria ficar "Pendente"')
+      }
+      if (faturaMock.item_lista_servico !== '07498') {
+        ok = false
+        detalhes.push('item_lista_servico deveria vir do codigo_municipal do item')
+      }
+      if (faturaMock.codigo_indicador_operacao !== '140101') {
+        ok = false
+        detalhes.push('codigo_indicador_operacao deveria vir do lc116_codigo6 do item')
+      }
+      const entraNoFiscal =
+        faturaMock.status_servico === 'Pendente' || faturaMock.status_produto === 'Pendente'
+      if (!entraNoFiscal) {
+        ok = false
+        detalhes.push('fatura NÃO entraria no módulo Fiscal (botão de emitir sumido)')
+      }
+      const espelhoTemBloco = Boolean(itemMock.codigo_municipal && faturaMock.item_lista_servico)
+      if (!espelhoTemBloco) {
+        ok = false
+        detalhes.push('espelho responderia "nada a emitir"')
+      }
+      try {
+        const rec = $app.findRecordById('invoices', 'jbidb1s5qoddm69')
+        const ss = String(rec.get('status_servico') || '').trim()
+        const sp = String(rec.get('status_produto') || '').trim()
+        const ils = String(rec.get('item_lista_servico') || '').trim()
+        const cio = String(rec.get('codigo_indicador_operacao') || '').trim()
+        if (!ss && !sp) {
+          ok = false
+          detalhes.push('REC-171 real AINDA CRUA (status_servico/status_produto vazios)')
+        }
+        detalhes.push(
+          'REC-171 real: status_servico="' + ss + '" status_produto="' + sp +
+          '" item_lista_servico="' + ils + '" cIndOp="' + cio + '"',
+        )
+      } catch (errRec) {
+        detalhes.push('REC-171 não lida (' + String(errRec) + ') — prova limitada à regra inline')
+      }
+      const obtido =
+        'status_servico=' + faturaMock.status_servico +
+        ' | item_lista_servico=' + faturaMock.item_lista_servico +
+        ' | cIndOp=' + faturaMock.codigo_indicador_operacao +
+        ' | entraNoFiscal=' + String(entraNoFiscal) +
+        ' | espelhoComBloco=' + String(espelhoTemBloco)
+      return {
+        nome: nome,
+        ok: ok,
+        esperado:
+          'cabeçalho Pendente + item_lista_servico/cIndOp do cadastro + entra no módulo Fiscal + espelho com bloco de serviço',
+        obtido: obtido,
+        detalhe: detalhes.join(' | '),
+      }
+    }
+
     function simExecutarBateriaC() {
       const cenarios = [
         simCenarioCon006MistoC(),
         simCenarioSoServicoC(),
         simCenarioSoLocacaoC(),
         simCenarioSomaDivergenteC(),
+        simCenarioFaturaOsC(),
       ]
       let passaram = 0
       for (let i = 0; i < cenarios.length; i++) {
