@@ -841,6 +841,854 @@ routerAdd('GET', '/backend/v1/fiscal/simulacao-emissao', (e) => {
       ]
       let passaram = 0
       for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+        simCenarioSomaDivergente(),
+        simCenarioFaturaOs(),
+      ]
+      let passaram = 0
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
+=======
+      let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
+        const c = cenarios[i]
+        if (c.ok) passaram++
+        console.log(
+          '[SIM_EMISSAO][CENARIO] ' +
+            c.nome +
+            ' | ok=' +
+            String(c.ok) +
+            ' | esperado: ' +
+            c.esperado +
+            ' | obtido: ' +
+            c.obtido +
+            (c.detalhe ? ' | ' + c.detalhe : ''),
+        )
+      }
+      const total = cenarios.length
+      const relatorio = {
+        ok: passaram === total,
+        total: total,
+        passaram: passaram,
+        falhas: total - passaram,
+        origem:
+          'bateria de simulação inlinada (v0.0.944 — simulação pura: não grava, não transmite)',
+        cenarios: cenarios,
+      }
+      console.log(
+        '[SIM_EMISSAO][RESUMO] passaram=' +
+          passaram +
+          '/' +
+          total +
+          (relatorio.ok ? ' — bateria VERDE' : ' — bateria VERMELHA'),
+      )
+      return relatorio
+    }
+    // ================= FIM DA BATERIA INLINADA =================
+
+    const relatorio = simExecutarBateria()
 =======
       let passaram = 0
       for (let i = 0; i < cenarios.length; i++) {
