@@ -151,12 +151,124 @@
     }
   }
 
+  // === GUARDA FISCAL DE FATURAS (E0008, v0.0.1168) — ponto ÚNICO de normalização ===
+  // Regra estrutural permanente: NENHUM caminho grava fatura sem os campos fiscais
+  // do(s) bloco(s). Em vez de consertar caminho por caminho (padrão que o usuário
+  // proíbe), a normalização vive AQUI e roda na gravação (guard_invoice_fiscal.js)
+  // e no backfill (mesmo critério). Nunca apaga, nunca sobrescreve valor existente,
+  // nunca toca em fatura já autorizada (tem número de nota). Itens de serviço NUNCA
+  // recebem NCM/CFOP (regra do frontend), produtos NUNCA recebem campos municipais.
+  // Retorna { alterados: [campos], itensAlterados: n } — gravação efetiva é do chamador.
+  function completarFiscalFatura(app, fatura) {
+    const alterados = []
+    let itensAlterados = 0
+    if (!app || !fatura) return { alterados: alterados, itensAlterados: 0 }
+
+    const numeroNfse = String(fatura.get('numero_nfse') || '').trim()
+    const numeroNfe = String(fatura.get('numero_nfe_oficial') || '').trim()
+    if (numeroNfse || numeroNfe) {
+      return { alterados: alterados, itensAlterados: 0 } // já autorizada — intocável
+    }
+
+    let itens = []
+    try {
+      itens = app.findRecordsByFilter('invoice_items', 'fatura = {:id}', 'created', 500, 0, {
+        id: fatura.id,
+      })
+    } catch (_) {
+      itens = []
+    }
+
+    let srvSub = 0
+    let prodSub = 0
+    for (let k = 0; k < itens.length; k++) {
+      const item = itens[k]
+      const sub = Number(item.get('subtotal')) || 0
+      const lc = String(item.get('lc116') || '').trim()
+      const cm = String(item.get('codigo_municipal') || '').trim()
+      const cnae = String(item.get('cnae') || '').trim()
+      const ce = String(item.get('codigo_emissao') || '').trim()
+      const ncm = String(item.get('ncm') || '').trim()
+      const ehServicoItem = Boolean(lc || cm || cnae || ce)
+
+      if (ehServicoItem) {
+        srvSub += sub
+        continue // item já classificado como serviço — intocável
+      }
+      if (ncm) {
+        prodSub += sub
+        continue // item de produto já classificado — intocável
+      }
+
+      // Item sem classificação: deriva do cadastro do produto vinculado.
+      const produtoId = String(item.get('produto') || '').trim()
+      if (!produtoId) continue
+      let produto = null
+      try {
+        produto = app.findRecordById('products', produtoId)
+      } catch (_) {
+        continue
+      }
+      if (!produto) continue
+
+      const prodLc = String(produto.get('lc116') || '').trim()
+      const prodCm =
+        String(produto.get('codigo_municipal') || '').trim() ||
+        String(produto.get('codigo_servico_municipal') || '').trim()
+      const prodCnae = String(produto.get('cnae') || '').trim()
+      const prodTipo = String(produto.get('tipo') || '')
+        .toLowerCase()
+        .trim()
+      const ehServicoProduto =
+        prodTipo === 'serviço' || prodTipo === 'servico' || Boolean(prodLc || prodCm || prodCnae)
+
+      if (ehServicoProduto) {
+        item.set('lc116', prodLc)
+        item.set('codigo_municipal', prodCm)
+        item.set('cnae', prodCnae)
+        app.save(item)
+        itensAlterados++
+        srvSub += sub
+      } else {
+        prodSub += sub
+      }
+    }
+
+    const temServ = srvSub > 0 || String(fatura.get('tipo') || '') === 'servico'
+    const temProd = prodSub > 0 || String(fatura.get('tipo') || '') === 'produto'
+
+    const statusServ = String(fatura.get('status_servico') || '').trim()
+    if (temServ && !statusServ) {
+      fatura.set('status_servico', 'Pendente') // select que ACEITA 'Pendente'
+      alterados.push('status_servico=Pendente')
+    }
+    const statusProd = String(fatura.get('status_produto') || '').trim()
+    if (temProd && !statusProd) {
+      fatura.set('status_produto', 'Pendente')
+      alterados.push('status_produto=Pendente')
+    }
+
+    // Valores por bloco: só quando o campo está 0 e o bloco existe — nunca
+    // sobrescreve (faturas de proposta já nascem com os valores certos).
+    if (temServ && (Number(fatura.get('valor_servicos')) || 0) === 0 && round2(srvSub) > 0) {
+      fatura.set('valor_servicos', round2(srvSub))
+      alterados.push('valor_servicos=' + round2(srvSub))
+    }
+    if (temProd && (Number(fatura.get('valor_produtos')) || 0) === 0 && round2(prodSub) > 0) {
+      fatura.set('valor_produtos', round2(prodSub))
+      alterados.push('valor_produtos=' + round2(prodSub))
+    }
+
+    return { alterados: alterados, itensAlterados: itensAlterados }
+  }
+
   const lib = {
     calcClassificacao: calcClassificacao,
     calcDescBlocoProposta: calcDescBlocoProposta,
     calcDescontoCabecalho: calcDescontoCabecalho,
     calcularBlocosProposta: calcularBlocosProposta,
     buildFilhaServicoNfse: buildFilhaServicoNfse,
+    completarFiscalFatura: completarFiscalFatura,
   }
 
   try {

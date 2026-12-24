@@ -1123,7 +1123,13 @@ export default function InvoiceForm() {
               // com o lado fiscal NFS-e pendente de emissão (padrão do aceite).
               !isEditing && (linkOrcamento || '') !== '' && effectiveTipo === 'servico'
               ? 'Pendente'
-              : undefined,
+              : // E0008 (v0.0.1168): origem OS também nasce com o lado fiscal
+                // preenchido — é o que o espelho (route_fiscal_espelho.js) usa
+                // para habilitar "emitir nota". Sem isso a fatura nasce CRUA
+                // (status_servico vazio) e o botão de emitir não aparece.
+                !isEditing && origemTipo === 'os' && selectedOsId && effectiveTipo === 'servico'
+                ? 'Pendente'
+                : undefined,
         // Fix REC-161: `desconto_itens` NÃO existe na coleção — PocketBase
         // descartava o campo em silêncio e a mãe nascia com valor_desconto=0.
         // O desconto TOTAL vai em valor_desconto (acima); nada em campo inexistente.
@@ -1135,6 +1141,11 @@ export default function InvoiceForm() {
           isOrigemProposta || (!isEditing && (linkOrcamento || '') !== '')
             ? 'Aguardando emissão de nota para gerar vencimentos'
             : undefined,
+        // E0008 (v0.0.1168): itens de serviço da OS vão com os campos fiscais do
+        // CADASTRO do produto (lc116, código municipal, CNAE, código de emissão) —
+        // é o que o espelho usa para classificar o item como serviço. Sem isso a
+        // fatura nasce sem bloco emitível ("nada a emitir").
+        // Itens de produto NUNCA levam campos municipais; serviço NUNCA NCM/CFOP.
         provedor: isOrigemProposta && !provedor ? 'manual' : provedor || undefined,
         data_vencimento_produto:
           isMista && dataVencimentoProduto
