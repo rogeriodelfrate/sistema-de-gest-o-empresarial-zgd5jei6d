@@ -826,10 +826,21 @@ routerAdd('GET', '/backend/v1/fiscal/simulacao-emissao', (e) => {
         ok: ok,
         esperado:
           'cabeçalho Pendente + item_lista_servico/cIndOp do cadastro + entra no módulo Fiscal + espelho com bloco de serviço',
+        obtido: obtido,
+        detalhe: detalhes.join(' | '),
+      }
+    }
+
+    function simExecutarBateria() {
+      const cenarios = [
+        simCenarioCon006Misto(),
+        simCenarioSoServico(),
+        simCenarioSoLocacao(),
         simCenarioSomaDivergente(),
         simCenarioFaturaOs(),
       ]
       let passaram = 0
+      for (let i = 0; i < cenarios.length; i++) {
 =======
       let passaram = 0
       for (let i = 0; i < cenarios.length; i++) {
