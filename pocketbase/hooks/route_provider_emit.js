@@ -2594,15 +2594,23 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // nacional não administrado pelo município na competência". PROVA do
       // caminho certo: a NFS-047, do MESMO tipo de serviço, foi AUTORIZADA com
       // cTribNac VAZIO. Regra: o campo só vai quando o cadastro do serviço traz
-      // o código oficial de 6 dígitos (lc116_codigo6); sem ele o campo é OMITIDO
-      // ('' → undefined some no JSON.stringify) — mesmo comportamento da NFS-047.
+      // o código oficial de 6 dígitos (lc116_codigo6).
+      // FIX (v0.0.1176): o XSD da NFS-e Nacional EXIGE o ELEMENTO cTribNac na
+      // sequência (aceita vazio; não aceita AUSENTE). Recusa real da REC-171
+      // (25/12 16:45): "[Código SEFAZ erro_validacao_schema] — 44:0: ERROR:
+      // Element '{...nfse}xDescServ': This element is not expected" — com o
+      // campo omitido ('' → undefined some no JSON.stringify), o validador
+      // encontra xDescServ na posição onde exigia cTribNac. A NFS-047 passou o
+      // schema com o campo PRESENTE e VAZIO (log [LC116_CINDOP] 16:45 mostra
+      // codTribNacionalIss= vazio). Portanto: sem código oficial, cTribNac vai
+      // como STRING VAZIA ('') PRESENTE no JSON — NUNCA omitido/undefined.
       // Quando o cadastro TEM o código oficial, ele continua indo intacto.
       let codTribNacionalIss = cleanDigits(codLc116_6Item)
       if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
         console.log(
           '[PROVA_E0312] cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
             String(codLc116_6Item || '') +
-            '") — cTribNac OMITIDO do payload (nunca derivado do grupo LC 116; padrao NFS-047 autorizada).',
+            '") — cTribNac vai PRESENTE e VAZIO no payload (nunca derivado do grupo LC 116; padrao NFS-047 autorizada).',
         )
         codTribNacionalIss = ''
       }
@@ -3047,10 +3055,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
         // Serviço e prestação (planos)
         codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
-        // FIX [E0312]: sem código oficial de 6 dígitos no cadastro, o campo vai
-        // OMITIDO (undefined some no JSON.stringify) — nunca string vazia nem
-        // código derivado. Mesmo comportamento da NFS-047 autorizada.
-        codigo_tributacao_nacional_iss: codTribNacionalIss || undefined,
+        // FIX [E0312] (v0.0.1176): sem código oficial de 6 dígitos no cadastro, o
+        // campo vai PRESENTE e VAZIO — o XSD da NFS-e Nacional exige o ELEMENTO
+        // cTribNac na sequência (vazio é válido; OMITIDO rejeita com
+        // erro_validacao_schema 44:0 "xDescServ: This element is not expected",
+        // recusa real da REC-171 em 25/12 16:45). Mesmo comportamento da NFS-047.
+        codigo_tributacao_nacional_iss: codTribNacionalIss || '',
         codigo_nbs: codigoNbsFinal,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
         valor_servico: descontoIncondNfse > 0 ? somaCheiaSrvEmit : valorTotalSrv,
