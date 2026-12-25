@@ -2325,6 +2325,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         __libNumDps = typeof globalThis !== 'undefined' ? globalThis.__numeracaoDps : null
       }
       var __numDpsOrigem = 'contador'
+      // v0.0.1174: marca se o candidato veio da REFERÊNCIA OFICIAL em
+      // fiscal_settings (ajuste manual OU contador) — a guarda v0.0.598 de
+      // renumeração "queimado <= 1629" não pode age sobre número nascido da
+      // referência (ver guarda antes do POST /v2/nfsen mais abaixo).
+      var __numDpsFonteOficial = false
       try {
         const fsFonteNum = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
         if (fsFonteNum && __libNumDps && __libNumDps.resolverProximoDpsNfse) {
@@ -2332,6 +2337,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           if (resNumDps && resNumDps.aplicavel && resNumDps.proximoTransmitir > 0) {
             rpsReservado = resNumDps.proximoTransmitir
             __numDpsOrigem = 'ajuste_manual'
+            __numDpsFonteOficial = true
             console.log(
               '[PROVA_NUMERACAO] (manual) ORIGEM DO NUMERO: ajuste manual gravado, referencia=' +
                 resNumDps.referencia +
@@ -2347,6 +2353,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             const proxContador = fsFonteNum.getInt('proximo_numero_nfse') || 0
             if (proxContador > 0) {
               rpsReservado = proxContador
+              __numDpsFonteOficial = true
               console.log(
                 '[PROVA_NUMERACAO] (manual) ORIGEM DO NUMERO (fallback): proximo_numero_nfse=' +
                   proxContador +
@@ -2360,6 +2367,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           const proxContador = fsFonteNum.getInt('proximo_numero_nfse') || 0
           if (proxContador > 0) {
             rpsReservado = proxContador
+            __numDpsFonteOficial = true
             console.log(
               '[PROVA_NUMERACAO] (manual) ORIGEM DO NUMERO (sem lib): proximo_numero_nfse=' +
                 proxContador +
@@ -3216,12 +3224,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // Nacional reiniciou a sequência, o RPS legítimo 96 (ajuste manual gravado em
       // 21/12) cai no "queimado <= 1629" e era trocado por 1630 (sabotage comprovada
       // nos logs: numero_rps sai 96 e, fração de segundo depois, "RENUMERADO" 1630).
-      // Só age quando NÃO há ajuste manual ativo; sem ajuste manual, nunca restaura
-      // um número já rejeitado pela SEFAZ (a retransmissão E0014/EDOC141 abaixo é
-      // quem trata número queimado de verdade, com reserva ATÔMICA de número novo).
+      // v0.0.1174 (prova nos logs do preview 16:45): com ajuste_manual=false e o
+      // contador NA REFERÊNCIA 96 (pós-reinício do Portal Nacional), a guarda
+      // renumerava 96 → 1630 (queimado) — sabotagem comprovada. A referência
+      // oficial (ajuste manual OU contador) VENCE a faixa antiga: a guarda só age
+      // quando o número NÃO veio de fiscal_settings; sem ajuste manual, nunca
+      // restaura um número já rejeitado pela SEFAZ (a retransmissão E0014/EDOC141
+      // abaixo é quem trata número queimado de verdade, com reserva ATÔMICA).
       var __rpsSaiuDeAjusteManual =
         typeof __numDpsAjusteAtivo !== 'undefined' &&
         (__numDpsAjusteAtivo === true || __numDpsAjusteAtivo === 'true')
+      var __rpsVemDaReferenciaOficial = __rpsSaiuDeAjusteManual || __numDpsFonteOficial === true
       if (__rpsSaiuDeAjusteManual) {
         console.log(
           '[PROVA_NUMERACAO] RPS ' +
@@ -3229,7 +3242,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             ' vem da REGRA DO AJUSTE MANUAL (referência + 1) — guarda v0.0.598 de renumeração "queimado <= 1629" NÃO age (ajuste manual vence; retransmissão E0014/EDOC141 segue disponível).',
         )
       }
-      if (!__rpsSaiuDeAjusteManual && Number(nfseNumberingInfo.usedRpsNumero) <= 1629) {
+      if (!__rpsVemDaReferenciaOficial && Number(nfseNumberingInfo.usedRpsNumero) <= 1629) {
         let proxLivreRpe = 0
         try {
           const fsRenum = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
