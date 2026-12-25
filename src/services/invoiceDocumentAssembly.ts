@@ -274,7 +274,7 @@ export function buildItemFiscalCabecalho(
 ): ItemFiscalCabecalhoInput {
   const ncm = primeiroTexto(item.ncm)
   const lc = primeiroTexto(item.lc116)
-  const cm = primeiroTexto(item.codigo_municipal)
+  let cm = primeiroTexto(item.codigo_municipal)
   const cnae = primeiroTexto(item.cnae)
   const ce = primeiroTexto(item.codigo_emissao)
   let c6 = primeiroTexto(item.lc116_codigo6)

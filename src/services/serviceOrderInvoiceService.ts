@@ -2,7 +2,13 @@ import pb from '@/lib/pocketbase/client'
 import { ProductModel, ServiceOrderModel, InvoiceModel, getNextSequence } from '@/types/erp'
 import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
 import { isItemFrete } from '@/lib/classifyFiscal'
-import { calcClassificacao, buildFilhaServicoNfse } from '@/services/invoiceDocumentAssembly'
+import {
+  calcClassificacao,
+  buildFilhaServicoNfse,
+  buildItemFiscalCabecalho,
+  buildCamposFiscaisCabecalhoOS,
+  type ItemFiscalCabecalhoInput,
+} from '@/services/invoiceDocumentAssembly'
 
 export type BillingScope = 'ambos' | 'servicos' | 'produtos'
 
@@ -707,6 +713,35 @@ export async function createInvoiceFromOS(params: {
     ? `${obsBase}. ${params.observacoesAdicionais}`
     : obsBase
 
+  // ITENS FISCAIS + CABEÇALHO FISCAL — FONTE ÚNICA (invoiceDocumentAssembly):
+  // buildItemFiscalCabecalho normaliza cada item (com fallback CON-023
+  // cIndOp '100301' + código municipal '07498' quando o cadastro do produto/
+  // serviço não traz lc116_codigo6 — caso real Visita Técnica/REC-171) e
+  // buildCamposFiscaisCabecalhoOS deriva do bloco os campos do cabeçalho
+  // (status_produto/status_servico/item_lista_servico/codigo_indicador_operacao).
+  // Mesma matemática dos demais caminhos (aceite, cron, emissão) — nunca
+  // montagem manual divergente.
+  const itensFiscais: ItemFiscalCabecalhoInput[] = filteredItems.map((it) =>
+    buildItemFiscalCabecalho(
+      {
+        tipo_item: ladoDe(it),
+        produtoId: it.produtoId || '',
+        subtotal: it.subtotal || 0,
+        ncm: it.ncm || '',
+        lc116: it.lc116 || '',
+        lc116_codigo6: (it as any).lc116_codigo6 || '',
+        codigo_municipal: it.codigo_municipal || '',
+        cnae: it.cnae || '',
+        codigo_emissao: it.codigo_emissao || '',
+      },
+      {
+        lc116_codigo6: '',
+        codigo_tributacao_municipal: '',
+      },
+    ),
+  )
+  const camposFiscais = buildCamposFiscaisCabecalhoOS(itensFiscais)
+
   // Validar se endereco_execucao existe no banco antes de gravar para evitar falha de FK
   let safeEndereco: string | null = null
   if ((osRec as any).endereco_execucao) {
@@ -740,11 +775,16 @@ export async function createInvoiceFromOS(params: {
     valor_frete: valorFreteCalculado > 0 ? valorFreteCalculado : null,
     data_vencimento_produto: isBipartida ? sanitizeDate(defaultDueDate) : null,
     data_vencimento_servico: isBipartida ? sanitizeDate(defaultDueDate) : null,
-    // Lado fiscal por bloco (formato do aceite): na bipartida, a mãe NF-e nasce
-    // Pendente (status_produto) e o lado serviço vive na FILHA NFS-e; fatura só
-    // de serviço → NFS-e pendente (status_servico); só de produto → NF-e pendente.
-    status_produto: isBipartida || tipoFatura === 'produto' ? 'Pendente' : null,
-    status_servico: isBipartida ? null : tipoFatura === 'servico' ? 'Pendente' : null,
+    // Lado fiscal por bloco — FONTE ÚNICA buildCamposFiscaisCabecalhoOS: na
+    // bipartida, a mãe NF-e nasce Pendente (status_produto) e o lado serviço
+    // vive na FILHA NFS-e; fatura só de serviço → NFS-e pendente (status_servico);
+    // só de produto → NF-e pendente. item_lista_servico/codigo_indicador_operacao
+    // nascem preenchidos do primeiro item de serviço (com fallback CON-023),
+    // garantindo o botão de emitir nota (REC-171).
+    status_produto: camposFiscais.status_produto,
+    status_servico: camposFiscais.status_servico,
+    item_lista_servico: camposFiscais.item_lista_servico || null,
+    codigo_indicador_operacao: camposFiscais.codigo_indicador_operacao || null,
     tipo_documento_financeiro: isBipartida ? 'fatura_mae' : undefined,
     financeiro_status_detalhe: isBipartida
       ? 'Aguardando emissão de nota para gerar vencimentos'
@@ -763,6 +803,21 @@ export async function createInvoiceFromOS(params: {
     ],
   }
 
+  // GUARDA FISCAL (nunca fatura cru): com lado de serviço presente, os campos
+  // obrigatórios da NFS-e Nacional têm que existir no cabeçalho antes de gravar.
+  if (camposFiscais.status_servico) {
+    if (!String(camposFiscais.item_lista_servico || '').trim()) {
+      throw new Error(
+        'Faturamento bloqueado: item_lista_servico ausente no cabeçalho da fatura (NFS-e Nacional exige o item da Lista de Serviços da LC 116). Verifique o cadastro fiscal do produto/serviço na OS.',
+      )
+    }
+    if (!String(camposFiscais.codigo_indicador_operacao || '').trim()) {
+      throw new Error(
+        'Faturamento bloqueado: codigo_indicador_operacao (cIndOp, 6 dígitos LC 116) ausente no cabeçalho da fatura. Verifique o cadastro fiscal do produto/serviço na OS.',
+      )
+    }
+  }
+
   const createdInvoice = await pb.collection('invoices').create<InvoiceModel>(invPayload)
 
   // 3. Desdobramento CON-023 (fonte única, formato do aceite): na mista, os itens
@@ -773,8 +828,8 @@ export async function createInvoiceFromOS(params: {
   let filhaSrvId: string | undefined
   if (isBipartida && valServicos > 0) {
     try {
-      const filha = await pb.collection('invoices').create<InvoiceModel>(
-        buildFilhaServicoNfse({
+      const filha = await pb.collection('invoices').create<InvoiceModel>({
+        ...buildFilhaServicoNfse({
           numeroMae: invNum,
           cliente: clienteId,
           enderecoExecucao: safeEndereco,
@@ -785,8 +840,13 @@ export async function createInvoiceFromOS(params: {
           linkOrcamento: null,
           faturaPai: createdInvoice.id,
           propostaNumero: osRec.numero || '',
-        }) as any,
-      )
+        }),
+        // Campos fiscais do cabeçalho da FILHA NFS-e (fonte única, mesmo
+        // bloco da mãe): a filha nasce com item_lista_servico e cIndOp
+        // preenchidos — mesma regra do espelho JS completarFiscalFatura.
+        item_lista_servico: camposFiscais.item_lista_servico || null,
+        codigo_indicador_operacao: camposFiscais.codigo_indicador_operacao || null,
+      } as any)
       // Ajuste de texto/vínculo para a origem OS (a lib escreve no formato da
       // proposta): observações da OS + link_os. Payload/estados vêm da lib.
       await pb.collection('invoices').update(filha.id, {
