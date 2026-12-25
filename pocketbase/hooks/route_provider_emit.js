@@ -2580,34 +2580,23 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
       } catch (_) {}
 
-      // Resolver código de tributação nacional do ISSQN (6 dígitos numéricos)
-      // Se não vier formatado com 6 dígitos, deriva a partir do item LC 116 ou fallback seguro
+      // FIX [E0312] (v0.0.1173): cTribNac NUNCA é inventado/derivado do grupo
+      // LC 116. Salvador/BA não administra códigos nacionais derivados (ex.:
+      // 14.01 → "140101") e a SEFAZ rejeitou com "[E0312] código de tributação
+      // nacional não administrado pelo município na competência". PROVA do
+      // caminho certo: a NFS-047, do MESMO tipo de serviço, foi AUTORIZADA com
+      // cTribNac VAZIO. Regra: o campo só vai quando o cadastro do serviço traz
+      // o código oficial de 6 dígitos (lc116_codigo6); sem ele o campo é OMITIDO
+      // ('' → undefined some no JSON.stringify) — mesmo comportamento da NFS-047.
+      // Quando o cadastro TEM o código oficial, ele continua indo intacto.
       let codTribNacionalIss = cleanDigits(codLc116_6Item)
-      if (!codTribNacionalIss || codTribNacionalIss.length < 6) {
-        const lcClean = cleanDigits(codLc116Final)
-        if (lcClean.startsWith('0105') || lcClean.startsWith('105')) {
-          codTribNacionalIss = '010501'
-        } else if (lcClean.startsWith('1401')) {
-          codTribNacionalIss = '140101'
-        } else if (lcClean.startsWith('1402')) {
-          codTribNacionalIss = '140201'
-        } else if (lcClean.startsWith('1406')) {
-          codTribNacionalIss = '140601'
-        } else if (lcClean.startsWith('0701') || lcClean.startsWith('701')) {
-          codTribNacionalIss = '070101'
-        } else if (lcClean.startsWith('0702') || lcClean.startsWith('702')) {
-          codTribNacionalIss = '070201'
-        } else if (lcClean.startsWith('0703') || lcClean.startsWith('703')) {
-          codTribNacionalIss = '070301'
-        } else if (lcClean.startsWith('1102')) {
-          codTribNacionalIss = '110201'
-        } else if (lcClean.startsWith('0305') || lcClean.startsWith('305')) {
-          // LOCAÇÃO de bens móveis (LC 116 3.05) → 010103 (Anexo B v1.01 Portal NFS-e)
-          codTribNacionalIss = '010103'
-        } else {
-          // Normalizar código de 4 dígitos para 6 dígitos completando '01'
-          codTribNacionalIss = (lcClean.padStart(4, '0') + '01').slice(0, 6)
-        }
+      if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
+        console.log(
+          '[PROVA_E0312] cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
+            String(codLc116_6Item || '') +
+            '") — cTribNac OMITIDO do payload (nunca derivado do grupo LC 116; padrao NFS-047 autorizada).',
+        )
+        codTribNacionalIss = ''
       }
 
       // Resolver código NBS (cNBS - 9 dígitos numéricos obrigatório na DPS com IBS/CBS)
@@ -3050,7 +3039,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
         // Serviço e prestação (planos)
         codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
-        codigo_tributacao_nacional_iss: codTribNacionalIss,
+        // FIX [E0312]: sem código oficial de 6 dígitos no cadastro, o campo vai
+        // OMITIDO (undefined some no JSON.stringify) — nunca string vazia nem
+        // código derivado. Mesmo comportamento da NFS-047 autorizada.
+        codigo_tributacao_nacional_iss: codTribNacionalIss || undefined,
         codigo_nbs: codigoNbsFinal,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
         valor_servico: descontoIncondNfse > 0 ? somaCheiaSrvEmit : valorTotalSrv,
@@ -3219,7 +3211,25 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // aloca o próximo número livre do contador fiscal (garantindo > 1629, avanço atômico),
       // GRAVA o novo RPS na fatura (persistindo para as próximas tentativas) e transmite com
       // ele. Estrutural: vale para qualquer fatura pendente com RPS queimado (ex.: REC-049).
-      if (Number(nfseNumberingInfo.usedRpsNumero) <= 1629) {
+      // FIX (v0.0.1173): a guarda NUNCA sobrescreve o número que saiu da REGRA DO
+      // AJUSTE MANUAL (referência + 1, lib_numeracao_dps.js). Desde que o Portal
+      // Nacional reiniciou a sequência, o RPS legítimo 96 (ajuste manual gravado em
+      // 21/12) cai no "queimado <= 1629" e era trocado por 1630 (sabotage comprovada
+      // nos logs: numero_rps sai 96 e, fração de segundo depois, "RENUMERADO" 1630).
+      // Só age quando NÃO há ajuste manual ativo; sem ajuste manual, nunca restaura
+      // um número já rejeitado pela SEFAZ (a retransmissão E0014/EDOC141 abaixo é
+      // quem trata número queimado de verdade, com reserva ATÔMICA de número novo).
+      var __rpsSaiuDeAjusteManual =
+        typeof __numDpsAjusteAtivo !== 'undefined' &&
+        (__numDpsAjusteAtivo === true || __numDpsAjusteAtivo === 'true')
+      if (__rpsSaiuDeAjusteManual) {
+        console.log(
+          '[PROVA_NUMERACAO] RPS ' +
+            nfseNumberingInfo.usedRpsNumero +
+            ' vem da REGRA DO AJUSTE MANUAL (referência + 1) — guarda v0.0.598 de renumeração "queimado <= 1629" NÃO age (ajuste manual vence; retransmissão E0014/EDOC141 segue disponível).',
+        )
+      }
+      if (!__rpsSaiuDeAjusteManual && Number(nfseNumberingInfo.usedRpsNumero) <= 1629) {
         let proxLivreRpe = 0
         try {
           const fsRenum = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')

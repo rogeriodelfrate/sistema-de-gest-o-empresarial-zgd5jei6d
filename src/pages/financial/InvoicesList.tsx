@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
   InvoiceModel,
@@ -607,6 +607,19 @@ export default function InvoicesList({
   useEffect(() => {
     loadData()
   }, [])
+
+  // FIX (v0.0.1173): revalida a lista ao REENTRAR na rota. O botão "Emitir NFS-e"
+  // depende dos dados frescos da fatura (pode_emitir_nfse / numero_provedor /
+  // status); ao voltar do modal "Faturar a partir da OS" (ou de qualquer outra
+  // tela), o componente não remonta e a lista ficava congelada — o botão só
+  // aparecia após recarregar a página. pathname muda a cada navegação, então o
+  // refetch roda exatamente quando a rota é reentrante. Montagem inicial é
+  // coberta pelo loadData() acima (mesma chamada, sem duplicação visível).
+  const location = useLocation()
+  useEffect(() => {
+    loadData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname])
 
   // Prévia de conferência (v0.0.930): TODO botão de emitir passa primeiro pela
   // prévia; handleEmitirConfirmado é o fluxo original de transmissão, inalterado.
