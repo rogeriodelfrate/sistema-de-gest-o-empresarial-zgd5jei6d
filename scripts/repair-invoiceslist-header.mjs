@@ -31,6 +31,10 @@ const rel = 'src/pages/financial/InvoicesList.tsx'
 const abs = path.join(root, rel)
 
 const LINHA_REACT = "import React, { useState, useEffect, useMemo, useRef } from 'react'"
+// Âncora do Link: aceita também imports combinados (ex.: useLocation junto),
+// adicionados por edições legítimas do arquivo — o que importa é a presença
+// de um import de react-router-dom trazendo Link.
+const reAncoraLink = /^import \{ ?Link(?:,| ?\})[^']*'react-router-dom'$/
 const ANCORA_LINK = "import { Link } from 'react-router-dom'"
 const MARCADORES = [/^<{7,}$/, /^={7}$/, /^>{7,}$/, /^ ?REPLACE$/]
 const isMarcador = (l) => MARCADORES.some((r) => r.test(l))
@@ -40,9 +44,12 @@ const eol = raw.includes('\r\n') ? '\r\n' : '\n'
 const lines = raw.split(eol)
 
 // Janela de dano: da linha 1 até a âncora do import do Link (exclusive).
-const iLink = lines.findIndex((l) => l === ANCORA_LINK)
+let iLink = lines.findIndex((l) => reAncoraLink.test(l))
+if (iLink === -1) iLink = lines.findIndex((l) => l === ANCORA_LINK)
 if (iLink === -1) {
-  console.error(`ERRO: âncora '${ANCORA_LINK}' ausente em ${rel} — nada feito.`)
+  console.error(
+    `ERRO: âncora '${ANCORA_LINK}' (ou import combinado com Link) ausente em ${rel} — nada feito.`,
+  )
   process.exit(1)
 }
 
