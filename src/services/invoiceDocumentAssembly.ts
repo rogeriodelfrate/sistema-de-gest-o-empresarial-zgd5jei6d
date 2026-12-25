@@ -204,7 +204,7 @@ export function buildFilhaServicoNfse(input: FilhaServicoInput): Record<string, 
     status_servico: 'Pendente' as const,
     custo_total: 0,
     margem: 100,
-    provedor: 'manual',
+    provedor: 'manual' as const,
     link_proposta: input.linkProposta,
     link_orcamento: input.linkOrcamento,
     fatura_pai: input.faturaPai,
@@ -220,5 +220,116 @@ export function buildFilhaServicoNfse(input: FilhaServicoInput): Record<string, 
         motivo: `Fatura-filha NFS-e de serviços gerada a partir da Proposta ${input.propostaNumero} (desdobramento padrão CON-023 da fatura-mãe ${input.numeroMae})`,
       },
     ],
+  }
+}
+
+/** Campos fiscais do ITEM para o MONTADOR DE CABEÇALHO (buildCamposFiscaisCabecalhoOS):
+ * fonte única do espelho JS no montador central (lib_invoice_document_assembly.js)
+ * e dos 3 escopos de fatura de OS no createInvoiceFromOS (botão Faturar a partir
+ * da OS). Mesma forma do item do cron (cron_invoices) e da emissão
+ * (route_provider_emit): lado, subtotal, e os campos municipais só no serviço. */
+export interface ItemFiscalCabecalhoInput {
+  tipo_item: LadoFiscal
+  produtoId: string
+  subtotal: number
+  ncm: string
+  lc116: string
+  lc116_codigo6: string
+  codigo_municipal: string
+  cnae: string
+  codigo_emissao: string
+}
+
+export interface FallbackFiscalFontes {
+  lc116_codigo6?: string | null
+  codigo_tributacao_municipal?: string | null
+}
+
+/** Fallback de cIndOp padrão CON-023 (mesma regra de cron_invoices,
+ * route_provider_emit e lib_nfse_nacional): NFS-e Nacional exige 6 dígitos
+ * oficiais do item da Lista de Serviços da LC 116; quando o cadastro do
+ * produto/serviço não traz lc116_codigo6, a REC nasce com o fallback '100301'
+ * (código municipal 07498 do CON-023) — consistência com os demais caminhos. */
+export const CINDOP_FALLBACK = '100301'
+/** Par do fallback no campo municipal do item (mesmo par dos demais caminhos). */
+export const CODIGO_MUNICIPAL_FALLBACK = '07498'
+
+function primeiroTexto(...valores: (string | null | undefined)[]): string {
+  for (const v of valores) {
+    const t = String(v ?? '')
+      .trim()
+      .replace(/^["']|["']$/g, '')
+    if (t) return t
+  }
+  return ''
+}
+
+/** Campos fiscais do ITEM a partir do cadastro do produto/serviço (fatura de OS
+ * e demais caminhos de OS): normaliza vírgula decimal, corta NCM em item de
+ * serviço e usa o fallback CON-023 quando o cadastro não traz lc116_codigo6.
+ * Mesma matemática do espelho JS (lib_invoice_document_assembly.js). */
+export function buildItemFiscalCabecalho(
+  item: Partial<ItemFiscalCabecalhoInput>,
+  fallback: FallbackFiscalFontes,
+): ItemFiscalCabecalhoInput {
+  const ncm = primeiroTexto(item.ncm)
+  const lc = primeiroTexto(item.lc116)
+  const cm = primeiroTexto(item.codigo_municipal)
+  const cnae = primeiroTexto(item.cnae)
+  const ce = primeiroTexto(item.codigo_emissao)
+  let c6 = primeiroTexto(item.lc116_codigo6)
+  const ehServico = item.tipo_item === 'servico'
+
+  if (ehServico && !c6) {
+    const fb6 = primeiroTexto(fallback.lc116_codigo6)
+    if (fb6) c6 = fb6
+  }
+  if (ehServico && !c6) c6 = CINDOP_FALLBACK
+  if (ehServico && !cm) {
+    const fbCm = primeiroTexto(fallback.codigo_tributacao_municipal)
+    if (fbCm) cm = fbCm
+  }
+  if (ehServico && !cm) cm = CODIGO_MUNICIPAL_FALLBACK
+
+  return {
+    tipo_item: ehServico ? 'servico' : 'produto',
+    produtoId: String(item.produtoId || '').trim(),
+    subtotal: Number(item.subtotal) || 0,
+    ncm: ehServico ? '' : ncm,
+    lc116: ehServico ? lc : '',
+    lc116_codigo6: c6,
+    codigo_municipal: ehServico ? cm : '',
+    cnae: ehServico ? cnae : '',
+    codigo_emissao: ehServico ? ce : '',
+  }
+}
+
+/** Campos do CABEÇALHO da fatura derivados dos itens de CADA BLOCO (produtos,
+ * serviços) — fonte única para os 3 escopos de fatura de OS (só serviços,
+ * só produtos, misto). Espelho JS: lib_invoice_document_assembly.js. */
+export function buildCamposFiscaisCabecalhoOS(itensFiscais: ItemFiscalCabecalhoInput[]): {
+  status_produto: string | null
+  status_servico: string | null
+  item_lista_servico: string
+  codigo_indicador_operacao: string
+} {
+  let itemLista = ''
+  let cIndOp = ''
+  let temServico = false
+  let temProduto = false
+  for (const it of itensFiscais) {
+    if (it.tipo_item === 'servico') {
+      temServico = true
+      if (!itemLista) itemLista = primeiroTexto(it.codigo_municipal)
+      if (!cIndOp) cIndOp = primeiroTexto(it.lc116_codigo6)
+    } else {
+      temProduto = true
+    }
+  }
+  return {
+    status_produto: temProduto ? 'Pendente' : null,
+    status_servico: temServico ? 'Pendente' : null,
+    item_lista_servico: itemLista,
+    codigo_indicador_operacao: cIndOp,
   }
 }
