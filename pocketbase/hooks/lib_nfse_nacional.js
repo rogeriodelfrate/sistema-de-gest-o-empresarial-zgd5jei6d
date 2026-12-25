@@ -225,6 +225,16 @@ function sanitizarPayloadNfseNacional(payload) {
   delete payload.ibs_cbs_classificacao_tributaria
   delete payload.ibs_cbs_situacao_tributaria
   delete payload.codigo_nbs
+  // FIX cTribNac (v0.0.1178): o XSD da NFS-e Nacional EXIGE o ELEMENTO cTribNac
+  // PRESENTE no XML (pode ir VAZIO — NFS-047 mesma natureza autorizada assim).
+  // Recusa real da REC-171 (erro_validacao_schema 44:0 "xDescServ: This element
+  // is not expected. Expected is cTribNac"): sem o campo no payload a Focus NÃO
+  // monta o elemento. Garantido aqui — ponto único por onde passam a emissão
+  // inicial e o "Tentar Novamente". NUNCA derivado/inventado do grupo LC 116.
+  payload.codigo_tributacao_nacional_iss =
+    typeof payload.codigo_tributacao_nacional_iss === 'string'
+      ? payload.codigo_tributacao_nacional_iss
+      : String(payload.codigo_tributacao_nacional_iss || '')
   // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2
   if (String(payload.tributacao_iss) !== '2') {
     delete payload.tipo_imunidade

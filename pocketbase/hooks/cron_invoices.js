@@ -4725,19 +4725,23 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           freshFs.getString('codigo_municipal') ||
           '02798'
         ).trim()
+        // FIX cTribNac (mesmo fix do caminho manual, route_provider_emit v0.0.1176):
+        // o código nacional NUNCA é derivado/inventado do grupo LC 116 (padrão
+        // NFS-047 autorizada com cTribNac vazio). Só vai o código OFICIAL de 6
+        // dígitos do cadastro (lc116_codigo6). O XSD da NFS-e Nacional EXIGE o
+        // ELEMENTO cTribNac PRESENTE: sem código oficial, o campo vai como STRING
+        // VAZIA no payload — nunca omitido/undefined (recusa real da REC-171,
+        // erro_validacao_schema 44:0 "xDescServ: This element is not expected").
         const codLc116Item = (item0.getString('lc116') || '1.05').trim()
         const lcClean = sanitizeCleanDigits(codLc116Item)
-        let codTribNacionalIss = '010501'
-        if (lcClean.startsWith('0105') || lcClean.startsWith('105')) {
-          codTribNacionalIss = '010501'
-        } else if (lcClean.startsWith('1401')) {
-          codTribNacionalIss = '140101'
-        } else if (lcClean.startsWith('1402')) {
-          codTribNacionalIss = '140201'
-        } else if (lcClean.startsWith('0701') || lcClean.startsWith('701')) {
-          codTribNacionalIss = '070101'
-        } else if (lcClean.length >= 4) {
-          codTribNacionalIss = (lcClean.padStart(4, '0') + '01').slice(0, 6)
+        let codTribNacionalIss = sanitizeCleanDigits(item0.getString('lc116_codigo6') || '')
+        if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
+          console.log(
+            '[PROVA_E0312] (cron) cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
+              String(item0.getString('lc116_codigo6') || '') +
+              '") — cTribNac vai PRESENTE e VAZIO no payload (nunca derivado do grupo LC 116; padrao NFS-047 autorizada).',
+          )
+          codTribNacionalIss = ''
         }
 
         // cTribMun: Código de tributação municipal opcional no Padrão Nacional ([0-9]{3})
@@ -4975,7 +4979,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           email_tomador: tomadorPayload.email || '',
 
           codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
-          codigo_tributacao_nacional_iss: codTribNacionalIss,
+          // PRESENTE e VAZIO sem código oficial de 6 dígitos — o XSD exige o ELEMENTO cTribNac
+          codigo_tributacao_nacional_iss: codTribNacionalIss || '',
           descricao_servico: discriminacao.substring(0, 2000),
           // FIX v0.0.1131: valor_servico segue CHEIO e o desconto sai no campo
           // PRÓPRIO do RPS (desconto_incondicionado -> vDescIncond do leiaute NFS-e
@@ -9827,7 +9832,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       email_tomador: '',
 
       codigo_municipio_prestacao: simCodMunCliente,
-      codigo_tributacao_nacional_iss: '100301',
+      // Espelho da regra de transmissão (v0.0.1176): PRESENTE e VAZIO — código
+      // nacional NUNCA inventado/derivado do grupo LC 116 (padrão NFS-047).
+      codigo_tributacao_nacional_iss: '',
       item_lista_servico: codMunItem,
       descricao_servico: discriminacaoReal.substring(0, 2000),
       valor_servico: valorServicosNum,

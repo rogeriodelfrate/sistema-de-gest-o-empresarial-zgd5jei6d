@@ -263,22 +263,21 @@ routerAdd(
       else if (lcClean.indexOf('1401') === 0 || lcClean.indexOf('1406') === 0) cIndOp = '140101'
       else if (lcClean.indexOf('0105') === 0 || lcClean.indexOf('105') === 0) cIndOp = '010501'
       else if (lcClean.indexOf('1701') === 0) cIndOp = '170201'
+      // FIX cTribNac (v0.0.1178, mesmo fix do caminho manual route_provider_emit
+      // v0.0.1176): o código nacional NUNCA é derivado/inventado do grupo LC 116
+      // (padrão NFS-047 autorizada com cTribNac vazio). Só vale o código OFICIAL
+      // de 6 dígitos do cadastro (lc116_codigo6). O XSD da NFS-e Nacional EXIGE o
+      // ELEMENTO cTribNac PRESENTE: sem código oficial, o campo vai como STRING
+      // VAZIA no payload — nunca omitido/undefined (recusa real da REC-171,
+      // erro_validacao_schema 44:0 "xDescServ: This element is not expected").
       var codTribNacionalIss = String(codTrib6Item || '').replace(/\D/g, '')
-      if (!codTribNacionalIss || codTribNacionalIss.length < 6) {
-        var mapaCtrib = {
-          1406: '140601',
-          1401: '140101',
-          1402: '140201',
-          1701: '170201',
-          1102: '110201',
-          '0105': '010501',
-          '0305': '010103',
-        }
-        codTribNacionalIss = mapaCtrib[lcClean] || ''
-        if (!codTribNacionalIss) {
-          var quatro = (lcClean || '1406').substring(0, 4)
-          codTribNacionalIss = (quatro.length === 4 ? quatro : '1406') + '01'
-        }
+      if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
+        console.log(
+          '[PROVA_E0312] (substitutiva) cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
+            String(codTrib6Item || '') +
+            '") — cTribNac vai PRESENTE e VAZIO no payload (nunca derivado do grupo LC 116; padrao NFS-047 autorizada).',
+        )
+        codTribNacionalIss = ''
       }
       if (!codigoNbs) codigoNbs = '101061300'
       if (!itemListaServico) itemListaServico = '07498'
