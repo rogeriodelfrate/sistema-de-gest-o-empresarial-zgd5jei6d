@@ -27,6 +27,7 @@ export interface ExtractedBillableItem {
   codigo_municipal: string
   cnae: string
   lc116: string
+  lc116_codigo6: string
   aliquota_icms: number
   aliquota_ipi: number
   origemFonte?: string
@@ -92,6 +93,7 @@ function buildItemFromProduct(
     codigo_municipal?: string
     cnae?: string
     lc116?: string
+    lc116_codigo6?: string
     aliquota_icms?: number
     aliquota_ipi?: number
     origemFonte?: string
@@ -175,6 +177,12 @@ function buildItemFromProduct(
       : '',
     cnae: isServico ? matchedProd?.cnae || base.cnae || '' : '',
     lc116: isServico ? matchedProd?.lc116 || base.lc116 || '14.01' : '',
+    // Snapshot fiscal: código nacional oficial de 6 dígitos do produto (cTribNac
+    // da NFS-e Nacional). Sem ele a emissão deriva o código do grupo LC 116 e a
+    // prefeitura rejeita com [E0312] (caso REC-171 / Visita Técnica 14.02.01).
+    lc116_codigo6: isServico
+      ? String((matchedProd as any)?.lc116_codigo6 || base.lc116_codigo6 || '').trim()
+      : '',
     aliquota_icms: isServico ? 0 : matchedProd?.aliquota_icms || base.aliquota_icms || 0,
     aliquota_ipi: isServico ? 0 : matchedProd?.aliquota_ipi || base.aliquota_ipi || 0,
     origemFonte: base.origemFonte || 'os',
@@ -889,6 +897,7 @@ export async function createInvoiceFromOS(params: {
       codigo_municipal: sanitizeText(it.codigo_municipal),
       cnae: sanitizeText(it.cnae),
       lc116: sanitizeText(it.lc116),
+      lc116_codigo6: sanitizeText(it.lc116_codigo6),
       aliquota_icms: it.aliquota_icms || null,
       aliquota_ipi: it.aliquota_ipi || null,
     })
