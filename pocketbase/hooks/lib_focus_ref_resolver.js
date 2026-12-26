@@ -115,3 +115,4 @@ try {
 } catch (_) {}
 
 module.exports = focusRefResolver
+console.log('[LIB_CARREGADA] lib_focus_ref_resolver.js | via require')

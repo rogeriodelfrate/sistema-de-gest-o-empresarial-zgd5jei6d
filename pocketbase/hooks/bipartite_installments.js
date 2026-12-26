@@ -717,4 +717,6 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
   }
 }
 
+module.exports = { generateBipartiteInstallmentsForBlock }
 globalThis.__generateBipartiteInstallmentsForBlock = generateBipartiteInstallmentsForBlock
+console.log('[LIB_CARREGADA] bipartite_installments.js | via require')

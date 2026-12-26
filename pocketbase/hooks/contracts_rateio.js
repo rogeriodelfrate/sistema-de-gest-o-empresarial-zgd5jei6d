@@ -302,6 +302,11 @@ if (typeof globalThis !== 'undefined') {
     calcularBaseProporcionalEncerramento: calcularBaseProporcionalEncerramento,
   }
 }
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = globalThis.__rateioEncerramento
+var __rateioEncerramentoExports = {
+  observacaoRateioEncerramento: observacaoRateioEncerramento,
+  buscarFaturaRateioExistente: buscarFaturaRateioExistente,
+  criarFaturaRateioEncerramento: criarFaturaRateioEncerramento,
+  calcularBaseProporcionalEncerramento: calcularBaseProporcionalEncerramento,
 }
+module.exports = __rateioEncerramentoExports
+console.log('[LIB_CARREGADA] contracts_rateio.js | via require')

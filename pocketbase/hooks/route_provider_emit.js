@@ -2088,15 +2088,36 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
         // Resolução e validação do local_destino (idDest no XML):
         // 1 = interna, 2 = interestadual, 3 = exterior
-        const localDestinoItem = globalThis.__resolveLocalDestino
-          ? globalThis.__resolveLocalDestino(ufEmitenteGeral, ufDestinatarioGeral)
-          : isInterestadualGeral
-            ? 2
-            : 1
-
-        const erroInconsistencia = globalThis.__validateCfopIdDestConsistency
-          ? globalThis.__validateCfopIdDestConsistency(cfopCalculado, localDestinoItem)
-          : null
+        // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185/v0.0.1186): require INLINE
+        // com template literal no callback; globalThis só como fallback.
+        var __libCfopDest = null
+        try {
+          __libCfopDest = require(`${__hooks}/fiscal_cfop_resolver.js`)
+          console.log(
+            '[LIB_CARREGADA] fiscal_cfop_resolver.js (route_provider_emit/idDest) | via require inline',
+          )
+        } catch (errReqCfopDest) {}
+        if (
+          !__libCfopDest &&
+          typeof globalThis !== 'undefined' &&
+          globalThis.__resolveLocalDestino
+        ) {
+          __libCfopDest = {
+            resolveLocalDestino: globalThis.__resolveLocalDestino,
+            validateCfopIdDestConsistency: globalThis.__validateCfopIdDestConsistency,
+          }
+        }
+        let localDestinoItem = isInterestadualGeral ? 2 : 1
+        let erroInconsistencia = null
+        if (__libCfopDest && typeof __libCfopDest.resolveLocalDestino === 'function') {
+          localDestinoItem = __libCfopDest.resolveLocalDestino(ufEmitenteGeral, ufDestinatarioGeral)
+          if (typeof __libCfopDest.validateCfopIdDestConsistency === 'function') {
+            erroInconsistencia = __libCfopDest.validateCfopIdDestConsistency(
+              cfopCalculado,
+              localDestinoItem,
+            )
+          }
+        }
 
         if (erroInconsistencia) {
           inconsistenciasPreEmissao.push(`Produto "${itNome}": ${erroInconsistencia}`)
@@ -5295,15 +5316,37 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       let parcelasProdInfo = null
       let parcelasSrvInfo = null
       try {
-        if (typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function') {
+        // PADRÃO PROVADO (v0.0.1186): require INLINE com template literal no callback;
+        // globalThis só como fallback.
+        var libBipartMisto = null
+        try {
+          libBipartMisto = require(`${__hooks}/bipartite_installments.js`)
+          console.log(
+            '[LIB_CARREGADA] bipartite_installments.js (route_provider_emit/misto) | via require inline',
+          )
+        } catch (errReqBipartMisto) {}
+        if (
+          !libBipartMisto &&
+          typeof globalThis !== 'undefined' &&
+          globalThis.__generateBipartiteInstallmentsForBlock
+        ) {
+          libBipartMisto = {
+            generateBipartiteInstallmentsForBlock:
+              globalThis.__generateBipartiteInstallmentsForBlock,
+          }
+        }
+        if (
+          libBipartMisto &&
+          typeof libBipartMisto.generateBipartiteInstallmentsForBlock === 'function'
+        ) {
           const hojeIso = new Date().toISOString().slice(0, 10)
-          parcelasProdInfo = globalThis.__generateBipartiteInstallmentsForBlock(
+          parcelasProdInfo = libBipartMisto.generateBipartiteInstallmentsForBlock(
             $app,
             invoice.id,
             'produto',
             hojeIso,
           )
-          parcelasSrvInfo = globalThis.__generateBipartiteInstallmentsForBlock(
+          parcelasSrvInfo = libBipartMisto.generateBipartiteInstallmentsForBlock(
             $app,
             invoice.id,
             'servico',
@@ -5696,11 +5739,31 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       try {
         const divisaoAtualG = invoice.getString('nota_divisao') || ''
         const refsProcG = invoice.getString('numero_provedor') || ''
+        // PADRÃO PROVADO (v0.0.1186): require INLINE com template literal no callback;
+        // globalThis só como fallback.
+        var libBipartG = null
+        try {
+          libBipartG = require(`${__hooks}/bipartite_installments.js`)
+          console.log(
+            '[LIB_CARREGADA] bipartite_installments.js (route_provider_emit/gruposLC116) | via require inline',
+          )
+        } catch (errReqBipartG) {}
+        if (
+          !libBipartG &&
+          typeof globalThis !== 'undefined' &&
+          globalThis.__generateBipartiteInstallmentsForBlock
+        ) {
+          libBipartG = {
+            generateBipartiteInstallmentsForBlock:
+              globalThis.__generateBipartiteInstallmentsForBlock,
+          }
+        }
         if (
           (divisaoAtualG === 'mae' || refsProcG.includes(';')) &&
-          typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function'
+          libBipartG &&
+          typeof libBipartG.generateBipartiteInstallmentsForBlock === 'function'
         ) {
-          globalThis.__generateBipartiteInstallmentsForBlock(
+          libBipartG.generateBipartiteInstallmentsForBlock(
             $app,
             invoice.id,
             'servico',
@@ -6097,11 +6160,31 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
         // Parcelas apenas para fatura já bipartida (mesma condição do bloco caso-2)
         try {
+          // PADRÃO PROVADO (v0.0.1186): require INLINE com template literal no callback;
+          // globalThis só como fallback.
+          var libBipartU = null
+          try {
+            libBipartU = require(`${__hooks}/bipartite_installments.js`)
+            console.log(
+              '[LIB_CARREGADA] bipartite_installments.js (route_provider_emit/blocoUnico) | via require inline',
+            )
+          } catch (errReqBipartU) {}
+          if (
+            !libBipartU &&
+            typeof globalThis !== 'undefined' &&
+            globalThis.__generateBipartiteInstallmentsForBlock
+          ) {
+            libBipartU = {
+              generateBipartiteInstallmentsForBlock:
+                globalThis.__generateBipartiteInstallmentsForBlock,
+            }
+          }
           if (
             eraBipartidaU &&
-            typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function'
+            libBipartU &&
+            typeof libBipartU.generateBipartiteInstallmentsForBlock === 'function'
           ) {
-            globalThis.__generateBipartiteInstallmentsForBlock(
+            libBipartU.generateBipartiteInstallmentsForBlock(
               $app,
               invoice.id,
               'servico',
@@ -6550,11 +6633,32 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // de forma IDEMPOTENTE vinculadas à fatura-mãe (fatura_pai).
     let parcelasGeradasInfo = null
     try {
-      if (typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function') {
+      // PADRÃO PROVADO (v0.0.1186): require INLINE com template literal no callback;
+      // globalThis só como fallback.
+      var libBipartMain = null
+      try {
+        libBipartMain = require(`${__hooks}/bipartite_installments.js`)
+        console.log(
+          '[LIB_CARREGADA] bipartite_installments.js (route_provider_emit/principal) | via require inline',
+        )
+      } catch (errReqBipartMain) {}
+      if (
+        !libBipartMain &&
+        typeof globalThis !== 'undefined' &&
+        globalThis.__generateBipartiteInstallmentsForBlock
+      ) {
+        libBipartMain = {
+          generateBipartiteInstallmentsForBlock: globalThis.__generateBipartiteInstallmentsForBlock,
+        }
+      }
+      if (
+        libBipartMain &&
+        typeof libBipartMain.generateBipartiteInstallmentsForBlock === 'function'
+      ) {
         const maeIdParaParcelas = maeInvoice ? maeInvoice.id : isSplitInvoice ? invoice.id : null
         if (maeIdParaParcelas) {
           const blocoAutorizado = isServico ? 'servico' : 'produto'
-          parcelasGeradasInfo = globalThis.__generateBipartiteInstallmentsForBlock(
+          parcelasGeradasInfo = libBipartMain.generateBipartiteInstallmentsForBlock(
             $app,
             maeIdParaParcelas,
             blocoAutorizado,

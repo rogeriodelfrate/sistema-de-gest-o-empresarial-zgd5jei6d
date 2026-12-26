@@ -206,6 +206,5 @@ if (typeof globalThis !== 'undefined') {
   globalThis.analisarRetencaoIss = determinarRetencaoIssAutomatica
   globalThis.__libFiscalIssRetencao = __libFiscalIssRetencao
 }
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = __libFiscalIssRetencao
-}
+module.exports = __libFiscalIssRetencao
+console.log('[LIB_CARREGADA] lib_fiscal_iss_retencao.js | via require')

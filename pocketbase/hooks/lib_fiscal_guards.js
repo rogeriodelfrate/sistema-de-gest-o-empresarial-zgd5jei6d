@@ -105,6 +105,5 @@ var __libFiscalGuards = {
 if (typeof globalThis !== 'undefined') {
   globalThis.__libFiscalGuards = __libFiscalGuards
 }
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = __libFiscalGuards
-}
+module.exports = __libFiscalGuards
+console.log('[LIB_CARREGADA] lib_fiscal_guards.js | via require')

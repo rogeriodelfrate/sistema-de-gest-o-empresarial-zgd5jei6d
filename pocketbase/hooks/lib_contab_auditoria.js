@@ -10,6 +10,7 @@
 // (status_servico etc.): audita pelo cruzamento real lançamento → fatura.
 // =============================================================================
 module.exports = { executar: executar }
+console.log('[LIB_CARREGADA] lib_contab_auditoria.js | via require')
 
 function executar() {
   var res = {

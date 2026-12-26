@@ -148,6 +148,5 @@ var __libRateioFrete = {
 if (typeof globalThis !== 'undefined') {
   globalThis.__libRateioFrete = __libRateioFrete
 }
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = __libRateioFrete
-}
+module.exports = __libRateioFrete
+console.log('[LIB_CARREGADA] lib_rateio_frete.js | via require')

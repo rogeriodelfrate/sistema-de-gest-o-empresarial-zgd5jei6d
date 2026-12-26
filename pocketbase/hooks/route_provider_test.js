@@ -463,13 +463,35 @@ routerAdd(
         cenarioNfeAutorizado.novoProximo === nfeAtual + 1
 
       // Teste estrutural da regra de NÃO geração de recebíveis para faturas já pagas:
+      // PADRÃO PROVADO (v0.0.1186): require INLINE com template literal no callback;
+      // globalThis só como fallback.
       let testeFaturaPagaRes = null
       try {
-        if (typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function') {
+        var libBipartTest = null
+        try {
+          libBipartTest = require(`${__hooks}/bipartite_installments.js`)
+          console.log(
+            '[LIB_CARREGADA] bipartite_installments.js (route_provider_test) | via require inline',
+          )
+        } catch (errReqBipartTest) {}
+        if (
+          !libBipartTest &&
+          typeof globalThis !== 'undefined' &&
+          globalThis.__generateBipartiteInstallmentsForBlock
+        ) {
+          libBipartTest = {
+            generateBipartiteInstallmentsForBlock:
+              globalThis.__generateBipartiteInstallmentsForBlock,
+          }
+        }
+        if (
+          libBipartTest &&
+          typeof libBipartTest.generateBipartiteInstallmentsForBlock === 'function'
+        ) {
           // Testar chamada na fatura REC-017 (que é Paga)
           const faturaPaga = $app.findFirstRecordByData('invoices', 'numero', 'REC-017')
           if (faturaPaga) {
-            testeFaturaPagaRes = globalThis.__generateBipartiteInstallmentsForBlock(
+            testeFaturaPagaRes = libBipartTest.generateBipartiteInstallmentsForBlock(
               $app,
               faturaPaga.id,
               'produto',

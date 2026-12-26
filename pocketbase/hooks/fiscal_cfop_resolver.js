@@ -148,3 +148,14 @@ globalThis.__resolveCfopForOperation = resolveCfopForOperation
 globalThis.__validateCfopForOperation = validateCfopForOperation
 globalThis.__resolveLocalDestino = resolveLocalDestino
 globalThis.__validateCfopIdDestConsistency = validateCfopIdDestConsistency
+
+// PADRÃO JSVM (v0.0.1182/1186): consumidor faz require(`${__hooks}/fiscal_cfop_resolver.js`)
+// INLINE dentro do callback — concatenação __hooks+'/...' dá "Invalid module";
+// globalThis fica só como fallback. module.exports é a saída primária do require.
+module.exports = {
+  resolveCfopForOperation: resolveCfopForOperation,
+  validateCfopForOperation: validateCfopForOperation,
+  resolveLocalDestino: resolveLocalDestino,
+  validateCfopIdDestConsistency: validateCfopIdDestConsistency,
+}
+console.log('[LIB_CARREGADA] fiscal_cfop_resolver.js | via require')

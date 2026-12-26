@@ -37,7 +37,6 @@
   }
 
   globalThis.__procurarLancamentoDaNota = procurarLancamentoDaNota
-  if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { procurarLancamentoDaNota: procurarLancamentoDaNota }
-  }
+  module.exports = { procurarLancamentoDaNota: procurarLancamentoDaNota }
+  console.log('[LIB_CARREGADA] lib_accounting_idempotencia.js | via require')
 })()

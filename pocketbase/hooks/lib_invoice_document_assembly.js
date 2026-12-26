@@ -4,8 +4,10 @@
  *
  * Consumido pelo cron de contratos (cron_invoices.js) na JSVM (Goja), que não
  * carrega TypeScript: mesmo padrão do aceite (route_public_proposals.js, v0.0.1102)
- * e de lib_emissao_contratos_rec.js (require(__hooks + '/...') provado v0.0.942,
- * com fallback globalThis). QUALQUER mudança de regra começa no .ts e é espelhada
+ * e de lib_emissao_contratos_rec.js (require template literal INLINE no callback
+ * — require(`${__hooks}/lib_invoice_document_assembly.js`) — provado v0.0.942/
+ * v0.0.1182/v0.0.1186; concatenação dá "Invalid module" no JSVM; fallback
+ * globalThis). QUALQUER mudança de regra começa no .ts e é espelhada
  * AQUI — nunca divergir (regra permanente: tratativas financeiras na estrutura TODA).
  *
  * MODELO DE DESCONTO (padrão REC-0147, vale para TODOS os documentos):
@@ -296,9 +298,6 @@
       globalThis.__libInvoiceDocumentAssembly = lib
     }
   } catch (_) {}
-  try {
-    if (typeof module !== 'undefined' && module.exports) {
-      module.exports = lib
-    }
-  } catch (_) {}
+  module.exports = lib
+  console.log('[LIB_CARREGADA] lib_invoice_document_assembly.js | via require')
 })()

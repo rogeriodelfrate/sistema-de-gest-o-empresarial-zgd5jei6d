@@ -890,6 +890,25 @@ routerAdd(
   '/backend/v1/fiscal/nfe/{numero_provedor}/consultar',
   (e) => {
     try {
+      // PADRÃO PROVADO (v0.0.1186): require INLINE com template literal no callback;
+      // globalThis só como fallback. Lib da geração idempotente de parcelas bipartidas.
+      var libBipartCons = null
+      try {
+        libBipartCons = require(`${__hooks}/bipartite_installments.js`)
+        console.log(
+          '[LIB_CARREGADA] bipartite_installments.js (route_nfe_consultar) | via require inline',
+        )
+      } catch (errReqBipartCons) {}
+      if (
+        !libBipartCons &&
+        typeof globalThis !== 'undefined' &&
+        globalThis.__generateBipartiteInstallmentsForBlock
+      ) {
+        libBipartCons = {
+          generateBipartiteInstallmentsForBlock: globalThis.__generateBipartiteInstallmentsForBlock,
+        }
+      }
+
       const numProvedorParam = (e.request.pathValue('numero_provedor') || '').trim()
       if (!numProvedorParam) {
         return e.json(400, {
@@ -1536,14 +1555,17 @@ routerAdd(
               // FLUXO BIPARTIDO: Se a nota foi autorizada na SEFAZ/Prefeitura, acionar
               // geração idempotente das parcelas 0/30/60 para a fatura-mãe caso ainda não tenham sido geradas.
               try {
-                if (typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function') {
+                if (
+                  libBipartCons &&
+                  typeof libBipartCons.generateBipartiteInstallmentsForBlock === 'function'
+                ) {
                   const fatPai = invoice.getString('fatura_pai')
                   const maeId =
                     fatPai || (invoice.getString('nota_divisao') === 'mae' ? invoice.id : null)
                   if (maeId) {
                     const bloco = isServico ? 'servico' : 'produto'
                     const dtBase = (focusData.data_emissao || new Date().toISOString()).slice(0, 10)
-                    globalThis.__generateBipartiteInstallmentsForBlock($app, maeId, bloco, dtBase)
+                    libBipartCons.generateBipartiteInstallmentsForBlock($app, maeId, bloco, dtBase)
                   }
                 }
               } catch (errParcCons) {

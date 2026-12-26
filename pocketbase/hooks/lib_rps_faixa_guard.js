@@ -14,10 +14,12 @@
 //   - candidato DENTRO de 1600–1699 (garantia dupla): também salta para
 //     1700 — nunca sai número da faixa queimada.
 //
-// Consumidores (padrão JSVM v0.0.942 — handler isolado não enxerga
-// globais top-level): require(__hooks + '/lib_rps_faixa_guard.js')
-// INLINE no callback com fallback globalThis.__rpsFaixaGuard.
-// SEM template literal, SEM spread — restrições JSVM.
+// Consumidores (padrão JSVM provado v0.0.942/v0.0.1182/v0.0.1186 — handler
+// isolado não enxerga globais top-level): require DEVE ser template literal
+// INLINE dentro do callback — require(`${__hooks}/lib_rps_faixa_guard.js`) —
+// com fallback globalThis.__rpsFaixaGuard. Concatenação (__hooks + '/...')
+// NÃO é reconhecida pelo loader do JSVM ("Invalid module").
+// OBSERVAÇÃO v0.0.1186: comentário corrigido — lógica validada INTACTA.
 // =====================================================================
 
 function __aplicarTravaFaixaRps(app, candidato) {
@@ -58,6 +60,5 @@ var __rpsFaixaGuard = { aplicarTravaFaixaRps: __aplicarTravaFaixaRps }
 if (typeof globalThis !== 'undefined') {
   globalThis.__rpsFaixaGuard = __rpsFaixaGuard
 }
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = __rpsFaixaGuard
-}
+module.exports = __rpsFaixaGuard
+console.log('[LIB_CARREGADA] lib_rps_faixa_guard.js | via require')

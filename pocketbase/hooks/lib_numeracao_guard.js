@@ -20,10 +20,13 @@
 // com prefixo PROVA_NUMERACAO_ contendo origem (quem escreveu), valor
 // anterior, valor novo e motivo.
 //
-// Consumidores (padrão JSVM v0.0.942 — handler isolado não enxerga
-// globais top-level): require(__hooks + '/lib_numeracao_guard.js')
-// INLINE no callback com fallback globalThis.__numeracaoGuard.
-// SEM template literal, SEM spread — restrições JSVM.
+// Consumidores (padrão JSVM provado v0.0.942/v0.0.1182/v0.0.1186 — handler
+// isolado não enxerga globais top-level): require DEVE ser template literal
+// INLINE dentro do callback — require(`${__hooks}/lib_numeracao_guard.js`) —
+// com fallback globalThis.__numeracaoGuard. Concatenação (__hooks + '/...')
+// NÃO é reconhecida pelo loader do JSVM ("Invalid module").
+// OBSERVAÇÃO v0.0.1186: comentário corrigido — a lógica validada desta guarda
+// permanece INTACTA (só documentação).
 // =====================================================================
 
 function __protegerEscritaProximoNumeroNfse(app, fs, novoValor, origem, motivo) {
@@ -119,6 +122,5 @@ var __numeracaoGuard = {
 if (typeof globalThis !== 'undefined') {
   globalThis.__numeracaoGuard = __numeracaoGuard
 }
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = __numeracaoGuard
-}
+module.exports = __numeracaoGuard
+console.log('[LIB_CARREGADA] lib_numeracao_guard.js | via require')
