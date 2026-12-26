@@ -225,36 +225,55 @@ routerAdd(
           .trim(),
       }
       var codMunTomador = (tomadorEndereco.codigo_municipio || '3550308').trim()
-      var p2 = function (n) {
-        return String(n).length < 2 ? '0' + String(n) : String(n)
+      // Data/hora de Brasília — FONTE ÚNICA lib_data_brasilia.js (v0.0.1181):
+      // este arquivo NÃO mantém mais fórmula própria. require INLINE no callback
+      // com fallback globalThis (padrão provado v0.0.942). Sem a lib, lança erro —
+      // a emissão é abortada ANTES do POST (nunca transmitir sem a fonte canônica;
+      // evita rejeição [E0008] "data de emissão posterior ao processamento").
+      var resolveLibDataBrasiliaSubst = function () {
+        try {
+          return require(__hooks + '/lib_data_brasilia.js')
+        } catch (errLdbSubst) {
+          return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+        }
       }
-      var getSaoPauloIso = function () {
-        var d = new Date(Date.now() - 3 * 60 * 60 * 1000)
-        return (
-          d.getUTCFullYear() +
-          '-' +
-          p2(d.getUTCMonth() + 1) +
-          '-' +
-          p2(d.getUTCDate()) +
-          'T' +
-          p2(d.getUTCHours()) +
-          ':' +
-          p2(d.getUTCMinutes()) +
-          ':' +
-          p2(d.getUTCSeconds()) +
-          '-03:00'
+      var assertDhEmiBrasiliaCaminhoSubst = function (isoEmissao, caminho) {
+        var libDhemiSubst = resolveLibDataBrasiliaSubst()
+        if (!libDhemiSubst || typeof libDhemiSubst.assertDhEmiBrasilia !== 'function') {
+          throw new Error(
+            'GUARDA [PROVA_DHEMI][GUARDA] (' +
+              caminho +
+              '): lib_data_brasilia.js indisponível — transmissão bloqueada antes do POST (E0008).',
+          )
+        }
+        if (!libDhemiSubst.assertDhEmiBrasilia(isoEmissao, caminho)) {
+          throw new Error(
+            'GUARDA [PROVA_DHEMI][GUARDA] (' +
+              caminho +
+              '): dhEmi fora do instante real de Brasília — transmissão bloqueada antes do POST (E0008).',
+          )
+        }
+      }
+      var libDhemiSubst0 = resolveLibDataBrasiliaSubst()
+      if (!libDhemiSubst0 || typeof libDhemiSubst0.getSaoPauloIsoDateTime !== 'function') {
+        throw new Error(
+          'GUARDA [PROVA_DHEMI][GUARDA]: lib_data_brasilia.js indisponível nesta VM — emissão da substitutiva abortada antes do POST (fonte única de dhEmi ausente).',
         )
       }
-      var isoEmissao = getSaoPauloIso()
+      var isoEmissao = libDhemiSubst0.getSaoPauloIsoDateTime()
       var dataCompetencia = isoEmissao.slice(0, 10)
-      // FIX E0008 (v0.0.1159): prova espelhando o branch manual
-      // (route_provider_emit.js): log da dhEmi no dispatch — instante de Brasília
-      // real com offset -03:00, NUNCA instante UTC re-rotulado (adiantava 3h e a
-      // SEFAZ rejeitava [E0008] "data de emissão posterior ao processamento").
+      // FIX E0008 (v0.0.1181): prova + GUARDA drift ±2 min antes do POST —
+      // instante de Brasília real com offset -03:00, NUNCA instante UTC
+      // re-rotulado (adiantava 3h e a SEFAZ rejeitava [E0008] "data de emissão
+      // posterior ao processamento").
+      assertDhEmiBrasiliaCaminhoSubst(
+        isoEmissao,
+        'substitutiva v2 (route_nfse_substitutiva /v2/nfsen)',
+      )
       console.log(
         '[PROVA_DHEMI] (substitutiva v2) dhEmi da DPS enviada: ' +
           isoEmissao +
-          ' (fuso de Brasília real, gerado no dispatch)',
+          ' (fuso de Brasília real, fonte única lib_data_brasilia.js)',
       )
       // cIndOp (6 dígitos oficiais) e cTribNacional (6 dígitos) — regra canônica inline
       var lcClean = String(codigoLc116 || '').replace(/\D/g, '')

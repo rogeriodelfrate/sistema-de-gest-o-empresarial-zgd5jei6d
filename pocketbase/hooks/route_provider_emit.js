@@ -880,19 +880,46 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
   }
 
-  // Data/hora atual no fuso de São Paulo (offset fixo -03:00, sem horário de verão)
-  // Formato: YYYY-MM-DDTHH:mm:ss-03:00
-  // Evita rejeição 313 da Prefeitura de SP ("A data da Emissão do RPS não poderá ser superior a data de hoje")
-  // gerada quando new Date().toISOString() converte horário noturno de SP para o dia seguinte em UTC.
+  // Data/hora de Brasília — FONTE ÚNICA lib_data_brasilia.js (v0.0.1181):
+  // este arquivo NÃO mantém mais fórmula própria. require INLINE no callback
+  // com fallback globalThis (padrão provado v0.0.942). Sem a lib, lança erro —
+  // a emissão é abortada ANTES do POST (nunca transmitir sem a fonte canônica;
+  // evita rejeição [E0008] "data de emissão posterior ao processamento").
+  function resolveLibDataBrasiliaEmit() {
+    try {
+      return require(__hooks + '/lib_data_brasilia.js')
+    } catch (errLdbEmit) {
+      return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+    }
+  }
   function getSaoPauloIsoDateTime() {
-    const spDate = new Date(Date.now() - 3 * 60 * 60 * 1000)
-    const y = spDate.getUTCFullYear()
-    const m = String(spDate.getUTCMonth() + 1).padStart(2, '0')
-    const d = String(spDate.getUTCDate()).padStart(2, '0')
-    const hh = String(spDate.getUTCHours()).padStart(2, '0')
-    const mm = String(spDate.getUTCMinutes()).padStart(2, '0')
-    const ss = String(spDate.getUTCSeconds()).padStart(2, '0')
-    return `${y}-${m}-${d}T${hh}:${mm}:${ss}-03:00`
+    const libDhemi = resolveLibDataBrasiliaEmit()
+    if (!libDhemi || typeof libDhemi.getSaoPauloIsoDateTime !== 'function') {
+      throw new Error(
+        'GUARDA [PROVA_DHEMI][GUARDA]: lib_data_brasilia.js indisponível nesta VM — emissão abortada antes do POST (fonte única de dhEmi ausente).',
+      )
+    }
+    return libDhemi.getSaoPauloIsoDateTime()
+  }
+  // GUARDA ESTRUTURAL (todos os caminhos deste arquivo): dhEmi fora do instante
+  // real de Brasília (drift ±2 min, ex.: UTC re-rotulado como -03:00) BLOQUEIA
+  // a transmissão com log [PROVA_DHEMI][GUARDA] antes do POST ao Focus NFe.
+  function assertDhEmiBrasiliaCaminho(isoEmissao, caminho) {
+    const libDhemi = resolveLibDataBrasiliaEmit()
+    if (!libDhemi || typeof libDhemi.assertDhEmiBrasilia !== 'function') {
+      throw new Error(
+        'GUARDA [PROVA_DHEMI][GUARDA] (' +
+          caminho +
+          '): lib_data_brasilia.js indisponível — transmissão bloqueada antes do POST (E0008).',
+      )
+    }
+    if (!libDhemi.assertDhEmiBrasilia(isoEmissao, caminho)) {
+      throw new Error(
+        'GUARDA [PROVA_DHEMI][GUARDA] (' +
+          caminho +
+          '): dhEmi fora do instante real de Brasília — transmissão bloqueada antes do POST (E0008).',
+      )
+    }
   }
 
   // Função auxiliar para montar mensagem de erro rica
@@ -2915,10 +2942,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // para TODOS os caminhos deste arquivo — nunca instante UTC re-rotulado.
       const isoEmissao = getSaoPauloIsoDateTime()
       const dataCompetencia = isoEmissao.slice(0, 10)
+      // GUARDA ESTRUTURAL (v0.0.1181): dhEmi fora do instante real de Brasília
+      // (drift ±2 min) BLOQUEIA antes do POST — [E0008] nunca mais transmitido.
+      assertDhEmiBrasiliaCaminho(isoEmissao, 'manual NFS-e (route_provider_emit /v2/nfsen)')
       console.log(
         '[PROVA_DHEMI] (manual) dhEmi da DPS enviada: ' +
           isoEmissao +
-          ' (fuso de Brasília real, gerado no dispatch)',
+          ' (fuso de Brasília real, fonte única lib_data_brasilia.js)',
       )
 
       // Payload compatível com o Padrão Nacional da Focus NFe (/v2/nfsen)
@@ -4010,17 +4040,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // 1 = Consumidor final (não contribuinte, isento ou pessoa física)
       const consumidorFinalCalculado = tipoContribuinteIcms === 'contribuinte' ? 0 : 1
 
-      // PROVA DHEMI (NF-e manual — v0.0.1159): log da data de emissão no
-      // dispatch (fuso de Brasília real, offset -03:00).
+      // PROVA DHEMI (NF-e manual — v0.0.1181): data vem da FONTE ÚNICA
+      // lib_data_brasilia.js (via helper) + GUARDA drift ±2 min antes do POST.
+      const isoEmissaoNfeManual = getSaoPauloIsoDateTime()
+      assertDhEmiBrasiliaCaminho(isoEmissaoNfeManual, 'manual NF-e (route_provider_emit /v2/nfe)')
       console.log(
         '[PROVA_DHEMI] (manual NF-e) data_emissao enviada: ' +
-          getSaoPauloIsoDateTime() +
-          ' (fuso de Brasília real, gerado no dispatch)',
+          isoEmissaoNfeManual +
+          ' (fuso de Brasília real, fonte única lib_data_brasilia.js)',
       )
       const endpoint = '/v2/nfe?ref=' + encodeURIComponent(refNota)
       const payload = {
         natureza_operacao: 'Venda de mercadoria',
-        data_emissao: getSaoPauloIsoDateTime(),
+        data_emissao: isoEmissaoNfeManual,
         tipo_documento: 1,
         local_destino: localDestinoCalculado,
         finalidade_emissao: 1,
