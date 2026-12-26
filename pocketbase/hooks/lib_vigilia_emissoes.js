@@ -1,25 +1,15 @@
 // pocketbase/hooks/lib_vigilia_emissoes.js
-// "VIGILIA DE EMISSOES" (v0.0.833) — rotina automática de CORREÇÃO e REEMISSÃO de
-// emissões fiscais que falharam, sem intervenção do usuário.
+// "VIGILIA DE EMISSOES" — CONSULTA PURA (fix REC-171, v0.0.1191).
 //
-// REGRA PERMANENTE DO USUÁRIO: ENVIO AUTOMÁTICO está DESATIVADO
-// (ENVIO_AUTOMATICO_DESATIVADO=true). Esta rotina NUNCA emite nota nova por conta
-// própria: ela só FAZ RETRY de emissões que o usuário JÁ PEDIU — ou seja, faturas
-// que possuem referência Focus (numero_provedor preenchido) e que ficaram com
-// status de ERRO após uma tentativa manual (status_servico/status_produto = 'Erro').
-// Faturas nunca emitidas (sem ref, sem status de erro) NUNCA são tocadas.
-// Notas já AUTORIZADAS ou CANCELADAS nunca são reemitidas. Nada é enviado ao cliente.
+// BUG CORRIGIDO: a vigília reemitia notas sozinha a cada tick de 15 min ao
+// encontrar rejeição (fatura REC-171 criou DPS após DPS: my4gibpx → my4dtuk5 →
+// my4ini6d → my4jq5dt), sem pedido do usuário — risco de RPS duplicado na SEFAZ.
 //
-// Mecânica:
-// 1. A cada 15 min varre faturas com status de erro de emissão;
-// 2. Reemite pelo MESMO CAMINHO da emissão manual: POST /backend/v1/fiscal/emit
-//    (route_provider_emit.js) autenticado com token de superusuário — todo o
-//    fluxo validado (refs estáveis, guards, bipartição, LC 116, sanitizador
-//    codigo_opcao_simples_nacional='3') é reutilizado, nada reimplementado aqui;
-// 3. Backoff: máximo MAX_TENTATIVAS por fatura; tentativas contadas nas entradas
-//    'usuario: vigilia_emissoes' do historico_status da própria fatura;
-// 4. Erros NÃO corrigíveis automaticamente (dados do destinatário, cadastro,
-//    rejeição fiscal explícita) são marcados como desistidos e não insistem.
+// REGRA PERMANENTE (agora sem exceção): a vigília NUNCA EMITE NADA — nem retry,
+// nem reemissão, nem nota nova. Consulta de status NUNCA reemite. Reemissão só
+// por ação EXPLÍCITA do usuário na tela (botão "Tentar novamente" —
+// route_provider_emit.js). A varredura de erros apenas CONTA e LOGA; a segunda
+// varredura (poller de pendentes) apenas CONSULTA o provedor.
 //
 // QUIRK JSVM (v0.0.833 — 830/831 falhavam com "ReferenceError: refDaFatura is not
 // defined"; 832 falhou com "TypeError: Object has no member
