@@ -3361,7 +3361,43 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           __cTribNacFinal.length +
           ')',
       )
-      if (!/^\d{6}$/.test(__cTribNacFinal.replace(/\./g, ''))) {
+      // EXCEÇÃO SALVADOR (v0.0.1197) — realidade provada no banco: a REC-0125 foi
+      // AUTORIZADA por Salvador em 04/12 com lc116_codigo6 VAZIO + codigo_municipal
+      // presente (02798). Quando o município de incidência/prestação é Salvador
+      // (IBGE 2927408) e os itens da fatura têm codigo_municipal, o código vazio
+      // PASSA: cTribNac é OMITIDO do payload (padrão da REC-0125 autorizada).
+      // NUNCA derivado do grupo LC 116 nem preenchido automaticamente (NFS-047).
+      var __ssaMunOk = parseInt(payload.codigo_municipio_prestacao, 10) === 2927408
+      var __ssaMunPresente = false
+      if (__ssaMunOk) {
+        try {
+          var __itMunRpe = $app.findRecordsByFilter(
+            'invoice_items',
+            "fatura = '" + invoice.id + "'",
+            '-created',
+            200,
+            0,
+          )
+          for (var iM = 0; iM < __itMunRpe.length; iM++) {
+            var __cmRpe = String(__itMunRpe[iM].getString('codigo_municipal') || '').trim()
+            if (__cmRpe) {
+              __ssaMunPresente = true
+              break
+            }
+          }
+        } catch (errMunRpe) {
+          console.warn(
+            '[PROVA_E0312_SSA] (MANUAL) falha ao ler codigo_municipal dos itens: ' +
+              String(errMunRpe),
+          )
+        }
+      }
+      if (__ssaMunOk && __ssaMunPresente && !/^\d{6}$/.test(__cTribNacFinal.replace(/\./g, ''))) {
+        delete payload.codigo_tributacao_nacional_iss
+        console.log(
+          '[PROVA_E0312_SSA] (MANUAL) Salvador (IBGE 2927408) + codigo_municipal presente nos itens: cTribNac OMITIDO do payload (padrão da REC-0125 autorizada) — emissão LIBERADA pela guarda, sem derivação.',
+        )
+      } else if (!/^\d{6}$/.test(__cTribNacFinal.replace(/\./g, ''))) {
         var msgE0312Rpe =
           'E0312 (GUARDA cTribNac): emissão NFS-e Nacional BLOQUEADA antes do provedor — sem o código oficial de 6 dígitos (lc116_codigo6 do produto/serviço no cadastro), a Focus NFe não escreve o elemento <cTribNac> no XML e a SEFAZ rejeita (erro_validacao_schema 44:0 xDescServ: This element is not expected — REC-171). Preencha lc116_codigo6 no cadastro do produto com um código OFICIAL da tabela NFS-e Nacional (candidatos p/ visita técnica: 14.01.01 Lubrificação/limpeza/revisão/conserto/manutenção; 14.02.01 Assistência técnica). Derivação do grupo LC 116 é proibida (NFS-047).'
         console.error('[PROVA_E0312] ' + msgE0312Rpe)
