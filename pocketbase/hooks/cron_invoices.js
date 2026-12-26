@@ -260,7 +260,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     // evita rejeição [E0008] "data de emissão posterior ao processamento").
     const resolveLibDataBrasiliaCron = function () {
       try {
-        return require(__hooks + '/lib_data_brasilia.js')
+        // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
+        // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
+        const libDbCron = require(`${__hooks}/lib_data_brasilia.js`)
+        console.log('[LIB_CARREGADA] lib_data_brasilia.js (cron_invoices)')
+        return libDbCron
       } catch (errLdbCron) {
         return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
       }
@@ -1081,7 +1085,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     let libAssemblyCron = null
     try {
       if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
-        libAssemblyCron = require(__hooks + '/lib_invoice_document_assembly.js') || null
+        // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
+        // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
+        libAssemblyCron = require(`${__hooks}/lib_invoice_document_assembly.js`) || null
+        console.log('[LIB_CARREGADA] lib_invoice_document_assembly.js (cron_invoices)')
       }
     } catch (errLibAsmCron) {
       console.warn(
@@ -1545,7 +1552,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         let libEmissaoCron = null
         try {
           if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
-            const modLibCron = require(__hooks + '/lib_emissao_contratos_rec.js')
+            // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+            const modLibCron = require(`${__hooks}/lib_emissao_contratos_rec.js`)
             if (modLibCron) libEmissaoCron = modLibCron
           }
         } catch (errLibCron) {
@@ -4589,7 +4597,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         try {
           var __libNumDpsCron = null
           try {
-            __libNumDpsCron = require(__hooks + '/lib_numeracao_dps.js')
+            // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
+            // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
+            __libNumDpsCron = require(`${__hooks}/lib_numeracao_dps.js`)
+            console.log('[LIB_CARREGADA] lib_numeracao_dps.js (cron_invoices)')
           } catch (errReqNumDpsCron) {}
           if (!__libNumDpsCron && typeof globalThis !== 'undefined') {
             __libNumDpsCron = globalThis.__numeracaoDps
@@ -4678,7 +4689,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             try {
               var __guardCron1 = null
               try {
-                __guardCron1 = require(__hooks + '/lib_rps_faixa_guard.js')
+                // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+                __guardCron1 = require(`${__hooks}/lib_rps_faixa_guard.js`)
               } catch (errReqGuardCron1) {}
               if (!__guardCron1 && typeof globalThis !== 'undefined') {
                 __guardCron1 = globalThis.__rpsFaixaGuard
@@ -4702,7 +4714,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             // Bloqueada: transmite com o valor vigente do contador.
             var guardResCron = null
             try {
-              guardResCron = require(__hooks + '/lib_numeracao_guard.js')
+              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+              guardResCron = require(`${__hooks}/lib_numeracao_guard.js`)
             } catch (errGuardResCron) {
               guardResCron = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
             }
@@ -5266,7 +5279,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           try {
             var __guardCron2 = null
             try {
-              __guardCron2 = require(__hooks + '/lib_rps_faixa_guard.js')
+              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+              __guardCron2 = require(`${__hooks}/lib_rps_faixa_guard.js`)
             } catch (errReqGuardCron2) {}
             if (!__guardCron2 && typeof globalThis !== 'undefined') {
               __guardCron2 = globalThis.__rpsFaixaGuard
@@ -5291,7 +5305,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             // Bloqueada: transmite com o valor vigente do contador.
             var guardRenumCron = null
             try {
-              guardRenumCron = require(__hooks + '/lib_numeracao_guard.js')
+              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+              guardRenumCron = require(`${__hooks}/lib_numeracao_guard.js`)
             } catch (errGuardRenumCron) {
               guardRenumCron =
                 typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
@@ -5409,7 +5424,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               try {
                 var __guardCron3 = null
                 try {
-                  __guardCron3 = require(__hooks + '/lib_rps_faixa_guard.js')
+                  // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+                  __guardCron3 = require(`${__hooks}/lib_rps_faixa_guard.js`)
                 } catch (errReqGuardCron3) {}
                 if (!__guardCron3 && typeof globalThis !== 'undefined') {
                   __guardCron3 = globalThis.__rpsFaixaGuard
@@ -5433,7 +5449,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               // Bloqueada: retransmite com o valor vigente do contador.
               var guardE0014Cron = null
               try {
-                guardE0014Cron = require(__hooks + '/lib_numeracao_guard.js')
+                // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+                guardE0014Cron = require(`${__hooks}/lib_numeracao_guard.js`)
               } catch (errGuardE0014Cron) {
                 guardE0014Cron =
                   typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
@@ -5498,7 +5515,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           if ((freshFs.getInt('proximo_numero_nfse') || 0) < usedRpsNum + 1) {
             var guardSyncCron = null
             try {
-              guardSyncCron = require(__hooks + '/lib_numeracao_guard.js')
+              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+              guardSyncCron = require(`${__hooks}/lib_numeracao_guard.js`)
             } catch (errGuardSyncCron) {
               guardSyncCron = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
             }
@@ -6757,7 +6775,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         let libAsmSplitRR = null
         try {
           if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
-            libAsmSplitRR = require(__hooks + '/lib_invoice_document_assembly.js') || null
+            // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
+            // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
+            libAsmSplitRR = require(`${__hooks}/lib_invoice_document_assembly.js`) || null
+            console.log('[LIB_CARREGADA] lib_invoice_document_assembly.js (cron_invoices/split)')
           }
         } catch (errLibAsmSplitRR) {
           console.warn(
@@ -6838,7 +6859,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       let libAssemblyRR = null
       try {
         if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
-          libAssemblyRR = require(__hooks + '/lib_invoice_document_assembly.js') || null
+          // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
+          // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
+          libAssemblyRR = require(`${__hooks}/lib_invoice_document_assembly.js`) || null
+          console.log('[LIB_CARREGADA] lib_invoice_document_assembly.js (cron_invoices/rotina)')
         }
       } catch (errLibAsmRR) {
         console.warn(
@@ -6882,7 +6906,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       let libEmissaoRR = null
       try {
         if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
-          const modLibRR = require(__hooks + '/lib_emissao_contratos_rec.js')
+          // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline no require.
+          const modLibRR = require(`${__hooks}/lib_emissao_contratos_rec.js`)
           if (modLibRR) libEmissaoRR = modLibRR
         }
       } catch (errLibRR) {

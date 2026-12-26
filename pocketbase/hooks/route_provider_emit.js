@@ -894,7 +894,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   // concatenação e globalThis ficam como fallbacks.
   function resolveLibDataBrasiliaEmit() {
     try {
-      return require(`${__hooks}/lib_data_brasilia.js`)
+      const libDbEmit = require(`${__hooks}/lib_data_brasilia.js`)
+      console.log('[LIB_CARREGADA] lib_data_brasilia.js (route_provider_emit)')
+      return libDbEmit
     } catch (errLdbEmit) {
       try {
         return require(__hooks + '/lib_data_brasilia.js')
@@ -2358,7 +2360,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // da tentativa rejeitada anterior (base usadaRps é só fallback final).
       var __libNumDps = null
       try {
-        __libNumDps = require(__hooks + '/lib_numeracao_dps.js')
+        // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
+        // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
+        __libNumDps = require(`${__hooks}/lib_numeracao_dps.js`)
+        console.log('[LIB_CARREGADA] lib_numeracao_dps.js (route_provider_emit)')
       } catch (errReqNumDps) {
         __libNumDps = typeof globalThis !== 'undefined' ? globalThis.__numeracaoDps : null
       }
@@ -2426,7 +2431,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       try {
         var __guardRpsEmit0 = null
         try {
-          __guardRpsEmit0 = require(__hooks + '/lib_rps_faixa_guard.js')
+          // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+          __guardRpsEmit0 = require(`${__hooks}/lib_rps_faixa_guard.js`)
         } catch (errReqGuardEmit0) {}
         if (!__guardRpsEmit0 && typeof globalThis !== 'undefined') {
           __guardRpsEmit0 = globalThis.__rpsFaixaGuard
@@ -2477,7 +2483,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         try {
           let __guardRpsEmit = null
           try {
-            __guardRpsEmit = require(__hooks + '/lib_rps_faixa_guard.js')
+            // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+            __guardRpsEmit = require(`${__hooks}/lib_rps_faixa_guard.js`)
           } catch (errReqGuardEmit) {}
           if (!__guardRpsEmit && typeof globalThis !== 'undefined') {
             __guardRpsEmit = globalThis.__rpsFaixaGuard
@@ -2533,7 +2540,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           try {
             let __guardRpsEmit2 = null
             try {
-              __guardRpsEmit2 = require(__hooks + '/lib_rps_faixa_guard.js')
+              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+              __guardRpsEmit2 = require(`${__hooks}/lib_rps_faixa_guard.js`)
             } catch (errReqGuardEmit2) {}
             if (!__guardRpsEmit2 && typeof globalThis !== 'undefined') {
               __guardRpsEmit2 = globalThis.__rpsFaixaGuard
@@ -2558,7 +2566,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           // valor vigente do contador (rpsReservado = anterior).
           var guardResRpe = null
           try {
-            guardResRpe = require(__hooks + '/lib_numeracao_guard.js')
+            // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+            guardResRpe = require(`${__hooks}/lib_numeracao_guard.js`)
           } catch (errGuardResRpe) {
             guardResRpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
           }
@@ -3329,7 +3338,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             // Bloqueada: transmite com o valor vigente do contador.
             var guardRenumRpe = null
             try {
-              guardRenumRpe = require(__hooks + '/lib_numeracao_guard.js')
+              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+              guardRenumRpe = require(`${__hooks}/lib_numeracao_guard.js`)
             } catch (errGuardRenumRpe) {
               guardRenumRpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
             }
@@ -3429,7 +3439,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             // Bloqueada: retransmite com o valor vigente do contador.
             var guardE0014Rpe = null
             try {
-              guardE0014Rpe = require(__hooks + '/lib_numeracao_guard.js')
+              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
+              guardE0014Rpe = require(`${__hooks}/lib_numeracao_guard.js`)
             } catch (errGuardE0014Rpe) {
               guardE0014Rpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
             }
