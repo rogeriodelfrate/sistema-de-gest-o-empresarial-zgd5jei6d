@@ -2591,26 +2591,24 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // FIX [E0312] (v0.0.1173): cTribNac NUNCA é inventado/derivado do grupo
       // LC 116. Salvador/BA não administra códigos nacionais derivados (ex.:
       // 14.01 → "140101") e a SEFAZ rejeitou com "[E0312] código de tributação
-      // nacional não administrado pelo município na competência". PROVA do
-      // caminho certo: a NFS-047, do MESMO tipo de serviço, foi AUTORIZADA com
-      // cTribNac VAZIO. Regra: o campo só vai quando o cadastro do serviço traz
-      // o código oficial de 6 dígitos (lc116_codigo6).
-      // FIX (v0.0.1176): o XSD da NFS-e Nacional EXIGE o ELEMENTO cTribNac na
-      // sequência (aceita vazio; não aceita AUSENTE). Recusa real da REC-171
-      // (25/12 16:45): "[Código SEFAZ erro_validacao_schema] — 44:0: ERROR:
-      // Element '{...nfse}xDescServ': This element is not expected" — com o
-      // campo omitido ('' → undefined some no JSON.stringify), o validador
-      // encontra xDescServ na posição onde exigia cTribNac. A NFS-047 passou o
-      // schema com o campo PRESENTE e VAZIO (log [LC116_CINDOP] 16:45 mostra
-      // codTribNacionalIss= vazio). Portanto: sem código oficial, cTribNac vai
-      // como STRING VAZIA ('') PRESENTE no JSON — NUNCA omitido/undefined.
-      // Quando o cadastro TEM o código oficial, ele continua indo intacto.
+      // nacional não administrado pelo município na competência".
+      // ACHADO PROVADO NO BANCO (v0.0.1178): a NFS-047 NUNCA foi transmitida
+      // (rascunho, provedor=manual). A nota autorizada do mesmo tipo é a
+      // NFS-045 (REC045_SRV_mwwch82c, Salvador 25/11): cTribNac transmitido COM
+      // o código oficial de 6 dígitos do cadastro (14.01.01). E a recusa real
+      // da REC-171 (25/12 16:45, erro_validacao_schema 44:0 "xDescServ: This
+      // element is not expected") provou que "presente e VAZIO" no JSON é
+      // INSUFICIENTE: a Focus recebe a string vazia e NÃO escreve o elemento
+      // <cTribNac> no XML — o schema rejeita a AUSÊNCIA. Conclusão: o campo só
+      // vale COM o código OFICIAL de 6 dígitos do cadastro (lc116_codigo6);
+      // sem ele, a guarda pré-transmissão [PROVA_E0312] (~linha 3162) BLOQUEIA
+      // o POST e o usuário escolhe o código na tabela oficial.
       let codTribNacionalIss = cleanDigits(codLc116_6Item)
       if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
         console.log(
           '[PROVA_E0312] cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
             String(codLc116_6Item || '') +
-            '") — cTribNac vai PRESENTE e VAZIO no payload (nunca derivado do grupo LC 116; padrao NFS-047 autorizada).',
+            '") — transmissao sera BLOQUEADA pela guarda pre-transmissao (vazio nao escreve <cTribNac> no XML; recusa 44:0 xDescServ da REC-171). Nunca derivado do grupo LC 116.',
         )
         codTribNacionalIss = ''
       }
@@ -3148,6 +3146,32 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         )
       }
       assertPayloadLimpoNfseNacional(payload, invoice, 'route_provider_emit /v2/nfsen')
+
+      // GUARDA [PROVA_E0312] (v0.0.1178) — ACHADO NFS-047/NFS-045: a NFS-047 NUNCA
+      // foi transmitida (rascunho, provedor=manual). A nota autorizada do mesmo tipo
+      // (NFS-045, REC045_SRV_mwwch82c, Salvador 25/11) transmitiu cTribNac COM o
+      // código oficial de 6 dígitos do cadastro (14.01.01). "Presente e vazio" no
+      // JSON é INSUFICIENTE: a Focus NFe recebe string vazia e NÃO escreve o elemento
+      // <cTribNac> no XML — a SEFAZ rejeita com erro_validacao_schema 44:0
+      // "xDescServ: This element is not expected" (REC-171, 25/12 16:45). Derivação
+      // do grupo LC 116 continua PROIBIDA (padrão NFS-047). Sem código oficial de 6
+      // dígitos -> transmissão BLOQUEADA antes do POST: o usuário escolhe o código
+      // oficial na tabela (candidatos visita técnica: 14.01.01, 14.02.01).
+      var __cTribNacFinal = String(payload.codigo_tributacao_nacional_iss || '').trim()
+      console.log(
+        '[PROVA_E0312] (MANUAL) cTribNac FINAL a transmitir: "' +
+          __cTribNacFinal +
+          '" (tamanho=' +
+          __cTribNacFinal.length +
+          ')',
+      )
+      if (!/^\d{6}$/.test(__cTribNacFinal.replace(/\./g, ''))) {
+        var msgE0312Rpe =
+          'E0312 (GUARDA cTribNac): emissão NFS-e Nacional BLOQUEADA antes do provedor — sem o código oficial de 6 dígitos (lc116_codigo6 do produto/serviço no cadastro), a Focus NFe não escreve o elemento <cTribNac> no XML e a SEFAZ rejeita (erro_validacao_schema 44:0 xDescServ: This element is not expected — REC-171). Preencha lc116_codigo6 no cadastro do produto com um código OFICIAL da tabela NFS-e Nacional (candidatos p/ visita técnica: 14.01.01 Lubrificação/limpeza/revisão/conserto/manutenção; 14.02.01 Assistência técnica). Derivação do grupo LC 116 é proibida (NFS-047).'
+        console.error('[PROVA_E0312] ' + msgE0312Rpe)
+        registrarFalhaFatura(invoice, 'Guarda cTribNac E0312', msgE0312Rpe, true)
+        throw new Error(msgE0312Rpe)
+      }
 
       try {
         if (typeof debugNfseNacionalPayload === 'function') {

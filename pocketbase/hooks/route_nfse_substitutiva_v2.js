@@ -263,19 +263,22 @@ routerAdd(
       else if (lcClean.indexOf('1401') === 0 || lcClean.indexOf('1406') === 0) cIndOp = '140101'
       else if (lcClean.indexOf('0105') === 0 || lcClean.indexOf('105') === 0) cIndOp = '010501'
       else if (lcClean.indexOf('1701') === 0) cIndOp = '170201'
-      // FIX cTribNac (v0.0.1178, mesmo fix do caminho manual route_provider_emit
-      // v0.0.1176): o código nacional NUNCA é derivado/inventado do grupo LC 116
-      // (padrão NFS-047 autorizada com cTribNac vazio). Só vale o código OFICIAL
-      // de 6 dígitos do cadastro (lc116_codigo6). O XSD da NFS-e Nacional EXIGE o
-      // ELEMENTO cTribNac PRESENTE: sem código oficial, o campo vai como STRING
-      // VAZIA no payload — nunca omitido/undefined (recusa real da REC-171,
-      // erro_validacao_schema 44:0 "xDescServ: This element is not expected").
+      // FIX cTribNac (v0.0.1178, alinhado ao caminho manual): o código nacional
+      // NUNCA é derivado/inventado do grupo LC 116. ACHADO PROVADO NO BANCO: a
+      // NFS-047 NUNCA foi transmitida (rascunho, provedor=manual); a nota
+      // autorizada do mesmo tipo é a NFS-045 (REC045_SRV_mwwch82c, Salvador
+      // 25/11) com cTribNac COM o código oficial de 6 dígitos (14.01.01). E a
+      // recusa real da REC-171 (25/12 16:45, erro_validacao_schema 44:0
+      // "xDescServ: This element is not expected") provou que "presente e
+      // VAZIO" no JSON é INSUFICIENTE — a Focus recebe a string vazia e NÃO
+      // escreve <cTribNac> no XML. Sem código oficial de 6 dígitos
+      // (lc116_codigo6), a emissão é BLOQUEADA pela guarda antes do POST.
       var codTribNacionalIss = String(codTrib6Item || '').replace(/\D/g, '')
       if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
         console.log(
           '[PROVA_E0312] (substitutiva) cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
             String(codTrib6Item || '') +
-            '") — cTribNac vai PRESENTE e VAZIO no payload (nunca derivado do grupo LC 116; padrao NFS-047 autorizada).',
+            '") — emissao sera BLOQUEADA pela guarda pre-transmissao (vazio nao escreve <cTribNac> no XML; recusa 44:0 xDescServ da REC-171). Nunca derivado do grupo LC 116.',
         )
         codTribNacionalIss = ''
       }
@@ -665,6 +668,32 @@ routerAdd(
             '). Verifique Configurações > Fiscal.',
         )
       }
+      // GUARDA [PROVA_E0312] (v0.0.1178) — espelho do fix do caminho manual
+      // (route_provider_emit): sem código oficial de 6 dígitos, a Focus não escreve
+      // <cTribNac> no XML e a SEFAZ rejeita (erro_validacao_schema 44:0 xDescServ —
+      // REC-171). Bloqueia ANTES do provedor; derivação do grupo LC 116 proibida
+      // (padrão NFS-047). Candidatos visita técnica: 14.01.01, 14.02.01.
+      var __cTribNacSubst = String(payload.codigo_tributacao_nacional_iss || '').trim()
+      console.log(
+        '[PROVA_E0312] (SUBSTITUTIVA) cTribNac FINAL a transmitir: "' +
+          __cTribNacSubst +
+          '" (tamanho=' +
+          __cTribNacSubst.length +
+          ')',
+      )
+      if (!/^\d{6}$/.test(__cTribNacSubst.replace(/\./g, ''))) {
+        var msgE0312Subst =
+          'E0312 (GUARDA cTribNac, substitutiva): NFS-e Nacional BLOQUEADA antes do provedor — preencha lc116_codigo6 (6 dígitos OFICIAIS da tabela NFS-e Nacional) no cadastro do produto; derivado do grupo LC 116 é proibido (NFS-047). Candidatos visita técnica: 14.01.01, 14.02.01.'
+        console.error('[PROVA_E0312] ' + msgE0312Subst)
+        atualizarFaturaSubst(
+          fatura.id,
+          'Cancelada',
+          'Erro',
+          'Guarda cTribNac E0312 (substitutiva): ' + msgE0312Subst,
+        )
+        return negar(422, 'Emissão da NFS-e substitutiva bloqueada: ' + msgE0312Subst)
+      }
+
       var authHeader = 'Basic ' + $security.base64Encode(token + ':')
       var enviar = function () {
         return $http.send({

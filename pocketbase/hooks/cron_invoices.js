@@ -4725,13 +4725,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           freshFs.getString('codigo_municipal') ||
           '02798'
         ).trim()
-        // FIX cTribNac (mesmo fix do caminho manual, route_provider_emit v0.0.1176):
-        // o código nacional NUNCA é derivado/inventado do grupo LC 116 (padrão
-        // NFS-047 autorizada com cTribNac vazio). Só vai o código OFICIAL de 6
-        // dígitos do cadastro (lc116_codigo6). O XSD da NFS-e Nacional EXIGE o
-        // ELEMENTO cTribNac PRESENTE: sem código oficial, o campo vai como STRING
-        // VAZIA no payload — nunca omitido/undefined (recusa real da REC-171,
-        // erro_validacao_schema 44:0 "xDescServ: This element is not expected").
+        // FIX cTribNac (v0.0.1178, alinhado ao caminho manual): o código nacional
+        // NUNCA é derivado/inventado do grupo LC 116. ACHADO PROVADO NO BANCO: a
+        // NFS-047 NUNCA foi transmitida (rascunho, provedor=manual); a nota
+        // autorizada do mesmo tipo é a NFS-045 (REC045_SRV_mwwch82c, Salvador
+        // 25/11) com cTribNac COM o código oficial de 6 dígitos (14.01.01). E a
+        // recusa real da REC-171 (25/12 16:45, erro_validacao_schema 44:0
+        // "xDescServ: This element is not expected") provou que "presente e
+        // VAZIO" no JSON é INSUFICIENTE — a Focus recebe a string vazia e NÃO
+        // escreve <cTribNac> no XML. Sem código oficial de 6 dígitos
+        // (lc116_codigo6), a emissão é BLOQUEADA pela guarda antes do POST.
         const codLc116Item = (item0.getString('lc116') || '1.05').trim()
         const lcClean = sanitizeCleanDigits(codLc116Item)
         let codTribNacionalIss = sanitizeCleanDigits(item0.getString('lc116_codigo6') || '')
@@ -4739,7 +4742,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           console.log(
             '[PROVA_E0312] (cron) cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
               String(item0.getString('lc116_codigo6') || '') +
-              '") — cTribNac vai PRESENTE e VAZIO no payload (nunca derivado do grupo LC 116; padrao NFS-047 autorizada).',
+              '") — emissao sera BLOQUEADA pela guarda pre-transmissao (vazio nao escreve <cTribNac> no XML; recusa 44:0 xDescServ da REC-171). Nunca derivado do grupo LC 116.',
           )
           codTribNacionalIss = ''
         }
@@ -5113,6 +5116,39 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           console.log(
             '[PROVA_ALIQ] rotina sem retenção (tpRetISSQN=1): percentual_aliquota_relativa_municipio/aliquota_iss/valor_iss removidos do payload final (E0625).',
           )
+        }
+
+        // GUARDA [PROVA_E0312] (v0.0.1178) — espelho do fix do caminho manual
+        // (route_provider_emit): sem código oficial de 6 dígitos, a Focus não escreve
+        // <cTribNac> no XML e a SEFAZ rejeita (erro_validacao_schema 44:0 xDescServ —
+        // REC-171). Bloqueia ANTES do provedor; derivação do grupo LC 116 proibida
+        // (padrão NFS-047). Candidatos visita técnica: 14.01.01, 14.02.01.
+        var __cTribNacCron = String(payload.codigo_tributacao_nacional_iss || '').trim()
+        console.log(
+          '[PROVA_E0312] (CRON) cTribNac FINAL a transmitir: "' +
+            __cTribNacCron +
+            '" (tamanho=' +
+            __cTribNacCron.length +
+            ')',
+        )
+        if (!/^\d{6}$/.test(__cTribNacCron.replace(/\./g, ''))) {
+          var msgE0312Cron =
+            'E0312 (GUARDA cTribNac, rotina): NFS-e Nacional BLOQUEADA antes do provedor — preencha lc116_codigo6 (6 dígitos OFICIAIS da tabela NFS-e Nacional) no cadastro do produto; derivado do grupo LC 116 é proibido (NFS-047). Candidatos visita técnica: 14.01.01, 14.02.01.'
+          console.error('[PROVA_E0312] ' + msgE0312Cron)
+          try {
+            invoice.set('status_servico', 'Erro')
+            invoice.set(
+              'financeiro_status_detalhe',
+              'Guarda cTribNac E0312 (rotina): ' + msgE0312Cron.substring(0, 480),
+            )
+            $app.save(invoice)
+          } catch (errE0312Cron) {
+            console.warn(
+              '[PROVA_E0312] (CRON) falha ao registrar pendência na fatura: ' +
+                String(errE0312Cron && errE0312Cron.message ? errE0312Cron.message : errE0312Cron),
+            )
+          }
+          return { ok: false, error: msgE0312Cron }
         }
 
         // VALIDAÇÃO PRÉVIA E GUARDA PRÉ-TRANSMISSÃO: presença e formato dos campos planos
@@ -9924,6 +9960,27 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
     // Sanitização e defesa estrutural idêntica à emissão real (garante campos 100% planos)
     sanitizarPayloadNfseNacional(samplePayload)
+
+    // PROVA [PROVA_E0312] (v0.0.1178) na SIMULAÇÃO — o campo EXATAMENTE como vai:
+    // achado NFS-047/NFS-045 (25/12): a NFS-047 NUNCA foi transmitida (rascunho,
+    // provedor=manual); a autorizada do mesmo tipo (NFS-045, REC045_SRV_mwwch82c,
+    // Salvador) transmitiu cTribNac COM o código oficial 14.01.01 do cadastro.
+    // "Presente e vazio" é INSUFICIENTE: a Focus NÃO escreve <cTribNac> no XML e a
+    // SEFAZ rejeita (erro_validacao_schema 44:0 xDescServ — REC-171). A validação
+    // de estrutura (validarEstruturaNfseNacional) agora BLOQUEIA cTribNac vazio.
+    var __cTribNacSim = String(
+      samplePayload.codigo_tributacao_nacional_iss === undefined ||
+        samplePayload.codigo_tributacao_nacional_iss === null
+        ? ''
+        : samplePayload.codigo_tributacao_nacional_iss,
+    ).trim()
+    console.log(
+      '[PROVA_E0312] (SIMULACAO) cTribNac FINAL do payload de simulação: "' +
+        __cTribNacSim +
+        '" (tamanho=' +
+        __cTribNacSim.length +
+        ') — vazio => elemento <cTribNac> AUSENTE no XML (rejeição 44:0 xDescServ, REC-171); oficial de 6 dígitos => NFS-045 OK',
+    )
 
     // Avaliação canônica de retenção de ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
     // v0.0.581: fallback inline PJ+11.02 REMOVIDO — decisão estrutural do usuário:

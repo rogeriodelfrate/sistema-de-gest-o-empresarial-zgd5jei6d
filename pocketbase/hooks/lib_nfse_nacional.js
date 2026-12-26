@@ -755,8 +755,30 @@ function validarEstruturaNfseNacional(payload) {
   if (!codMunPrestacao || codMunPrestacao.length !== 7) {
     erros.push('codigo_municipio_prestacao obrigatório com 7 dígitos IBGE')
   }
-  if (!payload.codigo_tributacao_nacional_iss && !payload.item_lista_servico) {
-    erros.push('codigo_tributacao_nacional_iss (ou item_lista_servico) obrigatório')
+  // GUARDA [PROVA_E0312] (v0.0.1178) — ACHADO NFS-047/NFS-045: a NFS-047 NUNCA foi
+  // transmitida (rascunho, provedor=manual). A nota autorizada do mesmo tipo
+  // (NFS-045, REC045_SRV_mwwch82c, Salvador 25/11) transmitiu cTribNac COM o código
+  // oficial de 6 dígitos do cadastro (14.01.01). "Presente e vazio" no JSON é
+  // INSUFICIENTE: a Focus NFe recebe string vazia e NÃO escreve o elemento <cTribNac>
+  // no XML — a SEFAZ rejeita com erro_validacao_schema 44:0 "xDescServ: This element
+  // is not expected" (REC-171, 25/12 16:45). Derivação do grupo LC 116 é PROIBIDA
+  // (padrão NFS-047): o código tem que ser OFICIAL, do cadastro do produto/serviço.
+  var cTribNacRaw =
+    payload.codigo_tributacao_nacional_iss !== undefined &&
+    payload.codigo_tributacao_nacional_iss !== null
+      ? String(payload.codigo_tributacao_nacional_iss)
+      : ''
+  var cTribNacDigits = cleanDigitsNfse(cTribNacRaw)
+  if (!cTribNacDigits) {
+    erros.push(
+      'codigo_tributacao_nacional_iss (cTribNac) vazio — o XSD da NFS-e Nacional exige o ELEMENTO com código oficial de 6 dígitos: a Focus recebe string vazia e NÃO escreve <cTribNac> no XML, e a SEFAZ rejeita (erro_validacao_schema 44:0 xDescServ: This element is not expected — REC-171). Preencha lc116_codigo6 no cadastro do produto com código OFICIAL da tabela (derivação do grupo LC 116 proibida — NFS-047). Candidatos visita técnica: 14.01.01 Lubrificação/limpeza/revisão/conserto/manutenção; 14.02.01 Assistência técnica.',
+    )
+  } else if (cTribNacDigits.length !== 6 || !/^\d{6}$/.test(cTribNacDigits)) {
+    erros.push(
+      'codigo_tributacao_nacional_iss (cTribNac) inválido: deve ter 6 dígitos numéricos oficiais (informado: "' +
+        cTribNacRaw +
+        '")',
+    )
   }
   if (!payload.descricao_servico || !String(payload.descricao_servico).trim()) {
     erros.push('descricao_servico obrigatória')
