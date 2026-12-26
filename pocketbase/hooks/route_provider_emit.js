@@ -885,11 +885,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   // com fallback globalThis (padrão provado v0.0.942). Sem a lib, lança erro —
   // a emissão é abortada ANTES do POST (nunca transmitir sem a fonte canônica;
   // evita rejeição [E0008] "data de emissão posterior ao processamento").
+  // FIX v0.0.1182 (produção 25/12 22:31, falha na REC-171): require com
+  // CONCATENAÇÃO (`__hooks + '/...'`) NÃO é reconhecido pelo loader do JSVM e
+  // retorna GoError: Invalid module → fallback globalThis nulo → GUARDA abortava
+  // toda emissão. O ÚNICO formato de carga provado (v0.0.942, em uso funcional
+  // em route_fiscal_devolucao.js/guard_invoice_fiscal.js) é a TEMPLATE LITERAL
+  // `require(`${__hooks}/lib.js`)` INLINE no callback — adotado como primário;
+  // concatenação e globalThis ficam como fallbacks.
   function resolveLibDataBrasiliaEmit() {
     try {
-      return require(__hooks + '/lib_data_brasilia.js')
+      return require(`${__hooks}/lib_data_brasilia.js`)
     } catch (errLdbEmit) {
-      return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+      try {
+        return require(__hooks + '/lib_data_brasilia.js')
+      } catch (errLdbEmit2) {
+        return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+      }
     }
   }
   function getSaoPauloIsoDateTime() {
