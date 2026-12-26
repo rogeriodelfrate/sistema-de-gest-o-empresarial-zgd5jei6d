@@ -258,6 +258,53 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     // fallback globalThis (padrão provado v0.0.942). Sem a lib, lança erro —
     // a emissão é abortada ANTES do POST (nunca transmitir sem a fonte canônica;
     // evita rejeição [E0008] "data de emissão posterior ao processamento").
+    // FIX v0.0.1186 (REC-171, aborto "lib indisponível"): (1) o catch do require
+    // LOGA a causa real ([LIB_CARREGADA][FALHA]); (2) FALLBACK EMBUTIDO — se a
+    // lib NÃO carregar E o globalThis estiver nulo, a emissão SEGUE com a
+    // fórmula canônica PROVADA (v0.0.1128/1159) embutida aqui: instante − 3h
+    // montado campo a campo em UTC com offset -03:00 (NUNCA instante UTC
+    // re-rotulado), e guarda drift ±2 min equivalente.
+    const getSaoPauloIsoDateTimeFallbackCron = function () {
+      var p2FbCron = function (n) {
+        return String(n).length < 2 ? '0' + String(n) : String(n)
+      }
+      var dFbCron = new Date(Date.now() - 3 * 60 * 60 * 1000)
+      return (
+        dFbCron.getUTCFullYear() +
+        '-' +
+        p2FbCron(dFbCron.getUTCMonth() + 1) +
+        '-' +
+        p2FbCron(dFbCron.getUTCDate()) +
+        'T' +
+        p2FbCron(dFbCron.getUTCHours()) +
+        ':' +
+        p2FbCron(dFbCron.getUTCMinutes()) +
+        ':' +
+        p2FbCron(dFbCron.getUTCSeconds()) +
+        '-03:00'
+      )
+    }
+    const assertDhEmiBrasiliaFallbackCron = function (isoEmissao, caminho) {
+      // FIX v0.0.1186b: `new Date('...-03:00')` JÁ embute o offset no parse —
+      // comparar contra Date.now() é o drift real (now-3h somava +3h fantasma).
+      var enviadoFbCron = new Date(String(isoEmissao))
+      var driftFbCron = enviadoFbCron.getTime() - Date.now()
+      if (!(driftFbCron > -120000 && driftFbCron < 120000)) {
+        throw new Error(
+          'GUARDA [PROVA_DHEMI][GUARDA] (' +
+            caminho +
+            '): dhEmi fora do instante real de Brasília (fallback embutido) — transmissão bloqueada antes do POST (E0008).',
+        )
+      }
+      console.log(
+        '[PROVA_DHEMI] (' +
+          caminho +
+          ') dhEmi da DPS enviada: ' +
+          String(isoEmissao) +
+          ' (fuso de Brasília real, fórmula embutida — fallback da lib)',
+      )
+      return true
+    }
     const resolveLibDataBrasiliaCron = function () {
       try {
         // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
@@ -266,14 +313,30 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         console.log('[LIB_CARREGADA] lib_data_brasilia.js (cron_invoices)')
         return libDbCron
       } catch (errLdbCron) {
-        return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+        // FIX v0.0.1186: a causa real da falha agora é LOGADA — nunca mais erro
+        // engolido em silêncio (era assim que ninguém diagnosticava a REC-171).
+        console.error('[LIB_CARREGADA][FALHA] lib_data_brasilia.js: ' + String(errLdbCron))
+        const gFbCron = typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+        if (gFbCron) return gFbCron
+        // FALLBACK EMBUTIDO: lib falhou e globalThis nulo → fórmula provada local
+        console.warn(
+          '[PROVA_DHEMI][FALLBACK] usando fórmula embutida (lib não carregou: ' +
+            String(errLdbCron) +
+            ')',
+        )
+        return {
+          getSaoPauloIsoDateTime: getSaoPauloIsoDateTimeFallbackCron,
+          assertDhEmiBrasilia: assertDhEmiBrasiliaFallbackCron,
+          __fallbackEmbutido: true,
+        }
       }
     }
     const getIsoDateTimeSp = function () {
       const libDhemiCron = resolveLibDataBrasiliaCron()
+      // v0.0.1186: com o fallback embutido, NÃO aborta mais por lib ausente.
       if (!libDhemiCron || typeof libDhemiCron.getSaoPauloIsoDateTime !== 'function') {
         throw new Error(
-          'GUARDA [PROVA_DHEMI][GUARDA]: lib_data_brasilia.js indisponível nesta VM — emissão abortada antes do POST (fonte única de dhEmi ausente).',
+          'GUARDA [PROVA_DHEMI][GUARDA]: lib_data_brasilia.js indisponível nesta VM e fallback embutido falhou — emissão abortada antes do POST.',
         )
       }
       return libDhemiCron.getSaoPauloIsoDateTime()
@@ -282,12 +345,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     // (drift ±2 min) BLOQUEIA a transmissão antes do POST ao Focus NFe.
     const assertDhEmiBrasiliaCaminho = function (isoEmissao, caminho) {
       const libDhemiCron = resolveLibDataBrasiliaCron()
+      // v0.0.1186: com o fallback embutido, lib indisponível NÃO aborta mais —
+      // a guarda drift ±2 min roda na fórmula equivalente local.
       if (!libDhemiCron || typeof libDhemiCron.assertDhEmiBrasilia !== 'function') {
-        throw new Error(
-          'GUARDA [PROVA_DHEMI][GUARDA] (' +
-            caminho +
-            '): lib_data_brasilia.js indisponível — transmissão bloqueada antes do POST (E0008).',
-        )
+        assertDhEmiBrasiliaFallbackCron(isoEmissao, caminho)
+        return
       }
       if (!libDhemiCron.assertDhEmiBrasilia(isoEmissao, caminho)) {
         throw new Error(

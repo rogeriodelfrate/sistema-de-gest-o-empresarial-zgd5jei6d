@@ -230,6 +230,53 @@ routerAdd(
       // com fallback globalThis (padrão provado v0.0.942). Sem a lib, lança erro —
       // a emissão é abortada ANTES do POST (nunca transmitir sem a fonte canônica;
       // evita rejeição [E0008] "data de emissão posterior ao processamento").
+      // FIX v0.0.1186 (REC-171, aborto "lib indisponível"): (1) o catch do
+      // require LOGA a causa real ([LIB_CARREGADA][FALHA]); (2) FALLBACK
+      // EMBUTIDO — se a lib NÃO carregar E o globalThis estiver nulo, a
+      // emissão SEGUE com a fórmula canônica PROVADA (v0.0.1128/1159) embutida
+      // aqui: instante − 3h montado campo a campo em UTC com offset -03:00
+      // (NUNCA instante UTC re-rotulado), e guarda drift ±2 min equivalente.
+      var getSaoPauloIsoDateTimeFallbackSubst = function () {
+        var p2FbSubst = function (n) {
+          return String(n).length < 2 ? '0' + String(n) : String(n)
+        }
+        var dFbSubst = new Date(Date.now() - 3 * 60 * 60 * 1000)
+        return (
+          dFbSubst.getUTCFullYear() +
+          '-' +
+          p2FbSubst(dFbSubst.getUTCMonth() + 1) +
+          '-' +
+          p2FbSubst(dFbSubst.getUTCDate()) +
+          'T' +
+          p2FbSubst(dFbSubst.getUTCHours()) +
+          ':' +
+          p2FbSubst(dFbSubst.getUTCMinutes()) +
+          ':' +
+          p2FbSubst(dFbSubst.getUTCSeconds()) +
+          '-03:00'
+        )
+      }
+      var assertDhEmiBrasiliaFallbackSubst = function (isoEmissao, caminho) {
+        // FIX v0.0.1186b: `new Date('...-03:00')` JÁ embute o offset no parse —
+        // comparar contra Date.now() é o drift real (now-3h somava +3h fantasma).
+        var enviadoFbSubst = new Date(String(isoEmissao))
+        var driftFbSubst = enviadoFbSubst.getTime() - Date.now()
+        if (!(driftFbSubst > -120000 && driftFbSubst < 120000)) {
+          throw new Error(
+            'GUARDA [PROVA_DHEMI][GUARDA] (' +
+              caminho +
+              '): dhEmi fora do instante real de Brasília (fallback embutido) — transmissão bloqueada antes do POST (E0008).',
+          )
+        }
+        console.log(
+          '[PROVA_DHEMI] (' +
+            caminho +
+            ') dhEmi da DPS enviada: ' +
+            String(isoEmissao) +
+            ' (fuso de Brasília real, fórmula embutida — fallback da lib)',
+        )
+        return true
+      }
       var resolveLibDataBrasiliaSubst = function () {
         try {
           // PRIMÁRIO (v0.0.1184): template literal INLINE — ÚNICO formato que o
@@ -239,17 +286,31 @@ routerAdd(
           console.log('[LIB_CARREGADA] lib_data_brasilia.js (route_nfse_substitutiva_v2)')
           return libDbSubst
         } catch (errLdbSubst) {
-          return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+          // FIX v0.0.1186: a causa real da falha agora é LOGADA — nunca mais
+          // erro engolido em silêncio (era assim que ninguém diagnosticava).
+          console.error('[LIB_CARREGADA][FALHA] lib_data_brasilia.js: ' + String(errLdbSubst))
+          var gFbSubst = typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+          if (gFbSubst) return gFbSubst
+          // FALLBACK EMBUTIDO: lib falhou e globalThis nulo → fórmula provada local
+          console.warn(
+            '[PROVA_DHEMI][FALLBACK] usando fórmula embutida (lib não carregou: ' +
+              String(errLdbSubst) +
+              ')',
+          )
+          return {
+            getSaoPauloIsoDateTime: getSaoPauloIsoDateTimeFallbackSubst,
+            assertDhEmiBrasilia: assertDhEmiBrasiliaFallbackSubst,
+            __fallbackEmbutido: true,
+          }
         }
       }
       var assertDhEmiBrasiliaCaminhoSubst = function (isoEmissao, caminho) {
         var libDhemiSubst = resolveLibDataBrasiliaSubst()
+        // v0.0.1186: com o fallback embutido, lib indisponível NÃO aborta mais —
+        // a guarda drift ±2 min roda na fórmula equivalente local.
         if (!libDhemiSubst || typeof libDhemiSubst.assertDhEmiBrasilia !== 'function') {
-          throw new Error(
-            'GUARDA [PROVA_DHEMI][GUARDA] (' +
-              caminho +
-              '): lib_data_brasilia.js indisponível — transmissão bloqueada antes do POST (E0008).',
-          )
+          assertDhEmiBrasiliaFallbackSubst(isoEmissao, caminho)
+          return
         }
         if (!libDhemiSubst.assertDhEmiBrasilia(isoEmissao, caminho)) {
           throw new Error(
@@ -260,9 +321,11 @@ routerAdd(
         }
       }
       var libDhemiSubst0 = resolveLibDataBrasiliaSubst()
+      // v0.0.1186: com o fallback embutido, NÃO aborta mais por lib ausente —
+      // guarda defensiva mantida (nunca deve disparar).
       if (!libDhemiSubst0 || typeof libDhemiSubst0.getSaoPauloIsoDateTime !== 'function') {
         throw new Error(
-          'GUARDA [PROVA_DHEMI][GUARDA]: lib_data_brasilia.js indisponível nesta VM — emissão da substitutiva abortada antes do POST (fonte única de dhEmi ausente).',
+          'GUARDA [PROVA_DHEMI][GUARDA]: lib_data_brasilia.js indisponível nesta VM e fallback embutido falhou — emissão da substitutiva abortada antes do POST.',
         )
       }
       var isoEmissao = libDhemiSubst0.getSaoPauloIsoDateTime()

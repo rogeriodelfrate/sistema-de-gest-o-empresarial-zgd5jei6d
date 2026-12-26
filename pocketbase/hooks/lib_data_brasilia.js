@@ -40,9 +40,12 @@
   // log de erro antes do POST ao Focus NFe.
   var assertDhEmiBrasilia = function (isoEmissao, caminho) {
     try {
-      var agoraBrl = new Date(Date.now() - 3 * 60 * 60 * 1000)
+      // FIX v0.0.1186b: `new Date('...-03:00')` JÁ produz o instante absoluto
+      // correto (o offset vai embutido no parse) — comparar contra Date.now()
+      // é o drift real; comparar contra now-3h somava +3h fantasma e a própria
+      // dhEmi CORRETA reprovaria na própria guarda (prova 26/12 10:51, drift 10799091ms).
       var enviado = new Date(String(isoEmissao))
-      var driftMs = enviado.getTime() - agoraBrl.getTime()
+      var driftMs = enviado.getTime() - Date.now()
       if (!(driftMs > -120000 && driftMs < 120000)) {
         console.error(
           '[PROVA_DHEMI][GUARDA] (' +
@@ -75,7 +78,10 @@
   __exportsLdb.getSaoPauloIsoDateTime = getSaoPauloIsoDateTime
   __exportsLdb.assertDhEmiBrasilia = assertDhEmiBrasilia
   if (typeof module !== 'undefined') module.exports = __exportsLdb
-  globalThis.__libDataBrasilia = __exportsLdb
+  // FIX v0.0.1186 (REC-171, aborto "lib indisponível nesta VM"): toda referência
+  // a globalThis nesta VM é protegida com typeof — VM sem globalThis NÃO pode
+  // matar o carregamento inteiro da lib aqui.
+  if (typeof globalThis !== 'undefined') globalThis.__libDataBrasilia = __exportsLdb
 
   // PROVA EM SIMULAÇÃO (sem transmissão de nota): ao carregar a lib, compara
   // UTC x Brasília — prova que a fonte gera a data de Brasília da transmissão
