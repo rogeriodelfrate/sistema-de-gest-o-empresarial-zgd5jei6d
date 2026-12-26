@@ -233,12 +233,12 @@ routerAdd(
       // rota individual (v0.0.1008): a Focus indexa NF-e pela ref, não pela chave.
       let resolver = null
       try {
-        resolver =
-          typeof require === 'function'
-            ? require(__hooks + '/lib_focus_ref_resolver.js')
-            : globalThis.__lib_focus_ref_resolver || null
-      } catch (_) {
-        resolver = globalThis.__lib_focus_ref_resolver || null
+        // PRIMÁRIO (v0.0.1184): template literal INLINE — ÚNICO formato que o
+        // loader do JSVM reconhece (a concatenação retorna GoError Invalid module).
+        resolver = require(`${__hooks}/lib_focus_ref_resolver.js`)
+        console.log('[LIB_CARREGADA] lib_focus_ref_resolver.js (route_rec_cancelar)')
+      } catch (errRefResRc) {
+        resolver = typeof globalThis !== 'undefined' ? globalThis.__lib_focus_ref_resolver : null
       }
       const resolverRef = function (ref) {
         if (!/^\d{44}$/.test(ref) || !resolver || !resolver.isChaveAcesso) return ref

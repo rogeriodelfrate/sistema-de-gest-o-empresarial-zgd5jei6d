@@ -1039,16 +1039,15 @@ routerAdd(
         // globalThis (padrão provado v0.0.942).
         // ==========================================================================
         let resolvedFocusRef = invoiceNumProvedor
+        // JSVM (prova v0.0.942/v0.0.1182): TEMPLATE LITERAL INLINE é o ÚNICO formato
+        // que o loader reconhece; a concatenação retorna GoError Invalid module.
+        var __focusRefResolver = null
         try {
-          // JSVM (prova v0.0.1009): require com TEMPLATE LITERAL não resolve o
-          // módulo ("resolver indisponível"); concatenação com __hooks é o
-          // padrão provado em produção (cron_invoices.js, lib_emissao_contratos_rec).
-          var __focusRefResolver =
-            typeof require === 'function'
-              ? require(__hooks + '/lib_focus_ref_resolver.js')
-              : globalThis.__lib_focus_ref_resolver || null
-        } catch (_) {
-          __focusRefResolver = globalThis.__lib_focus_ref_resolver || null
+          __focusRefResolver = require(`${__hooks}/lib_focus_ref_resolver.js`)
+          console.log('[LIB_CARREGADA] lib_focus_ref_resolver.js (route_nfe_consultar)')
+        } catch (errRefResNc) {
+          __focusRefResolver =
+            typeof globalThis !== 'undefined' ? globalThis.__lib_focus_ref_resolver : null
         }
         if (__focusRefResolver && __focusRefResolver.isChaveAcesso(invoiceNumProvedor)) {
           const rImport = __focusRefResolver.importarPorChave(invoiceNumProvedor, {
@@ -1395,7 +1394,11 @@ routerAdd(
                         // vence; log PROVA_NUMERACAO_).
                         var guardSyncNc = null
                         try {
-                          guardSyncNc = require(__hooks + '/lib_numeracao_guard.js')
+                          // PRIMÁRIO (v0.0.1184): template literal INLINE (padrão provado v0.0.942).
+                          guardSyncNc = require(`${__hooks}/lib_numeracao_guard.js`)
+                          console.log(
+                            '[LIB_CARREGADA] lib_numeracao_guard.js (route_nfe_consultar/sync)',
+                          )
                         } catch (errGuardSyncNc) {
                           guardSyncNc =
                             typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
@@ -1753,7 +1756,11 @@ routerAdd(
                         // reduz: passa pela guarda central, que só executa
                         // avanço e registra PROVA_NUMERACAO_ (feito ou bloqueado).
                         try {
-                          var guardRej = require(__hooks + '/lib_numeracao_guard.js')
+                          // PRIMÁRIO (v0.0.1184): template literal INLINE (padrão provado v0.0.942).
+                          var guardRej = require(`${__hooks}/lib_numeracao_guard.js`)
+                          console.log(
+                            '[LIB_CARREGADA] lib_numeracao_guard.js (route_nfe_consultar/concilia_rejeicao)',
+                          )
                         } catch (guardRejErr) {
                           var guardRej =
                             typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null

@@ -30,6 +30,7 @@ onRecordCreate((e) => {
     let asm = null
     try {
       asm = require(`${__hooks}/lib_invoice_document_assembly.js`)
+      console.log('[LIB_CARREGADA] lib_invoice_document_assembly.js (guard_invoice_fiscal)')
     } catch (_) {
       asm = null
     }

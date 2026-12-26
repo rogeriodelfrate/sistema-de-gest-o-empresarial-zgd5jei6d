@@ -232,7 +232,12 @@ routerAdd(
       // evita rejeição [E0008] "data de emissão posterior ao processamento").
       var resolveLibDataBrasiliaSubst = function () {
         try {
-          return require(__hooks + '/lib_data_brasilia.js')
+          // PRIMÁRIO (v0.0.1184): template literal INLINE — ÚNICO formato que o
+          // loader do JSVM reconhece (concatenação retorna GoError Invalid module).
+          // Fallback: globalThis.
+          const libDbSubst = require(`${__hooks}/lib_data_brasilia.js`)
+          console.log('[LIB_CARREGADA] lib_data_brasilia.js (route_nfse_substitutiva_v2)')
+          return libDbSubst
         } catch (errLdbSubst) {
           return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
         }
@@ -395,7 +400,9 @@ routerAdd(
       var carregarGuard = function () {
         var g = null
         try {
-          g = require(__hooks + '/lib_rps_faixa_guard.js')
+          // PRIMÁRIO (v0.0.1184): template literal INLINE (padrão provado v0.0.942).
+          g = require(`${__hooks}/lib_rps_faixa_guard.js`)
+          console.log('[LIB_CARREGADA] lib_rps_faixa_guard.js (route_nfse_substitutiva_v2)')
         } catch (errReqGuard) {
           g = null
         }
@@ -446,7 +453,11 @@ routerAdd(
             // Bloqueada: transmite com o valor vigente do contador.
             var guardResSub = null
             try {
-              guardResSub = require(__hooks + '/lib_numeracao_guard.js')
+              // PRIMÁRIO (v0.0.1184): template literal INLINE (padrão provado v0.0.942).
+              guardResSub = require(`${__hooks}/lib_numeracao_guard.js`)
+              console.log(
+                '[LIB_CARREGADA] lib_numeracao_guard.js (route_nfse_substitutiva_v2/reserva)',
+              )
             } catch (errGuardResSub) {
               guardResSub = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
             }
@@ -1045,7 +1056,11 @@ routerAdd(
             // PROVA_NUMERACAO_).
             var guardAvancoSub = null
             try {
-              guardAvancoSub = require(__hooks + '/lib_numeracao_guard.js')
+              // PRIMÁRIO (v0.0.1184): template literal INLINE (padrão provado v0.0.942).
+              guardAvancoSub = require(`${__hooks}/lib_numeracao_guard.js`)
+              console.log(
+                '[LIB_CARREGADA] lib_numeracao_guard.js (route_nfse_substitutiva_v2/sync)',
+              )
             } catch (errGuardAvancoSub) {
               guardAvancoSub =
                 typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null

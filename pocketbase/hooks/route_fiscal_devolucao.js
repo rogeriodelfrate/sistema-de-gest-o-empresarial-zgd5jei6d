@@ -107,6 +107,7 @@ routerAdd('POST', '/backend/v1/fiscal/devolucao', (e) => {
   let libA = null
   try {
     libA = require(`${__hooks}/lib_invoice_document_assembly.js`)
+    console.log('[LIB_CARREGADA] lib_invoice_document_assembly.js (route_fiscal_devolucao)')
   } catch (_) {
     libA = null
   }

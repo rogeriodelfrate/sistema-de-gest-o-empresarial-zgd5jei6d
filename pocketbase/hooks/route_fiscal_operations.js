@@ -140,14 +140,13 @@ routerAdd(
       // ==========================================================================
       let cancelRefResolvida = null
       try {
-        // JSVM (prova v0.0.1009): require com TEMPLATE LITERAL não resolve o módulo;
-        // concatenação com __hooks é o padrão provado em produção (cron_invoices.js).
-        var __focusRefResolver =
-          typeof require === 'function'
-            ? require(__hooks + '/lib_focus_ref_resolver.js')
-            : globalThis.__lib_focus_ref_resolver || null
-      } catch (_) {
-        __focusRefResolver = globalThis.__lib_focus_ref_resolver || null
+        // PRIMÁRIO (v0.0.1184): template literal INLINE — ÚNICO formato que o
+        // loader do JSVM reconhece (a concatenação retorna GoError Invalid module).
+        var __focusRefResolver = require(`${__hooks}/lib_focus_ref_resolver.js`)
+        console.log('[LIB_CARREGADA] lib_focus_ref_resolver.js (route_fiscal_operations)')
+      } catch (errRefResFo) {
+        __focusRefResolver =
+          typeof globalThis !== 'undefined' ? globalThis.__lib_focus_ref_resolver : null
       }
       if (__focusRefResolver && __focusRefResolver.isChaveAcesso(targetCancelRef)) {
         const rImport = __focusRefResolver.importarPorChave(targetCancelRef, {

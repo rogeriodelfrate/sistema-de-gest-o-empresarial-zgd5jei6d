@@ -898,11 +898,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       console.log('[LIB_CARREGADA] lib_data_brasilia.js (route_provider_emit)')
       return libDbEmit
     } catch (errLdbEmit) {
-      try {
-        return require(__hooks + '/lib_data_brasilia.js')
-      } catch (errLdbEmit2) {
-        return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
-      }
+      return typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
     }
   }
   function getSaoPauloIsoDateTime() {
@@ -2275,7 +2271,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           }
           var guardNumRpe = null
           try {
-            guardNumRpe = require(__hooks + '/lib_numeracao_guard.js')
+            // PRIMÁRIO (v0.0.1184): template literal INLINE (padrão provado v0.0.942).
+            guardNumRpe = require(`${__hooks}/lib_numeracao_guard.js`)
+            console.log(
+              '[LIB_CARREGADA] lib_numeracao_guard.js (route_provider_emit/pos_autorizacao)',
+            )
           } catch (errGuardNumRpe) {
             guardNumRpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
           }
