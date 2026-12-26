@@ -910,11 +910,18 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   // (v0.0.1128/1159) embutida aqui: instante − 3h montado campo a campo em
   // UTC com offset -03:00 (NUNCA instante UTC re-rotulado), e guarda drift
   // ±2 min equivalente. Nenhum caminho aborta mais por lib indisponível.
+  // MARGEM v0.0.1191 (idêntica à lib_data_brasilia.js): corrida de relógios com
+  // a SEFAZ — dhEmi montada no instante exato do envio chega segundos "no
+  // futuro" e é rejeitada [E0008] (REC-171, 26/12 12:15 e 12:43 UTC). Todo
+  // instante é recuado DHEMI_MARGEM_SEGURANCA_MINUTOS antes do −3h/offset -03:00.
+  const DHEMI_MARGEM_SEGURANCA_MINUTOS = 5
+  // Janela da guarda: margem (5) + 1 min — nunca bloqueia a nota pela própria margem.
+  const DHEMI_GUARDA_PASTA_MINUTOS = 6
   function getSaoPauloIsoDateTimeFallback() {
     var p2Fb = function (n) {
       return String(n).length < 2 ? '0' + String(n) : String(n)
     }
-    var dFb = new Date(Date.now() - 3 * 60 * 60 * 1000)
+    var dFb = new Date(Date.now() - DHEMI_MARGEM_SEGURANCA_MINUTOS * 60 * 1000 - 3 * 60 * 60 * 1000)
     return (
       dFb.getUTCFullYear() +
       '-' +
@@ -933,21 +940,30 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   function assertDhEmiBrasiliaFallback(isoEmissao, caminho) {
     // FIX v0.0.1186b: `new Date('...-03:00')` JÁ embute o offset no parse —
     // comparar contra Date.now() é o drift real (now-3h somava +3h fantasma).
+    // JANELA v0.0.1191: até 6 min no passado (margem 5 + 1) e NUNCA no futuro —
+    // a guarda não bloqueia a nota por causa da própria margem de segurança.
     var enviadoFb = new Date(String(isoEmissao))
-    var driftFb = enviadoFb.getTime() - Date.now()
-    if (!(driftFb > -120000 && driftFb < 120000)) {
+    var agoraEnvioFb = Date.now()
+    var driftFb = enviadoFb.getTime() - agoraEnvioFb
+    if (!(driftFb > -DHEMI_GUARDA_PASTA_MINUTOS * 60 * 1000 && driftFb < 120000)) {
       throw new Error(
         'GUARDA [PROVA_DHEMI][GUARDA] (' +
           caminho +
-          '): dhEmi fora do instante real de Brasília (fallback embutido) — transmissão bloqueada antes do POST (E0008).',
+          '): dhEmi fora da janela de segurança (fallback embutido) — transmissão bloqueada antes do POST (E0008).',
       )
     }
     console.log(
       '[PROVA_DHEMI] (' +
         caminho +
-        ') dhEmi da DPS enviada: ' +
+        ') agora_do_envio=' +
+        new Date(agoraEnvioFb).toISOString() +
+        ' dhEmi_da_DPS=' +
         String(isoEmissao) +
-        ' (fuso de Brasília real, fórmula embutida — fallback da lib)',
+        ' margem_aplicada_ms=' +
+        String(agoraEnvioFb - enviadoFb.getTime()) +
+        ' (fuso de Brasília real, fórmula embutida — fallback da lib, margem ' +
+        String(DHEMI_MARGEM_SEGURANCA_MINUTOS) +
+        ' min)',
     )
     return true
   }
