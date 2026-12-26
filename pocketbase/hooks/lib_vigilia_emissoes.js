@@ -1,15 +1,21 @@
 // pocketbase/hooks/lib_vigilia_emissoes.js
-// "VIGILIA DE EMISSOES" — CONSULTA PURA (fix REC-171, v0.0.1191).
+// "VIGILIA DE EMISSOES" — VARREDURA SEM EMISSÃO (fix REC-171, v0.0.1191 → v0.0.1194).
 //
 // BUG CORRIGIDO: a vigília reemitia notas sozinha a cada tick de 15 min ao
 // encontrar rejeição (fatura REC-171 criou DPS após DPS: my4gibpx → my4dtuk5 →
-// my4ini6d → my4jq5dt), sem pedido do usuário — risco de RPS duplicado na SEFAZ.
+// my4ini6d → my4jq5dt → my4ojpfa → my4nh599 → my4pmaa4), sem pedido do usuário —
+// risco de RPS duplicado na SEFAZ. Log em flagrante: "[VIGILIA] SUCESSO: REC-171
+// reemitida e aceita pelo provedor (HTTP 200)". Versão v0.0.1191 anunciava a regra
+// mas ainda tinha o caminho de reemissão ATIVO no cron (prova em produção 26/12
+// 17:45). Esta versão REMOVE de vez todo o código de reemissão: sem chamarRotaEmissao,
+// sem elegibilidade de retry, sem globais de emissão.
 //
-// REGRA PERMANENTE (agora sem exceção): a vigília NUNCA EMITE NADA — nem retry,
-// nem reemissão, nem nota nova. Consulta de status NUNCA reemite. Reemissão só
-// por ação EXPLÍCITA do usuário na tela (botão "Tentar novamente" —
-// route_provider_emit.js). A varredura de erros apenas CONTA e LOGA; a segunda
-// varredura (poller de pendentes) apenas CONSULTA o provedor.
+// REGRA PERMANENTE (sem exceção): a vigília NUNCA EMITE NADA — nem retry, nem
+// reemissão, nem nota nova, nem em caminho pontual. Consulta de status NUNCA reemite.
+// Primeira varredura: faturas em "Erro" apenas CONTA e LOGA (ação manual do usuário).
+// Segunda varredura (poller de pendentes): apenas CONSULTA o provedor (GET .../consultar).
+// Reemissão e escolha de número são SEMPRE ação EXPLÍCITA do usuário na tela
+// (botão "Tentar novamente" — route_provider_emit.js).
 //
 // QUIRK JSVM (v0.0.833 — 830/831 falhavam com "ReferenceError: refDaFatura is not
 // defined"; 832 falhou com "TypeError: Object has no member
@@ -18,369 +24,20 @@
 // arquivos de hooks (load()/require() não existem/inválidos no Goja — provado em
 // produção v0.0.582/583). REGRA DESTA VERSÃO: TODO o processamento da varredura vive
 // DENTRO do corpo do callback do cronAdd (helpers aninhados, zero referência a
-// escopo externo) — mesmo padrão validado de cron_invoices.js. As globais
-// __vigiliaEmissoes* continuam exportadas APENAS para a rota de operação
-// (route_vigilia_emissoes.js), que carrega junto no pool de hooks.
+// escopo externo) — mesmo padrão validado de cron_invoices.js.
 
 ;(function () {
-  var MAX_TENTATIVAS = 3
-  var USUARIO_VIGILIA = 'vigilia_emissoes'
-  var JANELA_HORAS = 72
-
-  // ===========================================================================
-  // FÁBRICA: devolve as funções de processamento já fechadas no escopo LOCAL
-  // (constantes acima). Chamada por: callbacks das globais (rota de operação).
-  // Todo helper vive aninhado — quirk JSVM.
-  // ===========================================================================
-  function fabricaVigilia() {
-    function classificarErroCorreivel(msgErro) {
-      var msg = String(msgErro || '')
-      var NAO_CORRIVEIS =
-        /destinatari|cpf|cnpj|raz[ãa]o social|endere[çc]o|cep|inscri[çc][ãa]o|email|e-mail|natureza|IE da|código de munic/i
-      var CORRIVEIS =
-        /E0160|codigo_opcao_simples_nacional|opSimpNac|totTrib|IBSTot|55:0|7220|indicador_total_tributacao|percentual_total_tributos|timeout|processando_autorizacao|n[ãa]o foi poss[íi]vel conectar|Falha de rede|ECONN/i
-      if (NAO_CORRIVEIS.test(msg)) return { correivel: false, motivo: 'Exige ação humana' }
-      if (CORRIVEIS.test(msg)) return { correivel: true }
-      var REJEICAO = /recusad|rejeitad|denegad|cancelad/i
-      if (REJEICAO.test(msg)) return { correivel: false, motivo: 'Rejeição fiscal' }
-      return { correivel: true }
-    }
-
-    function parseHistorico(rec) {
-      var hist = []
-      try {
-        var raw = rec.getString('historico_status')
-        if (raw) hist = JSON.parse(raw)
-      } catch (_) {}
-      if (!Array.isArray(hist)) hist = []
-      return hist
-    }
-
-    function contarTentativasVigilia(hist) {
-      var n = 0
-      for (var i = 0; i < hist.length; i++) {
-        if (String(hist[i] && hist[i].usuario) === USUARIO_VIGILIA) n++
-      }
-      return n
-    }
-
-    function estaAutorizada(rec) {
-      var stSrv = String(rec.getString('status_servico') || '')
-      var stPrd = String(rec.getString('status_produto') || '')
-      var AUT = /autorizad|aprovad|emitid/i
-      var CANC = /cancelad|inutilizad/i
-      if (CANC.test(stSrv) || CANC.test(stPrd)) return true
-      return AUT.test(stSrv) || AUT.test(stPrd)
-    }
-
-    function refDaFatura(rec) {
-      var raw = String(rec.getString('numero_provedor') || '')
-      var parts = raw.split(';')
-      for (var i = 0; i < parts.length; i++) {
-        var p = parts[i].trim()
-        if (p) return p
-      }
-      return ''
-    }
-
-    function timestampAtualizacao(rec) {
-      try {
-        var up = rec.getDateTime('updated')
-        if (up) {
-          var t = up.time()
-          if (typeof t === 'number' && !isNaN(t)) return t
-        }
-      } catch (_) {}
-      var iso = String(rec.getString('updated') || '').replace(' ', 'T')
-      if (iso.indexOf('T') > 0 && iso.indexOf('Z') < 0) iso = iso + 'Z'
-      var parsed = Date.parse(iso)
-      return isNaN(parsed) ? 0 : parsed
-    }
-
-    function buscarFatura(id) {
-      try {
-        return $app.findFirstRecordByData('invoices', 'id', String(id).trim())
-      } catch (_) {
-        return null
-      }
-    }
-
-    function registrarNoHistorico(inv, motivo) {
-      try {
-        var hist = parseHistorico(inv)
-        hist.unshift({
-          data: new Date().toISOString(),
-          usuario: USUARIO_VIGILIA,
-          usuario_nome: 'Vigília de Emissões (automática)',
-          status_anterior: inv.getString('status') || '',
-          novo_status: inv.getString('status') || '',
-          motivo: motivo,
-        })
-        inv.set('historico_status', JSON.stringify(hist.slice(0, 40)))
-        $app.save(inv)
-      } catch (errHist) {
-        console.error(
-          '[VIGILIA] Falha ao registrar histórico de ' + inv.id + ': ' + String(errHist),
-        )
-      }
-    }
-
-    function chamarRotaEmissao(faturaId) {
-      var base = String($os.getenv('PB_INSTANCE_URL') || '').replace(/\/+$/, '')
-      var tok = String($os.getenv('PB_SUPERUSER_TOKEN') || '').trim()
-      if (!base || !tok) {
-        return {
-          httpStatus: 0,
-          data: { ok: false, error: 'Vigília: PB_INSTANCE_URL/PB_SUPERUSER_TOKEN ausentes' },
-        }
-      }
-      try {
-        var resp = $http.send({
-          url: base + '/backend/v1/fiscal/emit',
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer ' + tok,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ invoice_id: faturaId, target_tipo: 'auto' }),
-          timeout: 120,
-        })
-        var body = resp && resp.raw ? resp.raw : ''
-        var data = null
-        try {
-          data = JSON.parse(body)
-        } catch (_) {
-          data = {
-            ok: false,
-            error: 'Resposta não-JSON da rota de emissão: ' + String(body).slice(0, 300),
-          }
-        }
-        return { httpStatus: (resp && resp.statusCode) || 0, data: data }
-      } catch (errHttp) {
-        return {
-          httpStatus: 0,
-          data: { ok: false, error: 'Falha HTTP na rota de emissão: ' + String(errHttp) },
-        }
-      }
-    }
-
-    function respostaAutorizou(data) {
-      if (!data) return false
-      if (data.ok !== true) return false
-      var msg = String(data.message || '')
-      var st = String(data.status_provedor || '')
-      var BAD = /erro|rejeitad|recusad|cancelad/i
-      if (BAD.test(st) || BAD.test(msg)) return false
-      return true
-    }
-
-    // Elegibilidade de UMA fatura.
-    // Retorna { elegivel, motivo, ref?, tentativas? }.
-    function elegibilidade(inv) {
-      if (!inv) return { elegivel: false, motivo: 'Fatura não encontrada' }
-      if (estaAutorizada(inv)) return { elegivel: false, motivo: 'Já autorizada/cancelada' }
-      var ref = refDaFatura(inv)
-      if (!ref) {
-        return {
-          elegivel: false,
-          motivo: 'Sem referência Focus — emissão nunca pedida pelo usuário',
-        }
-      }
-      var hist = parseHistorico(inv)
-      var tentativas = contarTentativasVigilia(hist)
-      if (tentativas >= MAX_TENTATIVAS) {
-        return {
-          elegivel: false,
-          motivo: 'Limite de tentativas esgotado (' + tentativas + '/' + MAX_TENTATIVAS + ')',
-        }
-      }
-      var ultimaFalhaMsg = ''
-      for (var h = 0; h < hist.length; h++) {
-        var mot = String((hist[h] && hist[h].motivo) || '')
-        if (/erro|recusad|rejeitad|falha|rejeição/i.test(mot)) {
-          ultimaFalhaMsg = mot
-          break
-        }
-      }
-      var cls = classificarErroCorreivel(ultimaFalhaMsg)
-      if (!cls.correivel) {
-        return { elegivel: false, motivo: 'Erro não corrigível automaticamente: ' + cls.motivo }
-      }
-      var ts = timestampAtualizacao(inv)
-      var lim = new Date().getTime() - JANELA_HORAS * 3600 * 1000
-      if (ts <= 0) return { elegivel: false, motivo: 'Sem data de atualização legível' }
-      if (ts < lim) return { elegivel: false, motivo: 'Fora da janela de ' + JANELA_HORAS + 'h' }
-      return { elegivel: true, motivo: 'ok', ref: ref, tentativas: tentativas }
-    }
-
-    // Processa UMA fatura (mesmo processamento do cron e da rota de operação).
-    function processar(invoiceId) {
-      var inv = buscarFatura(invoiceId)
-      if (!inv) return { ok: false, error: 'Fatura não encontrada: ' + String(invoiceId) }
-      var numero = inv.getString('numero') || inv.id
-      var elig = elegibilidade(inv)
-      if (!elig.elegivel) {
-        console.log('[VIGILIA] ' + numero + ' (' + inv.id + ') não elegível: ' + elig.motivo)
-        return {
-          ok: true,
-          processado: false,
-          motivo: elig.motivo,
-          fatura: numero,
-          fatura_id: inv.id,
-        }
-      }
-      var tentativa = elig.tentativas + 1
-      console.log(
-        '[VIGILIA] Reemitindo ' +
-          numero +
-          ' (ref ' +
-          elig.ref +
-          ', tentativa ' +
-          tentativa +
-          '/' +
-          MAX_TENTATIVAS +
-          ').',
-      )
-      var res = chamarRotaEmissao(inv.id)
-      if (respostaAutorizou(res.data)) {
-        console.log(
-          '[VIGILIA] SUCESSO: ' +
-            numero +
-            ' reemitida e aceita pelo provedor (HTTP ' +
-            res.httpStatus +
-            '): ' +
-            String((res.data && res.data.message) || '').slice(0, 240),
-        )
-        return {
-          ok: true,
-          processado: true,
-          resultado: 'autorizada',
-          tentativa: tentativa,
-          fatura: numero,
-          fatura_id: inv.id,
-          mensagem: String((res.data && res.data.message) || '').slice(0, 300),
-        }
-      }
-      var erroMsg = String(
-        (res.data && (res.data.error || res.data.message)) || 'Erro desconhecido',
-      )
-      var NAO_CORRIVEIS2 =
-        /destinatari|cpf|cnpj|raz[ãa]o social|endere[çc]o|cep|inscri[çc][ãa]o|email|e-mail|natureza|IE da|código de munic/i
-      var REJEICAO2 = /recusad|rejeitad|denegad|cancelad/i
-      var correivel = !(NAO_CORRIVEIS2.test(erroMsg) || REJEICAO2.test(erroMsg))
-      if (!correivel) {
-        registrarNoHistorico(
-          inv,
-          'Vigília: tentativa ' +
-            tentativa +
-            ' falhou com erro NÃO corrigível: ' +
-            erroMsg.slice(0, 240) +
-            '. Ação humana necessária.',
-        )
-        console.log('[VIGILIA] DESISTIDO: ' + numero + ' — ' + erroMsg.slice(0, 240))
-        return {
-          ok: true,
-          processado: true,
-          resultado: 'desistido',
-          tentativa: tentativa,
-          fatura: numero,
-          fatura_id: inv.id,
-          erro: erroMsg.slice(0, 300),
-        }
-      }
-      registrarNoHistorico(
-        inv,
-        'Vigília: tentativa ' +
-          tentativa +
-          '/' +
-          MAX_TENTATIVAS +
-          ' falhou (nova tentativa no próximo ciclo): ' +
-          erroMsg.slice(0, 240),
-      )
-      console.log(
-        '[VIGILIA] Falhou: ' + numero + ' tentativa ' + tentativa + ' — ' + erroMsg.slice(0, 240),
-      )
-      return {
-        ok: true,
-        processado: true,
-        resultado: 'falhou_retry_agendado',
-        tentativa: tentativa,
-        fatura: numero,
-        fatura_id: inv.id,
-        erro: erroMsg.slice(0, 300),
-      }
-    }
-
-    // Diagnóstico: conta elegíveis sem processar nada.
-    function info() {
-      var emErro = []
-      try {
-        emErro = $app.findRecordsByFilter(
-          'invoices',
-          'status_servico = "Erro" || status_produto = "Erro" || status = "Erro"',
-          '-updated',
-          50,
-          0,
-        )
-      } catch (errFiltro) {
-        return { ok: false, error: 'Falha na busca de faturas em erro: ' + String(errFiltro) }
-      }
-      var elegiveis = []
-      var naoElegiveis = []
-      for (var i = 0; i < emErro.length; i++) {
-        var elig = elegibilidade(emErro[i])
-        var linha = {
-          id: emErro[i].id,
-          numero: emErro[i].getString('numero') || emErro[i].id,
-          ref: refDaFatura(emErro[i]),
-          motivo: elig.motivo,
-        }
-        if (elig.elegivel) elegiveis.push(linha)
-        else naoElegiveis.push(linha)
-      }
-      return {
-        ok: true,
-        max_tentativas: MAX_TENTATIVAS,
-        janela_horas: JANELA_HORAS,
-        cron: 'vigilia_emissoes (*/15 * * * *)',
-        envio_automatico_desativado: true,
-        em_erro_total: emErro.length,
-        elegiveis: elegiveis,
-        nao_elegiveis: naoElegiveis,
-      }
-    }
-
-    return { elegibilidade: elegibilidade, processar: processar, info: info }
-  }
-
-  // ===========================================================================
-  // GLOBAIS para a rota de operação (route_vigilia_emissoes.js) — cada chamada
-  // instancia a fábrica no escopo da própria chamada (quirk JSVM).
-  // ===========================================================================
-  globalThis.__vigiliaEmissoesInfo = function () {
-    return fabricaVigilia().info()
-  }
-  globalThis.__vigiliaEmissoesProcessar = function (invoiceId) {
-    return fabricaVigilia().processar(invoiceId)
-  }
-
   // ===========================================================================
   // CRON — TODO o processamento vive DENTRO do callback (quirk JSVM, mesmo
   // padrão de cron_invoices.js). Helpers definidos UMA vez, fora do loop.
   // Cada fatura isolada em try/catch.
   // ===========================================================================
   cronAdd('vigilia_emissoes', '*/15 * * * *', () => {
-    // Constantes DENTRO do callback (quirk JSVM: o callback do cron não enxerga o
-    // escopo externo — era a causa do ReferenceError de v0.0.833).
-    var MAX_TENTATIVAS_C = 3
-    var USUARIO_VIGILIA_C = 'vigilia_emissoes'
-    var JANELA_HORAS_C = 72
     var inicio = new Date()
     console.log('[VIGILIA] Varredura de emissões em erro iniciada (' + inicio.toISOString() + ').')
-    var processadas = 0
-    var reemitidasOk = 0
-    var desistidas = 0
-    var aguardando = 0
+    var emErroTotal = 0
+    var autorizadasNoErro = 0
+    var errosAtivos = 0
     var pendentesConsultadas = 0
 
     // ------- helpers aninhados (escopo do callback do cron) -------
@@ -393,22 +50,6 @@
       }
       return ''
     }
-    function parseHistoricoC(rec) {
-      var hist = []
-      try {
-        var raw = rec.getString('historico_status')
-        if (raw) hist = JSON.parse(raw)
-      } catch (_) {}
-      if (!Array.isArray(hist)) hist = []
-      return hist
-    }
-    function contarTentativasC(hist) {
-      var n = 0
-      for (var k = 0; k < hist.length; k++) {
-        if (String(hist[k] && hist[k].usuario) === USUARIO_VIGILIA_C) n++
-      }
-      return n
-    }
     function estaAutorizadaC(rec) {
       var stSrv = String(rec.getString('status_servico') || '')
       var stPrd = String(rec.getString('status_produto') || '')
@@ -417,100 +58,15 @@
       if (CANC.test(stSrv) || CANC.test(stPrd)) return true
       return AUT.test(stSrv) || AUT.test(stPrd)
     }
-    function classificarErroCorreivelC(msgErro) {
-      var msg = String(msgErro || '')
-      var NAO_CORRIVEIS_C =
-        /destinatari|cpf|cnpj|raz[ãa]o social|endere[çc]o|cep|inscri[çc][ãa]o|email|e-mail|natureza|IE da|código de munic/i
-      var CORRIVEIS_C =
-        /E0160|codigo_opcao_simples_nacional|opSimpNac|totTrib|IBSTot|55:0|7220|indicador_total_tributacao|percentual_total_tributos|timeout|processando_autorizacao|n[ãa]o foi poss[íi]vel conectar|Falha de rede|ECONN/i
-      if (NAO_CORRIVEIS_C.test(msg)) return { correivel: false, motivo: 'Exige ação humana' }
-      if (CORRIVEIS_C.test(msg)) return { correivel: true }
-      var REJEICAO_C = /recusad|rejeitad|denegad|cancelad/i
-      if (REJEICAO_C.test(msg)) return { correivel: false, motivo: 'Rejeição fiscal' }
-      return { correivel: true }
-    }
-    function timestampAtualizacaoC(rec) {
-      try {
-        var up = rec.getDateTime('updated')
-        if (up) {
-          var t = up.time()
-          if (typeof t === 'number' && !isNaN(t)) return t
-        }
-      } catch (_) {}
-      var iso = String(rec.getString('updated') || '').replace(' ', 'T')
-      if (iso.indexOf('T') > 0 && iso.indexOf('Z') < 0) iso = iso + 'Z'
-      var parsed = Date.parse(iso)
-      return isNaN(parsed) ? 0 : parsed
-    }
-    function chamarRotaEmissaoC(faturaIdLocal) {
-      var base = String($os.getenv('PB_INSTANCE_URL') || '').replace(/\/+$/, '')
-      var tok = String($os.getenv('PB_SUPERUSER_TOKEN') || '').trim()
-      if (!base || !tok) {
-        return {
-          httpStatus: 0,
-          data: { ok: false, error: 'Vigília: PB_INSTANCE_URL/PB_SUPERUSER_TOKEN ausentes' },
-        }
-      }
-      try {
-        var resp = $http.send({
-          url: base + '/backend/v1/fiscal/emit',
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer ' + tok,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ invoice_id: faturaIdLocal, target_tipo: 'auto' }),
-          timeout: 120,
-        })
-        var body = resp && resp.raw ? resp.raw : ''
-        var data = null
-        try {
-          data = JSON.parse(body)
-        } catch (_) {
-          data = {
-            ok: false,
-            error: 'Resposta não-JSON da rota de emissão: ' + String(body).slice(0, 300),
-          }
-        }
-        return { httpStatus: (resp && resp.statusCode) || 0, data: data }
-      } catch (errHttp) {
-        return {
-          httpStatus: 0,
-          data: { ok: false, error: 'Falha HTTP na rota de emissão: ' + String(errHttp) },
-        }
-      }
-    }
-    function respostaAutorizouC(data) {
-      if (!data) return false
-      if (data.ok !== true) return false
-      var msg = String(data.message || '')
-      var st = String(data.status_provedor || '')
-      var BAD = /erro|rejeitad|recusad|cancelad/i
-      if (BAD.test(st) || BAD.test(msg)) return false
-      return true
-    }
-    function registrarNoHistoricoC(inv, motivo) {
-      try {
-        var hist = parseHistoricoC(inv)
-        hist.unshift({
-          data: new Date().toISOString(),
-          usuario: USUARIO_VIGILIA_C,
-          usuario_nome: 'Vigília de Emissões (automática)',
-          status_anterior: inv.getString('status') || '',
-          novo_status: inv.getString('status') || '',
-          motivo: motivo,
-        })
-        inv.set('historico_status', JSON.stringify(hist.slice(0, 40)))
-        $app.save(inv)
-      } catch (errHist) {
-        console.error(
-          '[VIGILIA] Falha ao registrar histórico de ' + inv.id + ': ' + String(errHist),
-        )
-      }
-    }
     // ------- fim helpers aninhados -------
 
     try {
+      // =====================================================================
+      // PRIMEIRA VARREDURA — FATURAS EM ERRO: apenas CONTA e LOGA.
+      // NENHUMA emissão é disparada aqui (nem retry, nem reemissão). A decisão
+      // de reemitir e de que número usar é SEMPRE manual (botão "Tentar
+      // novamente" na tela → route_provider_emit.js).
+      // =====================================================================
       var emErro = $app.findRecordsByFilter(
         'invoices',
         'status_servico = "Erro" || status_produto = "Erro" || status = "Erro"',
@@ -518,105 +74,47 @@
         15,
         0,
       )
+      emErroTotal = emErro.length
       for (var i = 0; i < emErro.length; i++) {
-        try {
-          var rec = emErro[i]
-          var faturaId = String(rec.id)
-          if (estaAutorizadaC(rec)) continue
-          var ref = refDaFaturaC(rec)
-          if (!ref) continue
-          var hist = parseHistoricoC(rec)
-          var tentativas = contarTentativasC(hist)
-          if (tentativas >= MAX_TENTATIVAS_C) continue
-          var ultimaFalhaMsg = ''
-          for (var h = 0; h < hist.length; h++) {
-            var mot = String((hist[h] && hist[h].motivo) || '')
-            if (/erro|recusad|rejeitad|falha|rejeição/i.test(mot)) {
-              ultimaFalhaMsg = mot
-              break
-            }
-          }
-          var cls = classificarErroCorreivelC(ultimaFalhaMsg)
-          if (!cls.correivel) continue
-          var ts = timestampAtualizacaoC(rec)
-          var lim = new Date().getTime() - JANELA_HORAS_C * 3600 * 1000
-          if (ts <= 0) continue
-          if (ts < lim) continue
-          var numero = rec.getString('numero') || rec.id
-          var tentativa = tentativas + 1
+        var rec = emErro[i]
+        var numero = rec.getString('numero') || rec.id
+        if (estaAutorizadaC(rec)) {
+          autorizadasNoErro++
           console.log(
-            '[VIGILIA] Reemitindo ' +
+            '[VIGILIA] ' +
               numero +
-              ' (ref ' +
-              ref +
-              ', tentativa ' +
-              tentativa +
-              '/' +
-              MAX_TENTATIVAS_C +
-              ').',
+              ' (' +
+              rec.id +
+              '): status de erro desatualizado — nota já autorizada/cancelada no provedor (sem emissão).',
           )
-          var res = chamarRotaEmissaoC(faturaId)
-          if (respostaAutorizouC(res.data)) {
-            console.log(
-              '[VIGILIA] SUCESSO: ' +
-                numero +
-                ' reemitida e aceita pelo provedor (HTTP ' +
-                res.httpStatus +
-                '): ' +
-                String((res.data && res.data.message) || '').slice(0, 240),
-            )
-            processadas++
-            reemitidasOk++
-            continue
-          }
-          var erroMsg = String(
-            (res.data && (res.data.error || res.data.message)) || 'Erro desconhecido',
-          )
-          var NAO_CORRIVEIS_C2 =
-            /destinatari|cpf|cnpj|raz[ãa]o social|endere[çc]o|cep|inscri[çc][ãa]o|email|e-mail|natureza|IE da|código de munic/i
-          var REJEICAO_C2 = /recusad|rejeitad|denegad|cancelad/i
-          var correivel = !(NAO_CORRIVEIS_C2.test(erroMsg) || REJEICAO_C2.test(erroMsg))
-          if (!correivel) {
-            registrarNoHistoricoC(
-              rec,
-              'Vigília: tentativa ' +
-                tentativa +
-                ' falhou com erro NÃO corrigível: ' +
-                erroMsg.slice(0, 240) +
-                '. Ação humana necessária.',
-            )
-            console.log('[VIGILIA] DESISTIDO: ' + numero + ' — ' + erroMsg.slice(0, 240))
-            processadas++
-            desistidas++
-            continue
-          }
-          registrarNoHistoricoC(
-            rec,
-            'Vigília: tentativa ' +
-              tentativa +
-              '/' +
-              MAX_TENTATIVAS_C +
-              ' falhou (nova tentativa no próximo ciclo): ' +
-              erroMsg.slice(0, 240),
-          )
-          console.log(
-            '[VIGILIA] Falhou: ' +
-              numero +
-              ' tentativa ' +
-              tentativa +
-              ' — ' +
-              erroMsg.slice(0, 240),
-          )
-          processadas++
-          aguardando++
-        } catch (errUma) {
-          console.error(
-            '[VIGILIA] Erro ao processar fatura ' + emErro[i].id + ': ' + String(errUma),
-          )
+          continue
         }
+        errosAtivos++
+        console.log(
+          '[VIGILIA] ERRO ATIVO (sem emissão, ação MANUAL): ' +
+            numero +
+            ' (' +
+            rec.id +
+            ') ref ' +
+            (refDaFaturaC(rec) || '—') +
+            ' — status_servico="' +
+            String(rec.getString('status_servico') || '') +
+            '" status_produto="' +
+            String(rec.getString('status_produto') || '') +
+            '"',
+        )
       }
+      console.log(
+        '[VIGILIA] Varredura de erros concluída SEM emitir: ' +
+          emErroTotal +
+          ' fatura(s) em erro (' +
+          errosAtivos +
+          ' erro(s) ativo(s), ' +
+          autorizadasNoErro +
+          ' já autorizada(s)/cancelada(s)) — reemissão é SEMPRE manual pelo botão "Tentar novamente".',
+      )
     } catch (errVigilia) {
-      console.error('[VIGILIA] Erro na varredura: ' + String(errVigilia))
+      console.error('[VIGILIA] Erro na varredura de erros: ' + String(errVigilia))
     }
 
     // =======================================================================
@@ -626,8 +124,7 @@
     // "processando") com numero_provedor preenchido. Aqui SÓ CONSULTAMOS o
     // provedor via rota GET /backend/v1/fiscal/nfe/{ref}/consultar
     // (route_nfe_consultar.js), que grava autorização/rejeição, número
-    // oficial, chave, mãe/filha e contador fiscal. NADA é reemitido aqui —
-    // mesmo sem a rota acima responder, nada muda nesta varredura.
+    // oficial, chave, mãe/filha e contador fiscal. NADA é reemitido aqui.
     // Mesmo QUIRK JSVM: tudo aninhado DENTRO do callback do cron.
     // =======================================================================
     function chamarRotaConsultaC(refLocal) {
@@ -732,23 +229,14 @@
           )
         }
       }
-      // emErro é var do primeiro bloco (hoisted): pode não existir se a primeira
-      // busca falhou — daí a guarda, para o resumo nunca morrer.
-      var analisadasTotais = typeof emErro !== 'undefined' && emErro ? emErro.length : 0
       console.log(
         '[VIGILIA] Fim da varredura em ' +
           new Date().toISOString() +
-          ': analisadas=' +
-          analisadasTotais +
-          ' processadas=' +
-          processadas +
-          ' ok=' +
-          reemitidasOk +
-          ' desistidas=' +
-          desistidas +
-          ' aguardando=' +
-          aguardando +
-          ' pendentesConsultadas=' +
+          ': faturasEmErro=' +
+          emErroTotal +
+          ' errosAtivos=' +
+          errosAtivos +
+          ' (SEM emissão) pendentesConsultadas=' +
           pendentesConsultadas,
       )
     } catch (errPendentes) {

@@ -1739,17 +1739,22 @@ routerAdd(
                 )
               }
 
-              // CORREÇÃO REC-0034 (v0.0.562): rejeição CONFIRMADA pelo provedor derruba a
-              // guarda de duplicidade. status_servico=Erro + numero_rps preenchido NÃO é
-              // autorização — a emissão não pode mais interpretar esse estado como "já
-              // existe nota". O contador proximo_numero_nfse, se já tiver avançado além
-              // do RPS rejeitado, volta para o número rejeitado (reuso correto do DPS;
-              // a reemissão não bate em E0014 nem salta numeração).
+              // CORREÇÃO REC-0034 (v0.0.562) → AJUSTE v0.0.1194: rejeição CONFIRMADA
+              // pelo provedor derruba a guarda de duplicidade. status_servico=Erro +
+              // numero_rps preenchido NÃO é autorização — a emissão não pode mais
+              // interpretar esse estado como "já existe nota".
+              // REGRA v0.0.1194 (pós-incidente REC-171, ajuste manual do RPS 96):
+              // a consulta NUNCA toca proximo_numero_nfse — a reversão automática do
+              // contador para o RPS rejeitado foi REMOVIDA. O usuário escolhe
+              // manualmente o número (numeracao_ajuste_manual em fiscal_settings vence:
+              // ajuste manual vence); a decisão de reemitir e de que número usar é
+              // SEMPRE ação EXPLÍCITA do usuário na tela — nenhum caminho automático
+              // "libera reemissão" nem regride o contador.
               try {
                 const codRejeicao = String(codSefaz || '').trim()
                 if (!isServico) {
                   // NF-e (produto): contador/proteção de NFS-e não é tocado aqui —
-                  // comportamento original (o bloco abaixo era interno a if (isServico)).
+                  // comportamento original.
                 } else if (!erroPermitidoConsulta) {
                   console.log(
                     '[route_nfe_consultar] GUARDA: status_servico preservado — Erro não regravado, rejeição NÃO confirmada pelo provedor (fatura ' +
@@ -1760,8 +1765,6 @@ routerAdd(
                   )
                 } else {
                   invoice.set('status_servico', 'Erro')
-                  // numero_rps de tentativa rejeitada não é autorização: registrar o RPS
-                  // como pendente e sinalizar reemissão livre para o fluxo de emissão.
                   const rpsRejeitado = invoice.getString('numero_rps') || ''
                   console.log(
                     '[REC0034_CONCILIA] Rejeição confirmada na consulta: fatura ' +
@@ -1772,67 +1775,8 @@ routerAdd(
                       (codRejeicao || 'n/a') +
                       ', RPS ' +
                       (rpsRejeitado || 'n/a') +
-                      ' → guarda de duplicidade levantada, reemissão liberada.',
+                      ' → status gravado como Erro. Contador proximo_numero_nfse NÃO é revertido (ajuste manual vence); reemissão é decisão MANUAL do usuário.',
                   )
-                  try {
-                    if (rpsRejeitado) {
-                      const fsRej = $app.findFirstRecordByData(
-                        'fiscal_settings',
-                        'singleton_key',
-                        'only',
-                      )
-                      if (fsRej) {
-                        const proxAtual = fsRej.getInt('proximo_numero_nfse') || 0
-                        const rpsInt = parseInt(rpsRejeitado, 10)
-                        const ultAut = fsRej.getInt('ultimo_numero_nfse_autorizado') || 0
-                        // Nunca regredir: (a) abaixo do último RPS AUTORIZADO e (b) abaixo do
-                        // piso 1630 — RPS <= 1629 foi CONSUMIDO na SEFAZ (E0014) e é queimado;
-                        // reusá-lo regredia o contador e travava a reemissão (bug REC-049).
-                        // Com a renumeração automática v0.0.598, número rejeitado <= 1629 nunca
-                        // volta ao contador: a emissão aloca o próximo livre do contador.
-                        // GUARDA NUMERAÇÃO (v0.0.1124): a reversão é uma ESCRITA
-                        // AUTOMÁTICA no contador — reduziria proximo_numero_nfse.
-                        // Com ajuste manual vigente (ajuste manual vence), NUNCA
-                        // reduz: passa pela guarda central, que só executa
-                        // avanço e registra PROVA_NUMERACAO_ (feito ou bloqueado).
-                        try {
-                          // PRIMÁRIO (v0.0.1184): template literal INLINE (padrão provado v0.0.942).
-                          var guardRej = require(`${__hooks}/lib_numeracao_guard.js`)
-                          console.log(
-                            '[LIB_CARREGADA] lib_numeracao_guard.js (route_nfe_consultar/concilia_rejeicao)',
-                          )
-                        } catch (guardRejErr) {
-                          var guardRej =
-                            typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
-                        }
-                        if (guardRej && guardRej.protegerEscritaProximoNumeroNfse) {
-                          var resGuardRej = guardRej.protegerEscritaProximoNumeroNfse(
-                            $app,
-                            fsRej,
-                            rpsInt,
-                            'route_nfe_consultar/conciliacao_rejeicao_REC0034',
-                            'reversao do contador para o RPS rejeitado ' +
-                              rpsInt +
-                              ' (reuso na reemissão)',
-                          )
-                          if (resGuardRej && resGuardRej.executada) {
-                            console.log(
-                              '[REC0034_CONCILIA] proximo_numero_nfse revertido de ' +
-                                proxAtual +
-                                ' para ' +
-                                rpsInt +
-                                ' (RPS rejeitado será reusado na reemissão).',
-                            )
-                          }
-                        }
-                      }
-                    }
-                  } catch (fsRejErr) {
-                    console.warn(
-                      '[REC0034_CONCILIA] Falha não bloqueante ao reverter contador de RPS:',
-                      fsRejErr,
-                    )
-                  }
                 }
               } catch (errConc) {
                 console.warn('[REC0034_CONCILIA] Falha não bloqueante na conciliação:', errConc)
