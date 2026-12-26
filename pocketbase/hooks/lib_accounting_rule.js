@@ -62,6 +62,69 @@ onRecordAfterUpdateSuccess(function (e) {
     } catch (_) {}
     if (!numeroProvedor) return
 
+    // GUARDA DE AUTORIZAÇÃO SEFAZ (v0.0.1192 — caso REC-171 [E0008]): status
+    // 'Emitida' + numero_provedor NÃO bastam — nota REJEITADA também tem os dois.
+    // Só lança com a confirmação REAL do provedor (status_servico/status_produto
+    // = 'Autorizada', o mesmo campo que a interface exibe). Nota pendente/
+    // rejeitada/em processamento NÃO lança e sai com [GUARDA_FINANCEIRO].
+    // Função EMBUTIDA INLINE no callback (lição v0.0.1182, provada em produção
+    // 13:30: require de lib dá GoError Invalid module nesta VM, e helpers
+    // top-level não são vistos dentro de callbacks — embutido é o caminho).
+    function notaAutorizadaDeVerdade(rec) {
+      var tipo = ''
+      try {
+        tipo = String(rec.getString('tipo') || 'servico').trim()
+      } catch (_) {}
+      var campoFiscal = tipo === 'produto' ? 'status_produto' : 'status_servico'
+      var valorCampo = ''
+      try {
+        valorCampo = String(rec.getString(campoFiscal) || '').trim()
+      } catch (_) {}
+      var stStatus = ''
+      try {
+        stStatus = String(rec.getString('status') || '').trim()
+      } catch (_) {}
+      var numProvedor = ''
+      try {
+        numProvedor = String(rec.getString('numero_provedor') || '')
+      } catch (_) {}
+      var autorizada = valorCampo === 'Autorizada' && stStatus !== 'Cancelada'
+      return {
+        autorizada: autorizada,
+        campo: campoFiscal,
+        detalhe:
+          campoFiscal +
+          '="' +
+          valorCampo +
+          '", status="' +
+          stStatus +
+          '", numero_provedor="' +
+          numProvedor +
+          '"',
+      }
+    }
+    var __resGuarda = notaAutorizadaDeVerdade(rec)
+    var __guardaAutorizada = !!(__resGuarda && __resGuarda.autorizada)
+    var __guardaDetalhe = String(__resGuarda && __resGuarda.detalhe ? __resGuarda.detalhe : '')
+    var __guardaCampo = String(__resGuarda && __resGuarda.campo ? __resGuarda.campo : '')
+    if (!__guardaAutorizada) {
+      console.warn(
+        '[GUARDA_FINANCEIRO] LANÇAMENTO BLOQUEADO — fatura ' +
+          String(rec.getString('numero') || rec.id) +
+          ' (' +
+          rec.id +
+          ') sem autorização REAL do provedor: ' +
+          __guardaDetalhe,
+      )
+      return
+    }
+    console.log(
+      '[GUARDA_FINANCEIRO] autorização REAL confirmada (' +
+        __guardaCampo +
+        '="Autorizada") — lançamento liberado para fatura ' +
+        String(rec.getString('numero') || rec.id),
+    )
+
     // FATURA BIPARTIDA (mãe) COM FILHA DE SERVIÇO — v0.0.963: o lançamento da
     // parte de serviço sai da FILHA (REC-xxx-SRV), nunca da mãe. Na mãe, a
     // numero_nfse é da NFS-e própria (ex.: REC-090 → 56), que a filha ativa já
@@ -744,5 +807,160 @@ routerAdd('GET', '/backend/v1/contab/prova', function (e) {
     passo('limpeza: ' + res.apagados.length + ' registro(s) de prova apagado(s)')
   }
 
+  return e.json(200, res)
+})
+
+// -----------------------------------------------------------------------------
+// ROTA DE PROVA DA GUARDA — GET /backend/v1/contab/prova-guarda
+// Exercita a GUARDA DE AUTORIZAÇÃO SEFAZ (v0.0.1192) SEM tocar em notas reais e
+// SEM persistir nada (limpeza no finally): cria faturas de teste com
+// status_servico/status_produto REJEITADO e AUTORIZADO e verifica, para cada
+// uma, o veredito da MESMA função que o GATILHO 1 usa antes de lançar receita.
+// -----------------------------------------------------------------------------
+routerAdd('GET', '/backend/v1/contab/prova-guarda', function (e) {
+  var res = { ok: false, valido: false, casos: [] }
+  function passo(t) {
+    console.log('[PROVA_GUARDA] ' + t)
+  }
+  try {
+    // MESMA função inline do GATILHO 1 (caminho de produção na VM).
+    function notaAutorizadaDeVerdade(rec) {
+      var tipo = ''
+      try {
+        tipo = String(rec.getString('tipo') || 'servico').trim()
+      } catch (_) {}
+      var campoFiscal = tipo === 'produto' ? 'status_produto' : 'status_servico'
+      var valorCampo = ''
+      try {
+        valorCampo = String(rec.getString(campoFiscal) || '').trim()
+      } catch (_) {}
+      var stStatus = ''
+      try {
+        stStatus = String(rec.getString('status') || '').trim()
+      } catch (_) {}
+      var numProvedor = ''
+      try {
+        numProvedor = String(rec.getString('numero_provedor') || '')
+      } catch (_) {}
+      var autorizada = valorCampo === 'Autorizada' && stStatus !== 'Cancelada'
+      return {
+        autorizada: autorizada,
+        campo: campoFiscal,
+        detalhe:
+          campoFiscal +
+          '="' +
+          valorCampo +
+          '", status="' +
+          stStatus +
+          '", numero_provedor="' +
+          numProvedor +
+          '"',
+      }
+    }
+    var __fnGuarda = notaAutorizadaDeVerdade
+
+    var colInv = $app.findCollectionByNameOrId('invoices')
+    var cliId = ''
+    try {
+      cliId = $app.findFirstRecordByFilter('customers', 'id != ""').id
+    } catch (_) {}
+
+    var casos = [
+      {
+        nome: 'rejeitada (status_servico=Erro) — DEVE BLOQUEAR',
+        statusServico: 'Erro',
+        statusProduto: '',
+        esperaBloqueio: true,
+      },
+      {
+        nome: 'pendente (status_servico=Pendente) — DEVE BLOQUEAR',
+        statusServico: 'Pendente',
+        statusProduto: '',
+        esperaBloqueio: true,
+      },
+      {
+        nome: 'sem campo fiscal (vazio) — DEVE BLOQUEAR',
+        statusServico: '',
+        statusProduto: '',
+        esperaBloqueio: true,
+      },
+      {
+        nome: 'autorizada (status_servico=Autorizada) — DEVE PASSAR',
+        statusServico: 'Autorizada',
+        statusProduto: '',
+        esperaBloqueio: false,
+      },
+      {
+        nome: 'NF-e autorizada (status_produto=Autorizada) — DEVE PASSAR',
+        statusServico: '',
+        statusProduto: 'Autorizada',
+        tipo: 'produto',
+        esperaBloqueio: false,
+      },
+    ]
+
+    var criados = []
+    var cliId = ''
+    try {
+      cliId = $app.findFirstRecordByFilter('customers', 'id != ""').id
+    } catch (_) {}
+
+    for (var i = 0; i < casos.length; i++) {
+      var c = casos[i]
+      var inv = new Record(colInv)
+      inv.set('numero', 'PROVA-GUARDA-1192-' + (i + 1))
+      inv.set('cliente', cliId)
+      inv.set('tipo', c.tipo || 'servico')
+      inv.set('status', 'Emitida')
+      inv.set('valor', 350)
+      inv.set('provedor', 'focus_nfe')
+      inv.set('numero_provedor', 'PROVA-GUARDA-1192-' + (i + 1))
+      if (c.statusServico) inv.set('status_servico', c.statusServico)
+      if (c.statusProduto) inv.set('status_produto', c.statusProduto)
+      $app.save(inv)
+      criados.push(inv)
+
+      var veredito = __fnGuarda(inv)
+      var bloqueou = !(veredito && veredito.autorizada)
+      var ok = bloqueou === !!c.esperaBloqueio
+      res.casos.push({
+        caso: c.nome,
+        detalhe: veredito ? veredito.detalhe : '(sem veredito)',
+        bloqueou: bloqueou,
+        esperado_bloqueio: !!c.esperaBloqueio,
+        ok: ok,
+      })
+      passo(
+        (ok ? 'OK  ' : 'FALHOU ') +
+          '| ' +
+          c.nome +
+          ' → ' +
+          (veredito ? veredito.detalhe : '(sem veredito)') +
+          ' → ' +
+          (bloqueou ? 'BLOQUEADO' : 'LIBERADO'),
+      )
+    }
+
+    res.valido = res.casos.every(function (c) {
+      return c.ok
+    })
+    res.ok = true
+    passo('RESULTADO: valido=' + res.valido)
+  } catch (err) {
+    res.ok = false
+    res.erro = String(err)
+    console.error('[PROVA_GUARDA] erro: ' + err)
+  } finally {
+    try {
+      var provasInv = $app.findRecordsByFilter(
+        'invoices',
+        'numero ~ "PROVA-GUARDA-1192"',
+        '-created',
+        20,
+        0,
+      )
+      for (var p = 0; p < provasInv.length; p++) $app.delete(provasInv[p])
+    } catch (_) {}
+  }
   return e.json(200, res)
 })
