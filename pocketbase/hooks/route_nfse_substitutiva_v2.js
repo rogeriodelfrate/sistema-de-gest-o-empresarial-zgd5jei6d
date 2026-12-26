@@ -792,7 +792,41 @@ routerAdd(
           __cTribNacSubst.length +
           ')',
       )
-      if (!/^\d{6}$/.test(__cTribNacSubst.replace(/\./g, ''))) {
+      // EXCEÇÃO SALVADOR (v0.0.1198) — espelho EXATO do caminho manual
+      // (route_provider_emit.js, v0.0.1197): realidade provada no banco — a REC-0125
+      // foi AUTORIZADA por Salvador em 04/12 com lc116_codigo6 VAZIO + codigo_municipal
+      // presente (02798). Quando o município de prestação/incidência é Salvador
+      // (IBGE 2927408) e os itens da ORIGINAL têm codigo_municipal, o código vazio
+      // PASSA: cTribNac é OMITIDO do payload (padrão da REC-0125 autorizada).
+      // NUNCA derivado do grupo LC 116 nem preenchido automaticamente (NFS-047).
+      var __ssaMunOkSubst = parseInt(payload.codigo_municipio_prestacao, 10) === 2927408
+      var __ssaMunPresenteSubst = false
+      if (__ssaMunOkSubst) {
+        try {
+          for (var iMs = 0; iMs < itensOrig.length; iMs++) {
+            var __cmSubst = String(itensOrig[iMs].getString('codigo_municipal') || '').trim()
+            if (__cmSubst) {
+              __ssaMunPresenteSubst = true
+              break
+            }
+          }
+        } catch (errMunSubst) {
+          console.warn(
+            '[PROVA_E0312_SSA] (SUBSTITUTIVA) falha ao ler codigo_municipal dos itens: ' +
+              String(errMunSubst),
+          )
+        }
+      }
+      if (
+        __ssaMunOkSubst &&
+        __ssaMunPresenteSubst &&
+        !/^\d{6}$/.test(__cTribNacSubst.replace(/\./g, ''))
+      ) {
+        delete payload.codigo_tributacao_nacional_iss
+        console.log(
+          '[PROVA_E0312_SSA] (SUBSTITUTIVA) Salvador (IBGE 2927408) + codigo_municipal presente nos itens: cTribNac OMITIDO do payload (padrão da REC-0125 autorizada) — emissão LIBERADA pela guarda, sem derivação.',
+        )
+      } else if (!/^\d{6}$/.test(__cTribNacSubst.replace(/\./g, ''))) {
         var msgE0312Subst =
           'E0312 (GUARDA cTribNac, substitutiva): NFS-e Nacional BLOQUEADA antes do provedor — preencha lc116_codigo6 (6 dígitos OFICIAIS da tabela NFS-e Nacional) no cadastro do produto; derivado do grupo LC 116 é proibido (NFS-047). Candidatos visita técnica: 14.01.01, 14.02.01.'
         console.error('[PROVA_E0312] ' + msgE0312Subst)

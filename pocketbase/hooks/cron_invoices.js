@@ -5240,7 +5240,41 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             __cTribNacCron.length +
             ')',
         )
-        if (!/^\d{6}$/.test(__cTribNacCron.replace(/\./g, ''))) {
+        // EXCEÇÃO SALVADOR (v0.0.1197) — espelho EXATO do caminho manual
+        // (route_provider_emit.js, v0.0.1197): realidade provada no banco — a REC-0125
+        // foi AUTORIZADA por Salvador em 04/12 com lc116_codigo6 VAZIO + codigo_municipal
+        // presente (02798). Quando o município de prestação/incidência é Salvador
+        // (IBGE 2927408) e os itens da fatura têm codigo_municipal, o código vazio
+        // PASSA: cTribNac é OMITIDO do payload (padrão da REC-0125 autorizada).
+        // NUNCA derivado do grupo LC 116 nem preenchido automaticamente (NFS-047).
+        var __ssaMunOkCron = parseInt(payload.codigo_municipio_prestacao, 10) === 2927408
+        var __ssaMunPresenteCron = false
+        if (__ssaMunOkCron) {
+          try {
+            for (var iMc = 0; iMc < items.length; iMc++) {
+              var __cmCron = String(items[iMc].getString('codigo_municipal') || '').trim()
+              if (__cmCron) {
+                __ssaMunPresenteCron = true
+                break
+              }
+            }
+          } catch (errMunCron) {
+            console.warn(
+              '[PROVA_E0312_SSA] (CRON) falha ao ler codigo_municipal dos itens: ' +
+                String(errMunCron),
+            )
+          }
+        }
+        if (
+          __ssaMunOkCron &&
+          __ssaMunPresenteCron &&
+          !/^\d{6}$/.test(__cTribNacCron.replace(/\./g, ''))
+        ) {
+          delete payload.codigo_tributacao_nacional_iss
+          console.log(
+            '[PROVA_E0312_SSA] (CRON) Salvador (IBGE 2927408) + codigo_municipal presente nos itens: cTribNac OMITIDO do payload (padrão da REC-0125 autorizada) — emissão LIBERADA pela guarda, sem derivação.',
+          )
+        } else if (!/^\d{6}$/.test(__cTribNacCron.replace(/\./g, ''))) {
           var msgE0312Cron =
             'E0312 (GUARDA cTribNac, rotina): NFS-e Nacional BLOQUEADA antes do provedor — preencha lc116_codigo6 (6 dígitos OFICIAIS da tabela NFS-e Nacional) no cadastro do produto; derivado do grupo LC 116 é proibido (NFS-047). Candidatos visita técnica: 14.01.01, 14.02.01.'
           console.error('[PROVA_E0312] ' + msgE0312Cron)
@@ -10144,12 +10178,27 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         ? ''
         : samplePayload.codigo_tributacao_nacional_iss,
     ).trim()
+    // EXCEÇÃO SALVADOR (v0.0.1198) — espelho da guarda nova: em Salvador (IBGE 2927408)
+    // com codigo_municipal presente nos itens, cTribNac vazio é OMITIDO do payload
+    // (padrão da REC-0125 autorizada) — o vazio no XML é o padrão OFICIAL, não a
+    // rejeição 44:0 (aquela foi para FORA de Salvador, sem o padrão do município).
+    var __ssaMunOkSim =
+      parseInt(String(samplePayload.codigo_municipio_prestacao || ''), 10) === 2927408
+    if (__ssaMunOkSim && __cTribNacSim.length === 0) {
+      var __ssaCmSim =
+        itens.length > 0 ? String(itens[0].getString('codigo_municipal') || '').trim() : ''
+      if (__ssaCmSim.length > 0) {
+        console.log(
+          '[PROVA_E0312_SSA] (SIMULACAO) Salvador (IBGE 2927408) + codigo_municipal presente nos itens: cTribNac OMITIDO do payload de simulação (padrão da REC-0125 autorizada) — sem derivação.',
+        )
+      }
+    }
     console.log(
       '[PROVA_E0312] (SIMULACAO) cTribNac FINAL do payload de simulação: "' +
         __cTribNacSim +
         '" (tamanho=' +
         __cTribNacSim.length +
-        ') — vazio => elemento <cTribNac> AUSENTE no XML (rejeição 44:0 xDescServ, REC-171); oficial de 6 dígitos => NFS-045 OK',
+        ') — em Salvador com codigo_municipal presente: vazio é o PADRÃO OFICIAL (exceção v0.0.1197/1198, REC-0125 autorizada); fora de Salvador: vazio => rejeição 44:0 xDescServ (REC-171); oficial de 6 dígitos => NFS-045 OK',
     )
 
     // Avaliação canônica de retenção de ISS (LC 116 art. 6º §2º II c/c LC 123 art. 21 §4º)
