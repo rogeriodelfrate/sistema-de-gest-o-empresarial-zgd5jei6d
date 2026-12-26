@@ -704,6 +704,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
               : '',
             lc116: isServ ? (prod ? prod.getString('lc116') : '14.01') : '',
             cnae: isServ ? (prod ? prod.getString('cnae') : '') : '',
+            lc116_codigo6: isServ ? (prod ? prod.getString('lc116_codigo6') : '') : '',
           })
         }
 
@@ -2424,6 +2425,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
               : '',
             lc116: isServ ? (prod ? prod.getString('lc116') : '14.01') : '',
             cnae: isServ ? (prod ? prod.getString('cnae') : '') : '',
+            lc116_codigo6: isServ ? (prod ? prod.getString('lc116_codigo6') : '') : '',
           })
         }
 
@@ -4154,6 +4156,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               : '',
             lc116: isServ ? (prod ? prod.getString('lc116') : '14.01') : '',
             cnae: isServ ? (prod ? prod.getString('cnae') : '') : '',
+            lc116_codigo6: isServ ? (prod ? prod.getString('lc116_codigo6') : '') : '',
           })
         }
 
@@ -8018,6 +8021,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
               : '',
             lc116: isServ ? (prod ? prod.getString('lc116') : '14.01') : '',
             cnae: isServ ? (prod ? prod.getString('cnae') : '') : '',
+            lc116_codigo6: isServ ? (prod ? prod.getString('lc116_codigo6') : '') : '',
           })
         }
 

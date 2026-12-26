@@ -88,6 +88,7 @@ interface InvItemForm {
   codigo_municipal: string
   cnae: string
   lc116: string
+  lc116_codigo6: string
   aliquota_icms: number
   aliquota_ipi: number
 }
@@ -320,6 +321,7 @@ export default function InvoiceForm() {
               codigo_municipal: it.codigo_municipal || '',
               cnae: it.cnae || '',
               lc116: it.lc116 || '',
+              lc116_codigo6: it.lc116_codigo6 || '',
               aliquota_icms: it.aliquota_icms || 0,
               aliquota_ipi: it.aliquota_ipi || 0,
             })),
@@ -452,6 +454,7 @@ export default function InvoiceForm() {
               : '',
             cnae: isServico ? matchedProd?.cnae || '' : '',
             lc116: isServico ? matchedProd?.lc116 || '14.01' : '',
+            lc116_codigo6: isServico ? (matchedProd as any)?.lc116_codigo6 || '' : '',
             aliquota_icms: isServico ? 0 : matchedProd?.aliquota_icms || 0,
             aliquota_ipi: isServico ? 0 : matchedProd?.aliquota_ipi || 0,
           }
@@ -500,6 +503,7 @@ export default function InvoiceForm() {
           codigo_municipal: '',
           cnae: '',
           lc116: '14.01',
+          lc116_codigo6: '',
           aliquota_icms: 0,
           aliquota_ipi: 0,
         })
@@ -598,6 +602,7 @@ export default function InvoiceForm() {
         codigo_municipal: it.tipo === 'servico' ? it.codigo_municipal || '' : '',
         cnae: it.tipo === 'servico' ? it.cnae || '' : '',
         lc116: it.tipo === 'servico' ? it.lc116 || '14.01' : '',
+        lc116_codigo6: it.tipo === 'servico' ? it.lc116_codigo6 || '' : '',
         aliquota_icms: it.tipo === 'servico' ? 0 : it.aliquota_icms || 0,
         aliquota_ipi: it.tipo === 'servico' ? 0 : it.aliquota_ipi || 0,
       }))
@@ -671,6 +676,7 @@ export default function InvoiceForm() {
           codigo_municipal: it.tipo === 'servico' ? it.codigo_municipal || '' : '',
           cnae: it.tipo === 'servico' ? it.cnae || '' : '',
           lc116: it.tipo === 'servico' ? it.lc116 || '14.01' : '',
+          lc116_codigo6: it.tipo === 'servico' ? it.lc116_codigo6 || '' : '',
           aliquota_icms: it.tipo === 'servico' ? 0 : it.aliquota_icms || 0,
           aliquota_ipi: it.tipo === 'servico' ? 0 : it.aliquota_ipi || 0,
         }))
@@ -722,6 +728,7 @@ export default function InvoiceForm() {
           : '',
         cnae: isServ ? p.cnae || '' : '',
         lc116: isServ ? p.lc116 || '14.01' : '',
+        lc116_codigo6: isServ ? (p as any).lc116_codigo6 || '' : '',
         aliquota_icms: isServ ? 0 : p.aliquota_icms || 0,
         aliquota_ipi: isServ ? 0 : p.aliquota_ipi || 0,
       },
@@ -1243,6 +1250,7 @@ export default function InvoiceForm() {
           codigo_municipal: isSrv ? sanitizeText(it.codigo_municipal) : null,
           cnae: isSrv ? sanitizeText(it.cnae) : null,
           lc116: isSrv ? sanitizeText(it.lc116) : null,
+          lc116_codigo6: isSrv ? sanitizeText(it.lc116_codigo6 || '') : null,
           aliquota_icms: isSrv
             ? null
             : it.aliquota_icms !== undefined

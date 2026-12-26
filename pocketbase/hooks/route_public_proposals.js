@@ -1881,7 +1881,15 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
                 ? qIt.getString('lc116') || (prodRecIt ? prodRecIt.getString('lc116') || '' : '')
                 : '',
             )
-            novoItem.set('lc116_codigo6', isSrvIt ? qIt.getString('lc116_codigo6') || '' : '')
+            // Snapshot fiscal (E0312): cTribNac vem do item do orçamento e, se
+            // vazio, do CADASTRO do produto (código oficial de 6 dígitos).
+            novoItem.set(
+              'lc116_codigo6',
+              isSrvIt
+                ? qIt.getString('lc116_codigo6') ||
+                    (prodRecIt ? prodRecIt.getString('lc116_codigo6') || '' : '')
+                : '',
+            )
             app.save(novoItem)
           }
           console.log(

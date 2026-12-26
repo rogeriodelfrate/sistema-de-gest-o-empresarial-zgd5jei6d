@@ -545,6 +545,7 @@ export async function extractOsBillableItems(
         codigo_municipal: '',
         cnae: '',
         lc116: '14.01',
+        lc116_codigo6: '',
         aliquota_icms: 0,
         aliquota_ipi: 0,
         origemFonte: 'descricao_os',
