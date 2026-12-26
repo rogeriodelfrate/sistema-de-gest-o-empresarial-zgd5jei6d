@@ -826,9 +826,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   }
 
   // Helper canônico de resolução de CFOP por item e operação
+  // PADRÃO PROVADO: require INLINE com template literal; globalThis só fallback.
   function getCfopForItem(rawCfop, isInter, tipoContr) {
-    if (typeof globalThis.__resolveCfopForOperation === 'function') {
-      return globalThis.__resolveCfopForOperation({
+    var libCfopEmit = null
+    try {
+      libCfopEmit = require(`${__hooks}/fiscal_cfop_resolver.js`)
+      console.log(
+        '[LIB_CARREGADA] fiscal_cfop_resolver.js (route_provider_emit) | via require inline',
+      )
+    } catch (errReqCfopEmit) {}
+    if (!libCfopEmit && typeof globalThis !== 'undefined' && globalThis.__resolveCfopForOperation) {
+      libCfopEmit = { resolveCfopForOperation: globalThis.__resolveCfopForOperation }
+    }
+    if (libCfopEmit && typeof libCfopEmit.resolveCfopForOperation === 'function') {
+      return libCfopEmit.resolveCfopForOperation({
         cfopBase: rawCfop,
         isInterestadual: isInter,
         tipoContribuinte: tipoContr,
@@ -1126,8 +1137,18 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // os checks de valores/itens (checks 1/3/4) com os dados EXATOS da nota pronta.
     // Se problemas não vazios ⇒ HTTP 400 com a lista em português e NADA transmitido.
     // =========================================================================
+    // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185): require INLINE com template
+    // literal no callback; globalThis só como fallback.
+    var __pfLibEntrada = null
+    try {
+      __pfLibEntrada = require(`${__hooks}/lib_pre_flight_check.js`)
+    } catch (errReqPfEntrada) {}
+    if (!__pfLibEntrada && typeof globalThis !== 'undefined' && globalThis.__preFlightEmissao) {
+      __pfLibEntrada = { preFlightEmissao: globalThis.__preFlightEmissao }
+    }
     var __pfResultEntrada = null
-    if (typeof globalThis.__preFlightEmissao === 'function') {
+    if (__pfLibEntrada && typeof __pfLibEntrada.preFlightEmissao === 'function') {
+      console.log('[LIB_CARREGADA] lib_pre_flight_check.js | manual entrada | via require inline')
       var __pfEmitenteCtx = {
         cnpj: fs.getString('empresa_cnpj') || (cs ? cs.getString('cnpj') : ''),
         ambiente: ambiente,
@@ -1150,7 +1171,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           __pfTipoContribPre = 'nao_contribuinte'
         }
       }
-      var __pfProbsEntrada = globalThis.__preFlightEmissao({
+      var __pfProbsEntrada = __pfLibEntrada.preFlightEmissao({
         tipoNota: 'nfse',
         rota: 'route_provider_emit/entrada',
         faturaNumero: invoice.getString('numero'),
@@ -1181,7 +1202,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         })
       }
     } else {
-      console.warn('[PRE_FLIGHT] lib não carregada nesta VM — pre-flight de entrada ignorado')
+      console.warn('[PRE_FLIGHT] lib indisponível nesta VM — pre-flight de entrada ignorado')
     }
 
     // =========================================================================
@@ -2094,8 +2115,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
 
     // CERBERA — checks 1/3/4 por NOTA (dados exatos do fluxo): NF-e de produtos
-    if (vaiEmitirProdutos && typeof globalThis.__preFlightEmissao === 'function') {
-      var __pfResNfe = globalThis.__preFlightEmissao({
+    // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185): require INLINE com template
+    // literal no callback; globalThis só como fallback.
+    var __pfLibNfe = null
+    if (vaiEmitirProdutos) {
+      try {
+        __pfLibNfe = require(`${__hooks}/lib_pre_flight_check.js`)
+      } catch (errReqPfNfe) {}
+      if (!__pfLibNfe && typeof globalThis !== 'undefined' && globalThis.__preFlightEmissao) {
+        __pfLibNfe = { preFlightEmissao: globalThis.__preFlightEmissao }
+      }
+    }
+    if (vaiEmitirProdutos && __pfLibNfe && typeof __pfLibNfe.preFlightEmissao === 'function') {
+      console.log('[LIB_CARREGADA] lib_pre_flight_check.js | manual NF-e | via require inline')
+      var __pfResNfe = __pfLibNfe.preFlightEmissao({
         tipoNota: 'nfe',
         rota: 'route_provider_emit/transmissao-nfe',
         faturaNumero: invoice.getString('numero'),
@@ -2133,8 +2166,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
     }
     // CERBERA — checks 1/3/4 por NOTA: NFS-e de serviços (grupos do rateio LC 116)
-    if (vaiEmitirServicos && typeof globalThis.__preFlightEmissao === 'function') {
-      var __pfResNfse = globalThis.__preFlightEmissao({
+    // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185): require INLINE com template
+    // literal no callback; globalThis só como fallback.
+    var __pfLibNfse = null
+    if (vaiEmitirServicos) {
+      try {
+        __pfLibNfse = require(`${__hooks}/lib_pre_flight_check.js`)
+      } catch (errReqPfNfse) {}
+      if (!__pfLibNfse && typeof globalThis !== 'undefined' && globalThis.__preFlightEmissao) {
+        __pfLibNfse = { preFlightEmissao: globalThis.__preFlightEmissao }
+      }
+    }
+    if (vaiEmitirServicos && __pfLibNfse && typeof __pfLibNfse.preFlightEmissao === 'function') {
+      console.log('[LIB_CARREGADA] lib_pre_flight_check.js | manual NFS-e | via require inline')
+      var __pfResNfse = __pfLibNfse.preFlightEmissao({
         tipoNota: 'nfse',
         rota: 'route_provider_emit/transmissao-nfse',
         faturaNumero: invoice.getString('numero'),
@@ -4039,18 +4084,36 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // 1 = Operação interna (mesma UF)
       // 2 = Operação interestadual (UFs distintas)
       // 3 = Operação com exterior
-      const localDestinoCalculado = globalThis.__resolveLocalDestino
-        ? globalThis.__resolveLocalDestino(ufEmitente, ufDestinatario)
-        : isInterestadual
-          ? 2
-          : 1
+      // PADRÃO PROVADO: require INLINE com template literal; globalThis só fallback.
+      var libCfopManual = null
+      try {
+        libCfopManual = require(`${__hooks}/fiscal_cfop_resolver.js`)
+      } catch (errReqCfopManual) {}
+      if (!libCfopManual && typeof globalThis !== 'undefined' && globalThis.__resolveLocalDestino) {
+        libCfopManual = {
+          resolveLocalDestino: globalThis.__resolveLocalDestino,
+          validateCfopIdDestConsistency: globalThis.__validateCfopIdDestConsistency,
+        }
+      }
+      if (libCfopManual && typeof libCfopManual.resolveLocalDestino === 'function') {
+        console.log(
+          '[LIB_CARREGADA] fiscal_cfop_resolver.js (route_provider_emit/manual NF-e) | via require inline',
+        )
+      }
+      const localDestinoCalculado =
+        libCfopManual && typeof libCfopManual.resolveLocalDestino === 'function'
+          ? libCfopManual.resolveLocalDestino(ufEmitente, ufDestinatario)
+          : isInterestadual
+            ? 2
+            : 1
 
       // Validação defensiva de consistência CFOP x idDest antes de montar payload
       for (let chkI = 0; chkI < itemsNfe.length; chkI++) {
         const itemChk = itemsNfe[chkI]
-        const errConsist = globalThis.__validateCfopIdDestConsistency
-          ? globalThis.__validateCfopIdDestConsistency(itemChk.cfop, localDestinoCalculado)
-          : null
+        const errConsist =
+          libCfopManual && typeof libCfopManual.validateCfopIdDestConsistency === 'function'
+            ? libCfopManual.validateCfopIdDestConsistency(itemChk.cfop, localDestinoCalculado)
+            : null
         if (errConsist) {
           registrarFalhaFatura(invoice, 'Consistência CFOP/idDest', errConsist, true)
           throw new Error(errConsist)

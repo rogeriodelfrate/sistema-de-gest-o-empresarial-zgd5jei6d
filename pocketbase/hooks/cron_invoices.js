@@ -5193,8 +5193,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // (itens, soma = total, tomador doc/endereço) sobre o payload FINAL da
         // NFS-e Nacional — ANTES de qualquer transmissão ao Focus. Bloqueia só
         // esta fatura (return; o laço de contratos do cron segue o próximo).
-        if (typeof globalThis.__preFlightEmissao === 'function') {
-          var pfResCron = globalThis.__preFlightEmissao({
+        // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185): require INLINE com template
+        // literal no callback; globalThis só como fallback.
+        var __pfCron = null
+        try {
+          __pfCron = require(`${__hooks}/lib_pre_flight_check.js`)
+        } catch (errReqPfCron) {}
+        if (!__pfCron && typeof globalThis !== 'undefined' && globalThis.__preFlightEmissao) {
+          __pfCron = { preFlightEmissao: globalThis.__preFlightEmissao }
+        }
+        if (__pfCron && typeof __pfCron.preFlightEmissao === 'function') {
+          console.log('[LIB_CARREGADA] lib_pre_flight_check.js | cron NFS-e | via require inline')
+          var pfResCron = __pfCron.preFlightEmissao({
             tipoNota: 'nfse',
             rota: 'cron_invoices/transmissao-nfse',
             faturaNumero: invoice.getString('numero'),
@@ -5255,9 +5265,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             }
           }
         } else {
-          console.warn(
-            '[PRE_FLIGHT] lib não carregada nesta VM — pre-flight NFS-e do cron ignorado',
-          )
+          console.warn('[PRE_FLIGHT] lib indisponível nesta VM — pre-flight NFS-e do cron ignorado')
         }
 
         // GUARDA [PROVA_NUMERACAO] (v0.0.598) — RENUMERAÇÃO AUTOMÁTICA (não aborta mais):
@@ -5760,9 +5768,19 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         ]
 
         // Rateio canônico de frete da fatura recorrente nos itens da NF-e (NT 2013/005 / Rejeição 535)
+        // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185): require INLINE com template
+        // literal no callback; globalThis só como fallback.
         const freteTotalCron = Number(invoice.getFloat('valor_frete')) || 0
-        const libRateioCron =
-          (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
+        var libRateioCron = null
+        try {
+          libRateioCron = require(`${__hooks}/lib_rateio_frete.js`)
+        } catch (errReqRateioCron) {}
+        if (!libRateioCron && typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) {
+          libRateioCron = globalThis.__libRateioFrete
+        }
+        if (libRateioCron && typeof libRateioCron.ratearFreteItensNfe === 'function') {
+          console.log('[LIB_CARREGADA] lib_rateio_frete.js (cron_invoices) | via require inline')
+        }
 
         const ratearFreteCronLocal =
           libRateioCron && typeof libRateioCron.ratearFreteItensNfe === 'function'
@@ -5892,10 +5910,27 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             faturaLocacao === true ||
             invoice.getBool('invoice_tipo_locacao') === true
           let itemCfop = it.cfop
+          // PADRÃO PROVADO: require INLINE com template literal; globalThis só fallback.
+          var libCfopCron = null
+          try {
+            libCfopCron = require(`${__hooks}/fiscal_cfop_resolver.js`)
+          } catch (errReqCfopCron) {}
+          if (
+            !libCfopCron &&
+            typeof globalThis !== 'undefined' &&
+            globalThis.__resolveCfopForOperation
+          ) {
+            libCfopCron = { resolveCfopForOperation: globalThis.__resolveCfopForOperation }
+          }
+          if (libCfopCron && typeof libCfopCron.resolveCfopForOperation === 'function') {
+            console.log(
+              '[LIB_CARREGADA] fiscal_cfop_resolver.js (cron_invoices) | via require inline',
+            )
+          }
           if (ehItemLocacaoCron) {
             itemCfop = isInterCron ? '6949' : '5949'
-          } else if (typeof globalThis.__resolveCfopForOperation === 'function') {
-            itemCfop = globalThis.__resolveCfopForOperation({
+          } else if (libCfopCron && typeof libCfopCron.resolveCfopForOperation === 'function') {
+            itemCfop = libCfopCron.resolveCfopForOperation({
               cfopBase: itemCfop,
               isInterestadual: isInterCron,
               tipoContribuinte: tipoContrCron,
@@ -5999,7 +6034,17 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // pelo chamador; cron segue o próximo contrato). Posição corrigida nesta
         // rodada: o gate ficava ANTES da declaração de freteTotalCron (TDZ →
         // ReferenceError em toda emissão NF-e do cron — v0.0.933 não emitia nada).
-        if (typeof globalThis.__preFlightEmissao === 'function') {
+        // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185): require INLINE com template
+        // literal no callback; globalThis só como fallback.
+        var __pfNfeCron = null
+        try {
+          __pfNfeCron = require(`${__hooks}/lib_pre_flight_check.js`)
+        } catch (errReqPfNfeCron) {}
+        if (!__pfNfeCron && typeof globalThis !== 'undefined' && globalThis.__preFlightEmissao) {
+          __pfNfeCron = { preFlightEmissao: globalThis.__preFlightEmissao }
+        }
+        if (__pfNfeCron && typeof __pfNfeCron.preFlightEmissao === 'function') {
+          console.log('[LIB_CARREGADA] lib_pre_flight_check.js | cron NF-e | via require inline')
           var itensNfePreFlightCron = []
           for (let idxPfNfe = 0; idxPfNfe < itemsNfe.length; idxPfNfe++) {
             const itPfNfe = itemsNfe[idxPfNfe]
@@ -6013,7 +6058,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               valor_frete: itPfNfe.valor_frete || 0,
             })
           }
-          var pfResNfeCron = globalThis.__preFlightEmissao({
+          var pfResNfeCron = __pfNfeCron.preFlightEmissao({
             tipoNota: 'nfe',
             rota: 'cron_invoices/transmissao-nfe',
             faturaNumero: invoice.getString('numero'),
@@ -6070,14 +6115,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             }
           }
         } else {
-          console.warn('[PRE_FLIGHT] lib não carregada nesta VM — pre-flight NF-e do cron ignorado')
+          console.warn('[PRE_FLIGHT] lib indisponível nesta VM — pre-flight NF-e do cron ignorado')
         }
 
-        const localDestinoCron = globalThis.__resolveLocalDestino
-          ? globalThis.__resolveLocalDestino(ufEmitCron, ufDestCron)
-          : isInterCron
-            ? 2
-            : 1
+        const localDestinoCron =
+          libCfopCron && typeof libCfopCron.resolveLocalDestino === 'function'
+            ? libCfopCron.resolveLocalDestino(ufEmitCron, ufDestCron)
+            : isInterCron
+              ? 2
+              : 1
 
         // PROVA DHEMI + GUARDA (cron NF-e — v0.0.1181): data vem da FONTE ÚNICA
         // lib_data_brasilia.js (getIsoDateTimeSp) + guarda drift ±2 min ANTES do
@@ -10335,7 +10381,18 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
 
     // Rateio canônico de frete da simulação (NT 2013/005)
-    const libRateioSim = (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
+    // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185): require INLINE com template
+    // literal no callback; globalThis só como fallback.
+    var libRateioSim = null
+    try {
+      libRateioSim = require(`${__hooks}/lib_rateio_frete.js`)
+    } catch (errReqRateioSim) {}
+    if (!libRateioSim && typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) {
+      libRateioSim = globalThis.__libRateioFrete
+    }
+    if (libRateioSim && typeof libRateioSim.ratearFreteItensNfe === 'function') {
+      console.log('[LIB_CARREGADA] lib_rateio_frete.js (cron_invoices/sim) | via require inline')
+    }
     let rateioSimulacaoItens = []
     let coerenciaRateioSim = {
       valido: true,
@@ -10509,7 +10566,18 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-frete-payload', (e) => {
       return raw
     }
   }
-  const libRateio = (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
+  // PADRÃO PROVADO (v0.0.942/v0.0.1182/v0.0.1185): require INLINE com template
+  // literal no callback; globalThis só como fallback.
+  var libRateio = null
+  try {
+    libRateio = require(`${__hooks}/lib_rateio_frete.js`)
+  } catch (errReqRateioProva) {}
+  if (!libRateio && typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) {
+    libRateio = globalThis.__libRateioFrete
+  }
+  if (libRateio && typeof libRateio.ratearFreteItensNfe === 'function') {
+    console.log('[LIB_CARREGADA] lib_rateio_frete.js (cron_invoices/prova) | via require inline')
+  }
   try {
     const invIdParam = e.requestInfo().query.invoice_id
     let invoice = null

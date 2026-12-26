@@ -7,16 +7,18 @@
 // NADA é transmitido ao provedor (Focus NFe). Não altera numeração, rateio,
 // retry nem a lógica de transmissão — é um GATE antes do envio.
 //
-// MECANISMO DE CARGA (mesmo precedente de lib_fiscal_guards/lib_nfse_nacional):
-// o módulo publica globalThis.__preFlightEmissao no TOP-LEVEL; o loader do
-// Skip Cloud executa os top-levels das libs no mesmo escopo das VMs de
-// execução. Dentro dos callbacks, acessar via globalThis.__preFlightEmissao
-// com guarda typeof (função/const top-level é INVISÍVEL dentro do callback
-// na JSVM — prova v0.0.585).
+// MECANISMO DE CARGA (v0.0.1185 — correção estrutural da varredura completa):
+// globalThis sozinho NUNCA carrega na VM do callback (top-level de lib que
+// ninguém exige não roda neste escopo — prova v0.0.585 e v0.0.1182: os 5 pontos
+// de consumo rodavam com "[PRE_FLIGHT] lib não carregada nesta VM — ignorado").
+// O ÚNICO formato provado (v0.0.942/v0.0.1182) é o consumidor fazer
+// require(`${__hooks}/lib_pre_flight_check.js`) INLINE dentro do callback —
+// então a lib EXPORTA por module.exports (chaves preFlightEmissao/validaCpf/
+// validaCnpj) e mantém globalThis como fallback.
 //
 // JSVM: só concatenação de strings e literais — SEM spread em object literal,
-// SEM template literal, SEM declaração além do export global.
-globalThis.__preFlightEmissao = function (ctx) {
+// SEM template literal no corpo da rotina.
+var __preFlightEmissao = function (ctx) {
   var problemas = []
   var log = []
 
@@ -142,7 +144,7 @@ globalThis.__preFlightEmissao = function (ctx) {
     }
     var docTom = soDigitos(tomador.documento)
     if (docTom.length === 11) {
-      if (!__pfValidaCpf(docTom)) {
+      if (!__pfValidaCpfIIFE(docTom)) {
         pfProblema(
           rotulo +
             ': CPF do tomador "' +
@@ -153,7 +155,7 @@ globalThis.__preFlightEmissao = function (ctx) {
         pfLog('CHECK 2 OK | CPF do tomador válido')
       }
     } else if (docTom.length === 14) {
-      if (!__pfValidaCnpj(docTom)) {
+      if (!__pfValidaCpfIIFE.cnpj(docTom)) {
         pfProblema(
           rotulo +
             ': CNPJ do tomador "' +
@@ -374,7 +376,7 @@ globalThis.__preFlightEmissao = function (ctx) {
     pfProblema(rotulo + ': configuração fiscal do emitente (fiscal_settings) não encontrada.')
   } else {
     var cnpjEm = soDigitos(emitente.cnpj)
-    if (cnpjEm.length !== 14 || !__pfValidaCnpj(cnpjEm)) {
+    if (cnpjEm.length !== 14 || !__pfValidaCpfIIFE.cnpj(cnpjEm)) {
       pfProblema(
         rotulo +
           ': CNPJ do EMITENTE inválido ou ausente em Configurações > Fiscal ("' +
@@ -478,8 +480,9 @@ globalThis.__preFlightEmissao = function (ctx) {
   return { ok: problemas.length === 0, problemas: problemas, log: log }
 }
 
-// Validadores de dígito verificador (CPF/CNPJ) — usados pelos checks 2 e 6.
-globalThis.__pfValidaCpf = function (cpf) {
+// Validadores de dígito verificador (CPF/CNPJ) — definidos na IIFE antes da
+// função principal (hoisting var) e publicados em globalThis como fallback.
+var __pfValidaCpfIIFE = function (cpf) {
   var c = String(cpf || '').replace(/\D/g, '')
   if (c.length !== 11) return false
   if (
@@ -536,3 +539,44 @@ globalThis.__pfValidaCnpj = function (cnpj) {
   if (dv2 !== parseInt(c.charAt(13), 10)) return false
   return true
 }
+__pfValidaCpfIIFE.cnpj = function (cnpj) {
+  var c = String(cnpj || '').replace(/\D/g, '')
+  if (c.length !== 14) return false
+  var todosIguais = true
+  for (var t = 1; t < 14; t++) {
+    if (c.charAt(t) !== c.charAt(0)) {
+      todosIguais = false
+      break
+    }
+  }
+  if (todosIguais) return false
+  var calc = function (base, pesosLen) {
+    var soma = 0
+    var pos = pesosLen - 7
+    for (var i = 0; i < base.length; i++) {
+      soma += parseInt(base.charAt(i), 10) * pos
+      pos--
+      if (pos < 2) pos = 9
+    }
+    var resto = soma % 11
+    return resto < 2 ? 0 : 11 - resto
+  }
+  var dv1 = calc(c.substring(0, 12), 5)
+  if (dv1 !== parseInt(c.charAt(12), 10)) return false
+  var dv2 = calc(c.substring(0, 13), 6)
+  if (dv2 !== parseInt(c.charAt(13), 10)) return false
+  return true
+}
+__pfValidaCpfIIFE.cpf = __pfValidaCpfIIFE
+
+// Exportação (formato provado v0.0.942/v0.0.1182): require inline no callback
+// do consumidor + module.exports aqui; globalThis segue como fallback.
+module.exports = {
+  preFlightEmissao: __preFlightEmissao,
+  validaCpf: __pfValidaCpfIIFE.cpf,
+  validaCnpj: __pfValidaCpfIIFE.cnpj,
+}
+globalThis.__preFlightEmissao = __preFlightEmissao
+globalThis.__pfValidaCpf = __pfValidaCpfIIFE.cpf
+globalThis.__pfValidaCnpj = __pfValidaCpfIIFE.cnpj
+console.log('[LIB_CARREGADA] lib_pre_flight_check.js | ' + String(__hooks || ''))

@@ -700,13 +700,30 @@ routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
         (cliente.getString('inscricao_estadual') ? 'contribuinte' : 'nao_contribuinte')
       : 'nao_contribuinte'
 
+    // PADRÃO PROVADO: require INLINE com template literal; globalThis só fallback.
+    var libCfopConsultar = null
+    try {
+      libCfopConsultar = require(`${__hooks}/fiscal_cfop_resolver.js`)
+    } catch (errReqCfopConsultar) {}
+    if (
+      !libCfopConsultar &&
+      typeof globalThis !== 'undefined' &&
+      globalThis.__resolveCfopForOperation
+    ) {
+      libCfopConsultar = { resolveCfopForOperation: globalThis.__resolveCfopForOperation }
+    }
+    if (libCfopConsultar && typeof libCfopConsultar.resolveCfopForOperation === 'function') {
+      console.log(
+        '[LIB_CARREGADA] fiscal_cfop_resolver.js (route_nfe_consultar) | via require inline',
+      )
+    }
     const itensNfe = itensTarget.map((it, idx) => {
       const vUnit = it.getFloat('valor_unitario') || 0
       const q = it.getFloat('quantidade') || 1
       const vTot = it.getFloat('valor_total') || vUnit * q
       let cfopItem = cleanDigits(it.getString('cfop'))
-      if (typeof globalThis.__resolveCfopForOperation === 'function') {
-        cfopItem = globalThis.__resolveCfopForOperation({
+      if (libCfopConsultar && typeof libCfopConsultar.resolveCfopForOperation === 'function') {
+        cfopItem = libCfopConsultar.resolveCfopForOperation({
           cfopBase: cfopItem,
           isInterestadual: isInterNfe,
           tipoContribuinte: tipoContrNfe,
@@ -741,11 +758,12 @@ routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
     const ufDestConsultar = cliente
       ? (cliente.getString('uf') || 'SP').trim().substring(0, 2).toUpperCase()
       : 'SP'
-    const localDestinoConsultar = globalThis.__resolveLocalDestino
-      ? globalThis.__resolveLocalDestino('SP', ufDestConsultar)
-      : ufDestConsultar && ufDestConsultar !== 'SP'
-        ? 2
-        : 1
+    const localDestinoConsultar =
+      libCfopConsultar && typeof libCfopConsultar.resolveLocalDestino === 'function'
+        ? libCfopConsultar.resolveLocalDestino('SP', ufDestConsultar)
+        : ufDestConsultar && ufDestConsultar !== 'SP'
+          ? 2
+          : 1
 
     const payloadFocus = {
       natureza_operacao: 'VENDA DE MERCADORIAS',
