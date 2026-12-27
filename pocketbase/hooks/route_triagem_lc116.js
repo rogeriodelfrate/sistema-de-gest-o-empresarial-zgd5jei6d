@@ -5,26 +5,27 @@
 // para o usuário preencher a coluna codigo_nacional_6 e devolver.
 //
 // LEITURA PURA: nenhuma collection é alterada, nenhuma migration, nenhum hook
-// de emissão é tocado. Método GET apenas. Formato: CSV (separador ";", padrão
-// do Excel em português) com BOM UTF-8 — abre direto em colunas separadas no
-// Excel pt-BR, LibreOffice e Google Sheets.
+// de emissão é tocado. Método GET apenas.
 //
-// Como CSV não tem múltiplas abas, o arquivo é escolhido por query param:
-//   ?aba=preencher   (padrão quando vazio) — serviços ATIVOS com
-//                     lc116_codigo6 vazio/ausente (coluna codigo_nacional_6
-//                     sai VAZIA; nada é sugerido nem derivado — NFS-047).
-//   ?aba=preenchidos — serviços ATIVOS que JÁ têm lc116_codigo6 válido
-//                     (formato dd.dd.dd), com o código atual.
-//   ?aba=anomalias   — valores com formato incorreto encontrados ao vivo:
-//                     lc116_codigo6 corrompido (ex.: "14.0614.06") e
-//                     codigo_emissao fora do formato dd.dd.
+// Formato escolhido por query param ?fmt= (padrão: csv — comportamento
+// anterior preservado; nada muda para quem já usa o download):
+//   fmt=lista — páginas compactas (offset/limite, máx 100) da lista
+//               "preencher": codigo|lc116|codigo_municipal|cnae|nome.
+//   fmt=json — devolve TODOS os serviços ativos sem lc116_codigo6 como JSON
+//              (usado pela triagem no chat; nada é sugerido nem derivado,
+//              NFS-047). A página de 200 registros da API não comporta a
+//              lista inteira; esta rota lê ao vivo, paginada de 200, e
+//              devolve só os campos da triagem.
+//   fmt=csv  — comportamento anterior: CSV ";" com BOM UTF-8 por aba.
 //
-// Nome do arquivo inclui a aba, ex.: triagem-lc116-preencher.csv.
+// Abas (só para fmt=csv): preencher | preenchidos | anomalias.
 // ============================================================================
 
 routerAdd('GET', '/backend/v1/fiscal/triagem-lc116-codigos', (e) => {
   try {
     var info = e.requestInfo()
+    var fmt = String(info.query.fmt || 'csv').toLowerCase()
+    if (fmt !== 'json' && fmt !== 'csv' && fmt !== 'lista') fmt = 'csv'
     var abaPedida = String(info.query.aba || 'preencher').toLowerCase()
     if (abaPedida !== 'preencher' && abaPedida !== 'preenchidos' && abaPedida !== 'anomalias') {
       abaPedida = 'preencher'
@@ -110,9 +111,127 @@ routerAdd('GET', '/backend/v1/fiscal/triagem-lc116-codigos', (e) => {
         preenchidos.length +
         ' | anomalias=' +
         anomalias.length +
+        ' | fmt=' +
+        fmt +
         ' | aba=' +
         abaPedida,
     )
+
+    if (fmt === 'lista') {
+      // Página compacta da lista "preencher" (triagem no chat): uma linha por
+      // serviço, codigo|lc116|codigo_municipal|cnae|nome. Leitura pura.
+      var off = parseInt(String(info.query.offset || '0'), 10)
+      if (!off || off < 0) off = 0
+      var lim = parseInt(String(info.query.limite || '100'), 10)
+      if (!lim || lim < 1 || lim > 100) lim = 100
+      var linhas = []
+      for (var s = off; s < preencher.length && s < off + lim; s++) {
+        var it = preencher[s]
+        linhas.push(
+          it.codigo + '|' + it.lc116 + '|' + it.codigo_municipal + '|' + it.cnae + '|' + it.nome,
+        )
+      }
+      console.log(
+        '[TRIAGEM_LC116] lista: devolvidos=' +
+          linhas.length +
+          ' offset=' +
+          off +
+          ' total=' +
+          preencher.length,
+      )
+      return e.json(200, {
+        ok: true,
+        total: preencher.length,
+        offset: off,
+        devolvidos: linhas.length,
+        linhas: linhas,
+      })
+    }
+
+    if (fmt === 'json') {
+      // Agrupamento por tupla fiscal idêntica (lc116 + codigo_municipal +
+      // cnae), ordem estável por código do serviço. Casos com lc116 ou
+      // codigo_municipal vazios vão para o grupo "sem grupo". Nada é
+      // sugerido nem derivado (NFS-047): só o que existe no cadastro.
+      var grupos = {}
+      var ordemGrupos = []
+      var semGrupo = []
+      for (var g = 0; g < preencher.length; g++) {
+        var srv = preencher[g]
+        if (srv.lc116 === '' || srv.codigo_municipal === '') {
+          semGrupo.push(srv)
+          continue
+        }
+        var chave = srv.lc116 + '|' + srv.codigo_municipal + '|' + srv.cnae
+        if (!grupos[chave]) {
+          grupos[chave] = []
+          ordemGrupos.push(chave)
+        }
+        grupos[chave].push(srv)
+      }
+      // Grupos grandes primeiro, depois em ordem de chave — estável.
+      ordemGrupos.sort(function (a, b) {
+        var d = grupos[b].length - grupos[a].length
+        if (d !== 0) return d
+        return a < b ? -1 : a > b ? 1 : 0
+      })
+      var gruposOut = []
+      for (var h = 0; h < ordemGrupos.length; h++) {
+        var k = ordemGrupos[h]
+        var partes = k.split('|')
+        var membros = grupos[k]
+        var itens = []
+        for (var m = 0; m < membros.length; m++) {
+          itens.push({
+            codigo: membros[m].codigo,
+            nome: membros[m].nome,
+          })
+        }
+        gruposOut.push({
+          lc116: partes[0],
+          codigo_municipal: partes[1],
+          cnae: partes[2],
+          total: itens.length,
+          itens: itens,
+        })
+      }
+      var semGrupoOut = []
+      for (var sg = 0; sg < semGrupo.length; sg++) {
+        var item = semGrupo[sg]
+        var vazio = []
+        if (item.lc116 === '') vazio.push('lc116')
+        if (item.codigo_municipal === '') vazio.push('codigo_municipal')
+        if (item.cnae === '') vazio.push('cnae')
+        semGrupoOut.push({
+          codigo: item.codigo,
+          nome: item.nome,
+          lc116: item.lc116,
+          codigo_municipal: item.codigo_municipal,
+          cnae: item.cnae,
+          vazios: vazio.join(', '),
+        })
+      }
+      console.log(
+        '[TRIAGEM_LC116] json: grupos=' +
+          gruposOut.length +
+          ' semGrupo=' +
+          semGrupoOut.length +
+          ' somaGrupos=' +
+          (preencher.length - semGrupoOut.length),
+      )
+      return e.json(200, {
+        ok: true,
+        total_servicos_ativos: servicos.length,
+        total_preencher: preencher.length,
+        total_preenchidos: preenchidos.length,
+        total_anomalias: anomalias.length,
+        total_grupos: gruposOut.length,
+        total_sem_grupo: semGrupoOut.length,
+        grupos: gruposOut,
+        sem_grupo: semGrupoOut,
+        leitura_pura: true,
+      })
+    }
 
     // ------------------------------------------------------------------
     // 2. Monta o CSV da aba pedida (separador ";", BOM UTF-8)
