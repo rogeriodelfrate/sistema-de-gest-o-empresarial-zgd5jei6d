@@ -1538,7 +1538,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // GUARDA nao_faturavel (v0.0.1203): produto marcado nao_faturavel=true
         // (ex. SVC-0410) NUNCA vira item de NFS-e/NF-e — pulado aqui, na via 1
         // (itens da própria fatura).
-        if (prodRecord && prodRecord.getBool('nao_faturavel') === true) continue
+        if (prodRecord && prodRecord.getBool('nao_faturavel') === true) {
+          console.warn(
+            '[route_provider_emit][nao_faturavel][via-1] Item "' +
+              (it.getString('nome_item') || it.id) +
+              '" pulado — produto ' +
+              (prodRecord.getString('codigo') || prodId) +
+              ' é nao_faturavel.',
+          )
+          continue
+        }
 
         let sujeitoStItem = false
         let estadosStItem = []
@@ -1639,7 +1648,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             // GUARDA nao_faturavel (v0.0.1203): produto marcado nao_faturavel=true
             // (ex. SVC-0410) NUNCA vira item de NFS-e/NF-e — pulado aqui, na via 2
             // (fallback orçamento vinculado).
-            if (prodRecord && prodRecord.getBool('nao_faturavel') === true) continue
+            if (prodRecord && prodRecord.getBool('nao_faturavel') === true) {
+              console.warn(
+                '[route_provider_emit][nao_faturavel][via-2] Item "' +
+                  (qi.getString('nome_item') || qi.id) +
+                  '" pulado — produto ' +
+                  (prodRecord.getString('codigo') || prodId) +
+                  ' é nao_faturavel.',
+              )
+              continue
+            }
 
             const itemTipoQi = qi.getString('tipo_item') || ''
             let sujeitoStQi = false
@@ -5958,7 +5976,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // GUARDA nao_faturavel (v0.0.1203): produto marcado nao_faturavel=true
         // (ex. SVC-0410) NUNCA vira item de NFS-e/NF-e — pulado aqui, na via 3
         // (itens da fatura-mãe).
-        if (prodRecM && prodRecM.getBool('nao_faturavel') === true) continue
+        if (prodRecM && prodRecM.getBool('nao_faturavel') === true) {
+          console.warn(
+            '[route_provider_emit][nao_faturavel][via-3] Item "' +
+              (itM.getString('nome_item') || itM.id) +
+              '" pulado — produto ' +
+              (prodRecM.getString('codigo') || pIdM) +
+              ' é nao_faturavel.',
+          )
+          continue
+        }
         const itemObjM = {
           item: itM.getString('nome_item') || 'Item',
           quantidade: itM.getFloat('quantidade') || 1,

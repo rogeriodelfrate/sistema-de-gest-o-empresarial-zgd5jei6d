@@ -705,6 +705,16 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
               (prod?.getString('lc116') || prod?.getString('codigo_servico_municipal')),
             )
 
+          // GUARDA nao_faturavel (SVC-0410, v0.0.1204): produto marcado como
+          // nao_faturavel NUNCA entra na montagem de documento fiscal.
+          if (prod && prod.getBool('nao_faturavel') === true) {
+            console.warn(
+              '[GUARDA nao_faturavel][CRON-1] item pulado: ' +
+                (qi.getString('nome_item') || prod.getString('nome') || prodId),
+            )
+            continue
+          }
+
           fallbackItems.push({
             id: qi.id,
             produtoId: prodId,
@@ -2426,6 +2436,16 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
               (prod?.getString('lc116') || prod?.getString('codigo_servico_municipal')),
             )
 
+          // GUARDA nao_faturavel (SVC-0410, v0.0.1204): produto marcado como
+          // nao_faturavel NUNCA entra na montagem de documento fiscal.
+          if (prod && prod.getBool('nao_faturavel') === true) {
+            console.warn(
+              '[GUARDA nao_faturavel][CRON-2] item pulado: ' +
+                (qi.getString('nome_item') || prod.getString('nome') || prodId),
+            )
+            continue
+          }
+
           fallbackItems.push({
             id: qi.id,
             produtoId: prodId,
@@ -2468,7 +2488,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         modelo.includes('locac')
       )
     }
-
+    // [ANCORA-BLOCO-2]
     // v0.0.616 — separação manutenção × locação em contratos mistos:
     // -SRV = serviço/manutenção (NFS-e), -PRD = locação (NFS-e com cIndOp 010103
     // e, na confirmação, NF-e de REMESSA se equipamentos_ja_instalados=false).
