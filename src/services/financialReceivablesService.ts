@@ -148,9 +148,17 @@ export async function generateReceivablesForProposal(
     )
     const sub =
       Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
+
     return { qi, prodMeta, lado: cls.lado, sub }
   })
   for (const it of quoteItensClassificados) {
+    // GUARDA nao_faturavel (SVC-0410, v0.0.1206): item não soma no total.
+    if (it.prodMeta?.nao_faturavel === true) {
+      console.warn(
+        `[GUARDA nao_faturavel][REC] item pulado: ${it.qi.nome_item || it.prodMeta.nome}`,
+      )
+      continue
+    }
     if (it.lado === 'servico') {
       hasServicos = true
       cheioServicos += it.sub
@@ -318,6 +326,10 @@ export async function generateReceivablesForProposal(
   // distribui por item (NF-e) / aplica incondicionado (NFS-e).
   for (const { qi, prodMeta, lado, sub } of quoteItensClassificados) {
     const prodId = qi.produto || ''
+
+    // GUARDA nao_faturavel (SVC-0410, v0.0.1206): item não entra nos recebíveis.
+    if (prodMeta?.nao_faturavel === true) continue
+
     const unit =
       Number(qi.preco_unitario) || (Number(qi.quantidade) ? sub / Number(qi.quantidade) : sub)
     const isSrv = lado === 'servico'

@@ -226,6 +226,17 @@
       const ehServicoProduto =
         prodTipo === 'serviço' || prodTipo === 'servico' || Boolean(prodLc || prodCm || prodCnae)
 
+      // GUARDA nao_faturavel (SVC-0410, v0.0.1206): produto marcado como
+      // nao_faturavel NUNCA entra na montagem de documento fiscal.
+      if (produto.getBool && produto.getBool('nao_faturavel') === true) {
+        console.warn(
+          '[GUARDA nao_faturavel][ASSEMBLY] item pulado: ' +
+            (String(item.get('nome_item') || '').trim() ||
+              String(produto.get('nome') || produtoId)),
+        )
+        continue
+      }
+
       if (ehServicoProduto) {
         item.set('lc116', prodLc)
         item.set('codigo_municipal', prodCm)

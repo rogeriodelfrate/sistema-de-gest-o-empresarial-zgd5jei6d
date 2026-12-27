@@ -2486,10 +2486,9 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         modalidade.includes('locac') ||
         modelo.includes('locaç') ||
         modelo.includes('locac')
-      )
+     )
     }
-    // [ANCORA-BLOCO-2]
-    // v0.0.616 — separação manutenção × locação em contratos mistos:
+   // v0.0.616 — separação manutenção × locação em contratos mistos:
     // -SRV = serviço/manutenção (NFS-e), -PRD = locação (NFS-e com cIndOp 010103
     // e, na confirmação, NF-e de REMESSA se equipamentos_ja_instalados=false).
     const contratoTemManutencao = function (contract) {
@@ -4176,6 +4175,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               !prod?.getString('ncm') &&
               (prod?.getString('lc116') || prod?.getString('codigo_servico_municipal')),
             )
+
+          // GUARDA nao_faturavel (SVC-0410, v0.0.1206): produto marcado como
+          // nao_faturavel NUNCA entra na montagem de documento fiscal.
+          if (prod && prod.getBool('nao_faturavel') === true) {
+            console.warn(
+              '[GUARDA nao_faturavel][run-routine] item pulado: ' +
+                (qi.getString('nome_item') || prod.getString('nome') || prodId),
+            )
+            continue
+          }
 
           fallbackItems.push({
             id: qi.id,
@@ -8075,6 +8084,16 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
               !prod?.getString('ncm') &&
               (prod?.getString('lc116') || prod?.getString('codigo_servico_municipal')),
             )
+
+          // GUARDA nao_faturavel (SVC-0410, v0.0.1206): produto marcado como
+          // nao_faturavel NUNCA entra na montagem de documento fiscal.
+          if (prod && prod.getBool('nao_faturavel') === true) {
+            console.warn(
+              '[GUARDA nao_faturavel][validate-routine] item pulado: ' +
+                (qi.getString('nome_item') || prod.getString('nome') || prodId),
+            )
+            continue
+          }
 
           fallbackItems.push({
             id: qi.id,
