@@ -1535,6 +1535,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           } catch (_) {}
         }
 
+        // GUARDA nao_faturavel (v0.0.1203): produto marcado nao_faturavel=true
+        // (ex. SVC-0410) NUNCA vira item de NFS-e/NF-e — pulado aqui, na via 1
+        // (itens da própria fatura).
+        if (prodRecord && prodRecord.getBool('nao_faturavel') === true) continue
+
         let sujeitoStItem = false
         let estadosStItem = []
         if (prodRecord) {
@@ -1630,6 +1635,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
                 }
               } catch (_) {}
             }
+
+            // GUARDA nao_faturavel (v0.0.1203): produto marcado nao_faturavel=true
+            // (ex. SVC-0410) NUNCA vira item de NFS-e/NF-e — pulado aqui, na via 2
+            // (fallback orçamento vinculado).
+            if (prodRecord && prodRecord.getBool('nao_faturavel') === true) continue
 
             const itemTipoQi = qi.getString('tipo_item') || ''
             let sujeitoStQi = false
@@ -5945,6 +5955,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             prodRecM = $app.findFirstRecordByData('products', 'id', pIdM)
           } catch (_) {}
         }
+        // GUARDA nao_faturavel (v0.0.1203): produto marcado nao_faturavel=true
+        // (ex. SVC-0410) NUNCA vira item de NFS-e/NF-e — pulado aqui, na via 3
+        // (itens da fatura-mãe).
+        if (prodRecM && prodRecM.getBool('nao_faturavel') === true) continue
         const itemObjM = {
           item: itM.getString('nome_item') || 'Item',
           quantidade: itM.getFloat('quantidade') || 1,
