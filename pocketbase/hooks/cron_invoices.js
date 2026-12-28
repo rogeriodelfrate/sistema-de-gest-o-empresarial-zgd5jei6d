@@ -3844,9 +3844,128 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       }
     }
 
-    // FÓRMULA ÚNICA (v0.0.1181): reutiliza o helper da 1ª cópia deste arquivo
-    // (fonte única lib_data_brasilia.js + guarda drift ±2 min) — nenhuma nova
-    // fórmula de data é criada aqui.
+    // ===== FIX v0.0.1209 — CAUSA RAIZ do erro do disparo manual de contratos =====
+    // Log 2026-12-27 18:50:25.458Z: POST /backend/v1/contracts/run-routine → 500,
+    // "[run-routine] Falha na execução manual: ReferenceError: getIsoDateTimeSp is
+    // not defined". Causa raiz: o alias abaixo (v0.0.1181) reutilizava um helper
+    // definido DENTRO do callback do 1º cronAdd deste arquivo — no JSVM (goja)
+    // callbacks diferentes NÃO compartilham escopo/nomes, e o `const` do alias era
+    // avaliado no topo do callback, derrubando TODO disparo manual antes de
+    // qualquer montagem de payload. Correção na raiz, padrão provado
+    // v0.0.1186/1190/1191: o bloco dhEmi completo vive INLINED NESTE callback
+    // (fórmula instante −3h offset -03:00 + margem 5 min + guarda drift), fonte
+    // única lib_data_brasilia.js via require INLINE template literal, com fallback
+    // globalThis e, em último caso, a fórmula embutida provada. Nenhuma fórmula
+    // nova de data é criada — é a mesma fórmula canônica dos demais caminhos.
+    const DHEMI_MARGEM_SEGURANCA_MINUTOS = 5
+    // Janela da guarda: margem (5) + 1 min — nunca bloqueia a nota pela própria margem.
+    const DHEMI_GUARDA_PASTA_MINUTOS = 6
+    const getSaoPauloIsoDateTimeFallbackCron = function () {
+      var p2FbCron = function (n) {
+        return String(n).length < 2 ? '0' + String(n) : String(n)
+      }
+      var dFbCron = new Date(
+        Date.now() - DHEMI_MARGEM_SEGURANCA_MINUTOS * 60 * 1000 - 3 * 60 * 60 * 1000,
+      )
+      return (
+        dFbCron.getUTCFullYear() +
+        '-' +
+        p2FbCron(dFbCron.getUTCMonth() + 1) +
+        '-' +
+        p2FbCron(dFbCron.getUTCDate()) +
+        'T' +
+        p2FbCron(dFbCron.getUTCHours()) +
+        ':' +
+        p2FbCron(dFbCron.getUTCMinutes()) +
+        ':' +
+        p2FbCron(dFbCron.getUTCSeconds()) +
+        '-03:00'
+      )
+    }
+    const assertDhEmiBrasiliaFallbackCron = function (isoEmissao, caminho) {
+      // FIX v0.0.1186b: `new Date('...-03:00')` JÁ embute o offset no parse —
+      // comparar contra Date.now() é o drift real (now-3h somava +3h fantasma).
+      // JANELA v0.0.1191: até 6 min no passado (margem 5 + 1) e NUNCA no futuro —
+      // a guarda não bloqueia a nota por causa da própria margem de segurança.
+      var enviadoFbCron = new Date(String(isoEmissao))
+      var agoraEnvioFbCron = Date.now()
+      var driftFbCron = enviadoFbCron.getTime() - agoraEnvioFbCron
+      if (!(driftFbCron > -DHEMI_GUARDA_PASTA_MINUTOS * 60 * 1000 && driftFbCron < 120000)) {
+        throw new Error(
+          'GUARDA [PROVA_DHEMI][GUARDA] (' +
+            caminho +
+            '): dhEmi fora da janela de segurança (fallback embutido) — transmissão bloqueada antes do POST (E0008).',
+        )
+      }
+      console.log(
+        '[PROVA_DHEMI] (' +
+          caminho +
+          ') agora_do_envio=' +
+          new Date(agoraEnvioFbCron).toISOString() +
+          ' dhEmi_da_DPS=' +
+          String(isoEmissao) +
+          ' margem_aplicada_ms=' +
+          String(agoraEnvioFbCron - enviadoFbCron.getTime()) +
+          ' (fuso de Brasília real, fórmula embutida — fallback da lib, margem ' +
+          String(DHEMI_MARGEM_SEGURANCA_MINUTOS) +
+          ' min)',
+      )
+      return true
+    }
+    const resolveLibDataBrasiliaCron = function () {
+      try {
+        // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
+        // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
+        const libDbCron = require(`${__hooks}/lib_data_brasilia.js`)
+        console.log('[LIB_CARREGADA] lib_data_brasilia.js (cron_invoices/run-routine)')
+        return libDbCron
+      } catch (errLdbCron) {
+        // FIX v0.0.1186: a causa real da falha agora é LOGADA — nunca mais erro
+        // engolido em silêncio (era assim que ninguém diagnosticava a REC-171).
+        console.error('[LIB_CARREGADA][FALHA] lib_data_brasilia.js: ' + String(errLdbCron))
+        const gFbCron = typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+        if (gFbCron) return gFbCron
+        // FALLBACK EMBUTIDO: lib falhou e globalThis nulo → fórmula provada local
+        console.warn(
+          '[PROVA_DHEMI][FALLBACK] usando fórmula embutida (lib não carregou: ' +
+            String(errLdbCron) +
+            ')',
+        )
+        return {
+          getSaoPauloIsoDateTime: getSaoPauloIsoDateTimeFallbackCron,
+          assertDhEmiBrasilia: assertDhEmiBrasiliaFallbackCron,
+          __fallbackEmbutido: true,
+        }
+      }
+    }
+    const getIsoDateTimeSp = function () {
+      const libDhemiCron = resolveLibDataBrasiliaCron()
+      // v0.0.1186: com o fallback embutido, NÃO aborta mais por lib ausente.
+      if (!libDhemiCron || typeof libDhemiCron.getSaoPauloIsoDateTime !== 'function') {
+        throw new Error(
+          'GUARDA [PROVA_DHEMI][GUARDA]: lib_data_brasilia.js indisponível nesta VM e fallback embutido falhou — emissão abortada antes do POST.',
+        )
+      }
+      return libDhemiCron.getSaoPauloIsoDateTime()
+    }
+    // GUARDA ESTRUTURAL (v0.0.1181): dhEmi fora do instante real de Brasília
+    // (drift ±2 min) BLOQUEIA a transmissão antes do POST ao Focus NFe.
+    const assertDhEmiBrasiliaCaminho = function (isoEmissao, caminho) {
+      const libDhemiCron = resolveLibDataBrasiliaCron()
+      // v0.0.1186: com o fallback embutido, lib indisponível NÃO aborta mais —
+      // a guarda drift ±2 min roda na fórmula equivalente local.
+      if (!libDhemiCron || typeof libDhemiCron.assertDhEmiBrasilia !== 'function') {
+        assertDhEmiBrasiliaFallbackCron(isoEmissao, caminho)
+        return
+      }
+      if (!libDhemiCron.assertDhEmiBrasilia(isoEmissao, caminho)) {
+        throw new Error(
+          'GUARDA [PROVA_DHEMI][GUARDA] (' +
+            caminho +
+            '): dhEmi fora do instante real de Brasília — transmissão bloqueada antes do POST (E0008).',
+        )
+      }
+    }
     const getIsoDateTimeSp3 = getIsoDateTimeSp
 
     const getNextRecInvoiceNumber = function () {
