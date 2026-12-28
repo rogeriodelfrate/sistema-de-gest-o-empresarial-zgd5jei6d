@@ -253,130 +253,13 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       return output
     }
 
-    // Data/hora de Brasília — FONTE ÚNICA lib_data_brasilia.js (v0.0.1181):
-    // este arquivo NÃO mantém fórmula própria. require INLINE no callback com
-    // fallback globalThis (padrão provado v0.0.942). Sem a lib, lança erro —
-    // a emissão é abortada ANTES do POST (nunca transmitir sem a fonte canônica;
-    // evita rejeição [E0008] "data de emissão posterior ao processamento").
-    // FIX v0.0.1186 (REC-171, aborto "lib indisponível"): (1) o catch do require
-    // LOGA a causa real ([LIB_CARREGADA][FALHA]); (2) FALLBACK EMBUTIDO — se a
-    // lib NÃO carregar E o globalThis estiver nulo, a emissão SEGUE com a
-    // fórmula canônica PROVADA (v0.0.1128/1159) embutida aqui: instante − 3h
-    // montado campo a campo em UTC com offset -03:00 (NUNCA instante UTC
-    // re-rotulado), e guarda drift ±2 min equivalente.
-    // MARGEM v0.0.1191 (idêntica à lib_data_brasilia.js): corrida de relógios com
-    // a SEFAZ — dhEmi montada no instante exato do envio chega segundos "no
-    // futuro" e é rejeitada [E0008] (REC-171, 26/12 12:15 e 12:43 UTC). Todo
-    // instante é recuado DHEMI_MARGEM_SEGURANCA_MINUTOS antes do −3h/offset -03:00.
-    const DHEMI_MARGEM_SEGURANCA_MINUTOS = 5
-    // Janela da guarda: margem (5) + 1 min — nunca bloqueia a nota pela própria margem.
-    const DHEMI_GUARDA_PASTA_MINUTOS = 6
-    const getSaoPauloIsoDateTimeFallbackCron = function () {
-      var p2FbCron = function (n) {
-        return String(n).length < 2 ? '0' + String(n) : String(n)
-      }
-      var dFbCron = new Date(
-        Date.now() - DHEMI_MARGEM_SEGURANCA_MINUTOS * 60 * 1000 - 3 * 60 * 60 * 1000,
-      )
-      return (
-        dFbCron.getUTCFullYear() +
-        '-' +
-        p2FbCron(dFbCron.getUTCMonth() + 1) +
-        '-' +
-        p2FbCron(dFbCron.getUTCDate()) +
-        'T' +
-        p2FbCron(dFbCron.getUTCHours()) +
-        ':' +
-        p2FbCron(dFbCron.getUTCMinutes()) +
-        ':' +
-        p2FbCron(dFbCron.getUTCSeconds()) +
-        '-03:00'
-      )
-    }
-    const assertDhEmiBrasiliaFallbackCron = function (isoEmissao, caminho) {
-      // FIX v0.0.1186b: `new Date('...-03:00')` JÁ embute o offset no parse —
-      // comparar contra Date.now() é o drift real (now-3h somava +3h fantasma).
-      // JANELA v0.0.1191: até 6 min no passado (margem 5 + 1) e NUNCA no futuro —
-      // a guarda não bloqueia a nota por causa da própria margem de segurança.
-      var enviadoFbCron = new Date(String(isoEmissao))
-      var agoraEnvioFbCron = Date.now()
-      var driftFbCron = enviadoFbCron.getTime() - agoraEnvioFbCron
-      if (!(driftFbCron > -DHEMI_GUARDA_PASTA_MINUTOS * 60 * 1000 && driftFbCron < 120000)) {
-        throw new Error(
-          'GUARDA [PROVA_DHEMI][GUARDA] (' +
-            caminho +
-            '): dhEmi fora da janela de segurança (fallback embutido) — transmissão bloqueada antes do POST (E0008).',
-        )
-      }
-      console.log(
-        '[PROVA_DHEMI] (' +
-          caminho +
-          ') agora_do_envio=' +
-          new Date(agoraEnvioFbCron).toISOString() +
-          ' dhEmi_da_DPS=' +
-          String(isoEmissao) +
-          ' margem_aplicada_ms=' +
-          String(agoraEnvioFbCron - enviadoFbCron.getTime()) +
-          ' (fuso de Brasília real, fórmula embutida — fallback da lib, margem ' +
-          String(DHEMI_MARGEM_SEGURANCA_MINUTOS) +
-          ' min)',
-      )
-      return true
-    }
-    const resolveLibDataBrasiliaCron = function () {
-      try {
-        // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
-        // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
-        const libDbCron = require(`${__hooks}/lib_data_brasilia.js`)
-        console.log('[LIB_CARREGADA] lib_data_brasilia.js (cron_invoices)')
-        return libDbCron
-      } catch (errLdbCron) {
-        // FIX v0.0.1186: a causa real da falha agora é LOGADA — nunca mais erro
-        // engolido em silêncio (era assim que ninguém diagnosticava a REC-171).
-        console.error('[LIB_CARREGADA][FALHA] lib_data_brasilia.js: ' + String(errLdbCron))
-        const gFbCron = typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
-        if (gFbCron) return gFbCron
-        // FALLBACK EMBUTIDO: lib falhou e globalThis nulo → fórmula provada local
-        console.warn(
-          '[PROVA_DHEMI][FALLBACK] usando fórmula embutida (lib não carregou: ' +
-            String(errLdbCron) +
-            ')',
-        )
-        return {
-          getSaoPauloIsoDateTime: getSaoPauloIsoDateTimeFallbackCron,
-          assertDhEmiBrasilia: assertDhEmiBrasiliaFallbackCron,
-          __fallbackEmbutido: true,
-        }
-      }
-    }
-    const getIsoDateTimeSp = function () {
-      const libDhemiCron = resolveLibDataBrasiliaCron()
-      // v0.0.1186: com o fallback embutido, NÃO aborta mais por lib ausente.
-      if (!libDhemiCron || typeof libDhemiCron.getSaoPauloIsoDateTime !== 'function') {
-        throw new Error(
-          'GUARDA [PROVA_DHEMI][GUARDA]: lib_data_brasilia.js indisponível nesta VM e fallback embutido falhou — emissão abortada antes do POST.',
-        )
-      }
-      return libDhemiCron.getSaoPauloIsoDateTime()
-    }
-    // GUARDA ESTRUTURAL (v0.0.1181): dhEmi fora do instante real de Brasília
-    // (drift ±2 min) BLOQUEIA a transmissão antes do POST ao Focus NFe.
-    const assertDhEmiBrasiliaCaminho = function (isoEmissao, caminho) {
-      const libDhemiCron = resolveLibDataBrasiliaCron()
-      // v0.0.1186: com o fallback embutido, lib indisponível NÃO aborta mais —
-      // a guarda drift ±2 min roda na fórmula equivalente local.
-      if (!libDhemiCron || typeof libDhemiCron.assertDhEmiBrasilia !== 'function') {
-        assertDhEmiBrasiliaFallbackCron(isoEmissao, caminho)
-        return
-      }
-      if (!libDhemiCron.assertDhEmiBrasilia(isoEmissao, caminho)) {
-        throw new Error(
-          'GUARDA [PROVA_DHEMI][GUARDA] (' +
-            caminho +
-            '): dhEmi fora do instante real de Brasília — transmissão bloqueada antes do POST (E0008).',
-        )
-      }
-    }
+    // FIX v0.0.1210: o bloco dhEmi completo que vivia aqui no 1º cron (fórmula +
+    // guarda + resolveLibDataBrasiliaCron, da v0.0.1181/1186/1191) era CÓPIA MORTA
+    // — nenhum uso neste callback (getIsoDateTimeSp()/assertDhEmiBrasiliaCaminho()
+    // só são chamados no run-routine, que tem seu próprio bloco inlined v0.0.1209).
+    // Removida para o arquivo ter UMA definição única de cada helper dhEmi, sem
+    // duplicatas nem aliases entre escopos de callback (causa raiz do ReferenceError
+    // "getIsoDateTimeSp is not defined" que derrubou o disparo manual em 27/12).
 
     const getNextRecInvoiceNumber = function () {
       let maxSeq = 0
@@ -2104,10 +1987,12 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       return output
     }
 
-    // FÓRMULA ÚNICA (v0.0.1181): reutiliza o helper da 1ª cópia deste arquivo
-    // (fonte única lib_data_brasilia.js + guarda drift ±2 min) — nenhuma nova
-    // fórmula de data é criada aqui.
-    const getIsoDateTimeSp2 = getIsoDateTimeSp
+    // FIX v0.0.1210: alias `getIsoDateTimeSp2 = getIsoDateTimeSp` REMOVIDO — era
+    // ReferenceError latente: getIsoDateTimeSp nunca existiu no escopo deste
+    // callback (no JSVM callbacks diferentes não compartilham nomes) e a linha
+    // do alias, avaliada no topo do callback, derrubaria este cron inteiro se
+    // reativado. A definição única do helper vive no run-routine, seu único
+    // chamador — nenhuma fórmula nova de data é criada aqui.
 
     const getNextRecInvoiceNumber = function () {
       let maxSeq = 0
@@ -3966,7 +3851,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         )
       }
     }
-    const getIsoDateTimeSp3 = getIsoDateTimeSp
+    // FIX v0.0.1210: alias `getIsoDateTimeSp3` removido — duplicata sem uso;
+    // getIsoDateTimeSp (v0.0.1209) já é acessível diretamente neste callback.
 
     const getNextRecInvoiceNumber = function () {
       let maxSeq = 0
