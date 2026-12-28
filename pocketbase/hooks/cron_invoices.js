@@ -4917,13 +4917,79 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const codLc116Item = (item0.getString('lc116') || '1.05').trim()
         const lcClean = sanitizeCleanDigits(codLc116Item)
         let codTribNacionalIss = sanitizeCleanDigits(item0.getString('lc116_codigo6') || '')
+        // LOOKUP cTribNac (v0.0.1212 — causa raiz, caso REC-0174/CON-008): item de
+        // snapshot ANTIGO (itens_json gravado antes da triagem fiscal) não tem
+        // lc116_codigo6. Antes de bloquear, resolver o código pelo CADASTRO do
+        // produto (match por id item.produto, depois por NOME do item) usando o
+        // valor GRAVADO pelo usuário na triagem. É LOOKUP, não derivação — nunca
+        // completar com ".01" nem inventar (NFS-047). Sem produto encontrado ou sem
+        // código gravado: mantém o bloqueio E0312 exatamente como estava.
         if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
-          console.log(
-            '[PROVA_E0312] (cron) cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
-              String(item0.getString('lc116_codigo6') || '') +
-              '") — emissao sera BLOQUEADA pela guarda pre-transmissao (vazio nao escreve <cTribNac> no XML; recusa 44:0 xDescServ da REC-171). Nunca derivado do grupo LC 116.',
-          )
-          codTribNacionalIss = ''
+          try {
+            var __prodIdCron = (item0.getString('produto') || '').trim()
+            var __nomeItemCron = String(item0.getString('nome_item') || '')
+              .trim()
+              .toLowerCase()
+            var __prodCron = null
+            if (__prodIdCron) {
+              try {
+                __prodCron = $app.findFirstRecordByData('products', 'id', __prodIdCron)
+              } catch (_) {}
+            }
+            if (!__prodCron && __nomeItemCron) {
+              try {
+                var __candsCron = $app.findRecordsByFilter(
+                  'products',
+                  'lc116_codigo6 != ""',
+                  'created',
+                  100,
+                  0,
+                )
+                for (var ciCron = 0; ciCron < __candsCron.length; ciCron++) {
+                  var __pnCron = String(__candsCron[ciCron].getString('nome') || '')
+                    .trim()
+                    .toLowerCase()
+                  if (__pnCron && __pnCron === __nomeItemCron) {
+                    __prodCron = __candsCron[ciCron]
+                    break
+                  }
+                }
+              } catch (_) {}
+            }
+            if (__prodCron) {
+              var __raw6Cron = String(__prodCron.getString('lc116_codigo6') || '').replace(
+                /\D/g,
+                '',
+              )
+              if (__raw6Cron.length === 6) {
+                codTribNacionalIss = __raw6Cron
+                console.log(
+                  '[LOOKUP_CODIGO6] (rotina) item "' +
+                    item0.getString('nome_item') +
+                    '" sem lc116_codigo6 no snapshot — herdado do CADASTRO do produto (' +
+                    (__prodCron.getString('codigo') || __prodCron.id) +
+                    '): lc116_codigo6=' +
+                    __prodCron.getString('lc116_codigo6') +
+                    ' (valor gravado pelo usuário na triagem; sem derivação NFS-047).',
+                )
+              }
+            }
+          } catch (errLookupCron) {
+            console.warn(
+              '[LOOKUP_CODIGO6] (rotina) falha no lookup pelo cadastro (segue bloqueio): ' +
+                String(
+                  errLookupCron && errLookupCron.message ? errLookupCron.message : errLookupCron,
+                ),
+            )
+          }
+          if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
+            console.log(
+              '[PROVA_E0312] (cron) cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
+                String(item0.getString('lc116_codigo6') || '') +
+                '") — emissao sera BLOQUEADA pela guarda pre-transmissao (vazio nao escreve <cTribNac> no XML; recusa 44:0 xDescServ da REC-171). Nunca derivado do grupo LC 116.',
+            )
+            codTribNacionalIss = ''
+          }
         }
 
         // cTribMun: Código de tributação municipal opcional no Padrão Nacional ([0-9]{3})
