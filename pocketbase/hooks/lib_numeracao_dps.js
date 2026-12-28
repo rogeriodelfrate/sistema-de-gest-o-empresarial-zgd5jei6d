@@ -1,27 +1,30 @@
 // =====================================================================
 // lib_numeracao_dps.js — RESOLUÇÃO DO PRÓXIMO DPS DE NFS-e (serviço)
 // =====================================================================
-// REGRA DO USUÁRIO (21/12/2026, v0.0.1165+):
-//   "O sistema permitiu entrar manualmente com o número da última DPS, mas
-//    não assumiu a contagem automática a partir dela. Ajuste a regra, para
-//    aceitar a inserção manual, mas continue contando a partir dela.
-//    A próxima tem que ser a 96. E se eu quiser mudar pra 200, a próxima
-//    tem que ser 201. E se eu mudar de novo, segue a contagem a partir da
-//    nova referência."
+// REGRA DO USUÁRIO (fechamento v0.0.1218 — semântica única do contador):
+//   fiscal_settings.proximo_numero_nfse é o PRÓXIMO NÚMERO LIVRE a
+//   transmitir. O ajuste manual de 25/12 gravou 96 exatamente porque a
+//   última DPS autorizada foi a 95 (REC-171/REC-170-SRV) — provado no
+//   banco: numero_nfse=95 é a maior DPS autorizada, e a sequência real
+//   das faturas acompanha o campo (RPS 90 → numero_nfse 90, etc.).
 //
 // Portanto:
-//   - fiscal_settings.proximo_numero_nfse é a REFERÊNCIA (a "última DPS"
-//     informada pelo usuário no ajuste manual).
-//   - O número que a próxima emissão TRANSMITE é referência + 1.
-//   - A reserva atômica grava referência + 2 no contador (a próxima
-//     emissão seguinte transmite referência + 2) — a contagem segue dali.
-//   - Quando o usuário grava uma NOVA referência (bool numeracao_ajuste_manual
-//     + data numeracao_ajuste_manual_em), a contagem recomeça dela.
-//   - SEM ajuste manual gravado: comportamento anterior (o contador é o
-//     próximo a transmitir, fallback — nada muda no fluxo sem referência).
+//   - COM ajuste manual gravado (numeracao_ajuste_manual): o candidato a
+//     transmitir É o valor do contador (96 → transmite 96).
+//   - A reserva atômica do chamador grava candidato + 1 no contador — a
+//     emissão seguinte transmite 97, depois 98. Contagem segue dali.
+//   - Se o usuário gravar nova referência (ex.: 200), a próxima transmite
+//     200 e a contagem segue (201, 202...).
+//   - SEM ajuste manual válido: mesmo comportamento — contador = próximo a
+//     transmitir (o fluxo de reserva/max/piso dos chamadores fica intacto,
+//     e a lib devolve aplicavel=false só para o chamador logar a origem).
 //
-// A emissão SEMPRE lê o campo de ajuste manual quando existir; a contagem
-// por registros/piso é só fallback quando não há referência manual.
+// HISTÓRICO DO DEFEITO CORRIGIDO AQUI (v0.0.1165 → v0.0.1218): a versão
+// anterior tratava o contador como "última DPS usada" e somava +1
+// (96 → transmitiria 97), criando gap permanente de +1 em CADA emissão e
+// contradizendo o valor que o usuário digitou. Era o último ponto vivo da
+// divergência de numeração (o 1692/E0041 já foi eliminado nas rodadas
+// anteriores: require inline + ajuste manual vence + faixa-guard).
 // =====================================================================
 
 function __resolverProximoDpsNfse(app, fs) {
@@ -44,32 +47,32 @@ function __resolverProximoDpsNfse(app, fs) {
     refManual = 0
   }
 
-  // Fallback estrutural: sem registro de ajuste manual (ou sem referência
-  // positiva), a emissão NÃO parte daqui — quem decide é o fluxo antigo
-  // (contador por piso local). A lib só vence COM referência manual gravada.
+  // Sem registro de ajuste manual (ou sem referência positiva): o chamador
+  // usa o fluxo anterior — que tem a MESMA semântica (contador = próximo a
+  // transmitir). A lib só marca a origem.
   if (!houveAjuste || refManual <= 0) {
     console.log(
       '[PROVA_NUMERACAO] (resolver) SEM ajuste manual válido (bool=' +
         String(houveAjuste) +
         ', ref=' +
         refManual +
-        ') — numeração resolve pelo fluxo anterior (contador = próximo a transmitir).',
+        ') — contador proximo_numero_nfse é o próximo a transmitir (fluxo anterior).',
     )
     return {
       aplicavel: false,
-      proximoTransmitir: 0,
+      proximoTransmitir: refManual,
       referencia: refManual,
       origem: 'fluxo_anterior',
     }
   }
 
-  // REGRA: referência manual é a ÚLTIMA DPS informada; a próxima a
-  // transmitir é referência + 1 (95 → 96; 200 → 201).
-  var proximoTransmitir = refManual + 1
+  // REGRA: o contador É o próximo número livre a transmitir (96 → 96).
+  // A reserva do chamador grava candidato + 1 — a contagem segue (97, 98...).
+  var proximoTransmitir = refManual
   console.log(
     '[PROVA_NUMERACAO] (resolver) AJUSTE MANUAL ativo (gravado em ' +
       (dataAjuste || '(sem data)') +
-      '): referencia=' +
+      '): contador=' +
       refManual +
       ' -> PROXIMO DPS A TRANSMITIR=' +
       proximoTransmitir +
@@ -77,7 +80,7 @@ function __resolverProximoDpsNfse(app, fs) {
       (proximoTransmitir + 1) +
       ', ' +
       (proximoTransmitir + 2) +
-      ', ...). Nenhuma contagem de registros/piso prevalece sobre esta referência.',
+      ', ...). Nenhum piso/max de registros prevalece sobre esta referência.',
   )
   return {
     aplicavel: true,
