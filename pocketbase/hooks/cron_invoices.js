@@ -3742,6 +3742,33 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     // única lib_data_brasilia.js via require INLINE template literal, com fallback
     // globalThis e, em último caso, a fórmula embutida provada. Nenhuma fórmula
     // nova de data é criada — é a mesma fórmula canônica dos demais caminhos.
+    // FIX v0.0.1211 — CAUSA RAIZ do "Invalid module": o require da lib de data NÃO
+    // pode rodar dentro de helper chamado em profundidade de callback (prova em
+    // runtime 28/12 17:53, [LIB_CARREGADA][FALHA] GoError: Invalid module MESMO com
+    // template literal inline). Padrão provado v0.0.1182: o require DIRETO NO CORPO
+    // do callback resolve — é exatamente o que já funciona neste mesmo callback para
+    // lib_invoice_document_assembly.js (split/rotina) e lib_emissao_contratos_rec.js.
+    // A lib é carregada UMA vez aqui, no corpo, e consumida por
+    // resolveLibDataBrasiliaCron; globalThis e a fórmula embutida permanecem só
+    // como segurança — nunca caminho primário.
+    let __libDataBrasiliaRunRoutine = null
+    try {
+      if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
+        __libDataBrasiliaRunRoutine = require(`${__hooks}/lib_data_brasilia.js`) || null
+        console.log(
+          '[LIB_CARREGADA] lib_data_brasilia.js (cron_invoices/run-routine, require direto no corpo do callback)',
+        )
+      }
+    } catch (errLibDbBodyRR) {
+      console.error(
+        '[LIB_CARREGADA][FALHA] lib_data_brasilia.js (require direto no corpo): ' +
+          String(errLibDbBodyRR),
+      )
+    }
+    if (!__libDataBrasiliaRunRoutine) {
+      __libDataBrasiliaRunRoutine =
+        (typeof globalThis !== 'undefined' && globalThis.__libDataBrasilia) || null
+    }
     const DHEMI_MARGEM_SEGURANCA_MINUTOS = 5
     // Janela da guarda: margem (5) + 1 min — nunca bloqueia a nota pela própria margem.
     const DHEMI_GUARDA_PASTA_MINUTOS = 6
@@ -3797,30 +3824,25 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       )
       return true
     }
+    // FIX v0.0.1211: este helper NÃO executa mais require — a lib já foi carregada
+    // UMA vez no corpo do callback (acima), padrão provado v0.0.1182. O require
+    // dentro de helper/profundidade de callback provou falhar em runtime com
+    // "GoError: Invalid module" (28/12 17:53) MESMO com template literal — era a
+    // causa do fallback embutido virar caminho primário. Aqui só se consome o
+    // resultado; globalThis e a fórmula embutida ficam como SEGURANÇA, nunca
+    // caminho primário.
     const resolveLibDataBrasiliaCron = function () {
-      try {
-        // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
-        // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
-        const libDbCron = require(`${__hooks}/lib_data_brasilia.js`)
-        console.log('[LIB_CARREGADA] lib_data_brasilia.js (cron_invoices/run-routine)')
-        return libDbCron
-      } catch (errLdbCron) {
-        // FIX v0.0.1186: a causa real da falha agora é LOGADA — nunca mais erro
-        // engolido em silêncio (era assim que ninguém diagnosticava a REC-171).
-        console.error('[LIB_CARREGADA][FALHA] lib_data_brasilia.js: ' + String(errLdbCron))
-        const gFbCron = typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
-        if (gFbCron) return gFbCron
-        // FALLBACK EMBUTIDO: lib falhou e globalThis nulo → fórmula provada local
-        console.warn(
-          '[PROVA_DHEMI][FALLBACK] usando fórmula embutida (lib não carregou: ' +
-            String(errLdbCron) +
-            ')',
-        )
-        return {
-          getSaoPauloIsoDateTime: getSaoPauloIsoDateTimeFallbackCron,
-          assertDhEmiBrasilia: assertDhEmiBrasiliaFallbackCron,
-          __fallbackEmbutido: true,
-        }
+      if (__libDataBrasiliaRunRoutine) return __libDataBrasiliaRunRoutine
+      const gFbCron = typeof globalThis !== 'undefined' ? globalThis.__libDataBrasilia : null
+      if (gFbCron) return gFbCron
+      // FALLBACK EMBUTIDO: só se a lib real não carregou de forma alguma.
+      console.warn(
+        '[PROVA_DHEMI][FALLBACK] usando fórmula embutida (lib real não carregou nesta VM)',
+      )
+      return {
+        getSaoPauloIsoDateTime: getSaoPauloIsoDateTimeFallbackCron,
+        assertDhEmiBrasilia: assertDhEmiBrasiliaFallbackCron,
+        __fallbackEmbutido: true,
       }
     }
     const getIsoDateTimeSp = function () {
