@@ -4733,17 +4733,43 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // Carga INLINE da lib no callback (quirk JSVM v0.0.942: require lança
         // "Invalid module" em handler de cron), fallback globalThis.
         var __numDpsOrigemCron = 'contador'
+        var __errNumDpsCron = ''
+        var __libNumDpsCron = null
         try {
-          var __libNumDpsCron = null
-          try {
-            // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
-            // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
-            __libNumDpsCron = require(`${__hooks}/lib_numeracao_dps.js`)
-            console.log('[LIB_CARREGADA] lib_numeracao_dps.js (cron_invoices)')
-          } catch (errReqNumDpsCron) {}
-          if (!__libNumDpsCron && typeof globalThis !== 'undefined') {
-            __libNumDpsCron = globalThis.__numeracaoDps
+          // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
+          // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
+          __libNumDpsCron = require(`${__hooks}/lib_numeracao_dps.js`)
+          console.log('[LIB_CARREGADA] lib_numeracao_dps.js (cron_invoices)')
+        } catch (errReqNumDpsCron) {
+          __errNumDpsCron = String(
+            errReqNumDpsCron && errReqNumDpsCron.message
+              ? errReqNumDpsCron.message
+              : errReqNumDpsCron,
+          )
+          console.error(
+            '[LIB_CARREGADA][FALHA] lib_numeracao_dps.js (cron_invoices): ' + __errNumDpsCron,
+          )
+        }
+        if (!__libNumDpsCron && typeof globalThis !== 'undefined') {
+          __libNumDpsCron = globalThis.__numeracaoDps
+        }
+        if (!__libNumDpsCron || !__libNumDpsCron.resolverProximoDpsNfse) {
+          console.error(
+            '[PROVA_NUMERACAO] (rotina) lib_numeracao_dps NAO carregou (' +
+              (__errNumDpsCron || 'modulo vazio/sem resolverProximoDpsNfse') +
+              ') — numeracao NAO provada; emissao abortada antes de qualquer reserva/transmissao.',
+          )
+          return {
+            ok: false,
+            error:
+              'NUMERACAO DPS: falha ao carregar lib_numeracao_dps (' +
+              (__errNumDpsCron || 'modulo vazio/sem resolverProximoDpsNfse') +
+              ') — emissão abortada antes da reserva do RPS ' +
+              usedRpsNum +
+              '. A numeração precisa estar provada (DPS do contador correto) antes de transmitir.',
           }
+        }
+        try {
           if (__libNumDpsCron && __libNumDpsCron.resolverProximoDpsNfse) {
             var resNumDpsCron = __libNumDpsCron.resolverProximoDpsNfse($app, freshFs)
             if (resNumDpsCron && resNumDpsCron.aplicavel && resNumDpsCron.proximoTransmitir > 0) {
@@ -4842,10 +4868,21 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             // lib indisponível na VM também é erro (nunca emitir sem a guarda).
             try {
               var __guardCron1 = null
+              var __errGuardCron1 = ''
               try {
                 // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
                 __guardCron1 = require(`${__hooks}/lib_rps_faixa_guard.js`)
-              } catch (errReqGuardCron1) {}
+              } catch (errReqGuardCron1) {
+                __errGuardCron1 = String(
+                  errReqGuardCron1 && errReqGuardCron1.message
+                    ? errReqGuardCron1.message
+                    : errReqGuardCron1,
+                )
+                console.error(
+                  '[LIB_CARREGADA][FALHA] lib_rps_faixa_guard.js (rotina/reserva): ' +
+                    __errGuardCron1,
+                )
+              }
               if (!__guardCron1 && typeof globalThis !== 'undefined') {
                 __guardCron1 = globalThis.__rpsFaixaGuard
               }
@@ -4853,7 +4890,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 return {
                   ok: false,
                   error:
-                    'GUARDA RPS_FAIXA: lib_rps_faixa_guard indisponível — emissão abortada antes da reserva do RPS ' +
+                    'GUARDA RPS_FAIXA: falha ao carregar lib_rps_faixa_guard (' +
+                    (__errGuardCron1 || 'modulo vazio/sem aplicarTravaFaixaRps') +
+                    ') — emissão abortada antes da reserva do RPS ' +
                     usedRpsNum +
                     '.',
                 }
@@ -5583,10 +5622,21 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           // nunca fallback silencioso, nunca gravação do número na fatura.
           try {
             var __guardCron2 = null
+            var __errGuardCron2 = ''
             try {
               // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
               __guardCron2 = require(`${__hooks}/lib_rps_faixa_guard.js`)
-            } catch (errReqGuardCron2) {}
+            } catch (errReqGuardCron2) {
+              __errGuardCron2 = String(
+                errReqGuardCron2 && errReqGuardCron2.message
+                  ? errReqGuardCron2.message
+                  : errReqGuardCron2,
+              )
+              console.error(
+                '[LIB_CARREGADA][FALHA] lib_rps_faixa_guard.js (rotina/renumeracao): ' +
+                  __errGuardCron2,
+              )
+            }
             if (!__guardCron2 && typeof globalThis !== 'undefined') {
               __guardCron2 = globalThis.__rpsFaixaGuard
             }
@@ -5594,7 +5644,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               return {
                 ok: false,
                 error:
-                  'GUARDA RPS_FAIXA: lib_rps_faixa_guard indisponível — renumeração abortada antes de gravar RPS ' +
+                  'GUARDA RPS_FAIXA: falha ao carregar lib_rps_faixa_guard (' +
+                  (__errGuardCron2 || 'modulo vazio/sem aplicarTravaFaixaRps') +
+                  ') — renumeração abortada antes de gravar RPS ' +
                   usedRpsNum +
                   '.',
               }
@@ -5758,10 +5810,21 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               // nunca fallback silencioso, nunca gravação/retransmissão do número.
               try {
                 var __guardCron3 = null
+                var __errGuardCron3 = ''
                 try {
                   // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
                   __guardCron3 = require(`${__hooks}/lib_rps_faixa_guard.js`)
-                } catch (errReqGuardCron3) {}
+                } catch (errReqGuardCron3) {
+                  __errGuardCron3 = String(
+                    errReqGuardCron3 && errReqGuardCron3.message
+                      ? errReqGuardCron3.message
+                      : errReqGuardCron3,
+                  )
+                  console.error(
+                    '[LIB_CARREGADA][FALHA] lib_rps_faixa_guard.js (rotina/retry E0014): ' +
+                      __errGuardCron3,
+                  )
+                }
                 if (!__guardCron3 && typeof globalThis !== 'undefined') {
                   __guardCron3 = globalThis.__rpsFaixaGuard
                 }
@@ -5769,7 +5832,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                   return {
                     ok: false,
                     error:
-                      'GUARDA RPS_FAIXA: lib_rps_faixa_guard indisponível — retry abortado antes de retransmitir RPS ' +
+                      'GUARDA RPS_FAIXA: falha ao carregar lib_rps_faixa_guard (' +
+                      (__errGuardCron3 || 'modulo vazio/sem aplicarTravaFaixaRps') +
+                      ') — retry abortado antes de retransmitir RPS ' +
                       usedRpsNum +
                       '.',
                   }
