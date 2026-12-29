@@ -33,7 +33,43 @@ routerAdd('GET', '/backend/v1/fiscal/simulacao-numeracao-contratos', (e) => {
   } catch (errFs) {
     return e.json(500, { error: 'fiscal_settings não encontrado: ' + errFs })
   }
-  const numeracao = globalThis.__numeracaoDps.resolverProximoDpsNfse(app, fs)
+  // ---------------------------------------------------------------
+  // CARREGAMENTO DA LIB — require INLINE com template literal (padrão
+  // JSVM provado v0.0.942/v0.0.1182: concatenação __hooks+'...' dá
+  // "Invalid module"; globalThis sozinho não é garantia entre callbacks).
+  // A v0.0.1230 lia globalThis direto — se a lib não tiver sido carregada
+  // por outro arquivo, isso estoura TypeError silencioso ou 500 genérico.
+  // REGRA DO USUÁRIO (v0.0.1218): se a lib não carregar, ERRO DURO —
+  // NUNCA fallback silencioso para outra fonte de numeração.
+  // ---------------------------------------------------------------
+  var __errReqLibSim = ''
+  var __libNumDpsSim = null
+  try {
+    __libNumDpsSim = require(`${__hooks}/lib_numeracao_dps.js`)
+  } catch (errReqLibSim) {
+    __errReqLibSim = String(
+      errReqLibSim && errReqLibSim.message ? errReqLibSim.message : errReqLibSim,
+    )
+  }
+  if (!__libNumDpsSim && typeof globalThis !== 'undefined') {
+    __libNumDpsSim = globalThis.__numeracaoDps || null
+  }
+  if (!__libNumDpsSim || !__libNumDpsSim.resolverProximoDpsNfse) {
+    console.error(
+      '[PROVA_NUMERACAO] (simulacao contratos) ERRO DURO: lib_numeracao_dps.js NAO carregou (require inline + globalThis falharam' +
+        (__errReqLibSim ? ': ' + __errReqLibSim : '') +
+        ') — simulacao abortada, sem fallback silencioso de numeracao.',
+    )
+    return e.json(500, {
+      error:
+        'lib_numeracao_dps.js não carregou — simulação abortada (nunca fallback silencioso na numeração)',
+      detalhe: __errReqLibSim,
+    })
+  }
+  console.log(
+    '[LIB_CARREGADA] lib_numeracao_dps.js (simulacao contratos) — fonte: fiscal_settings.proximo_numero_nfse',
+  )
+  const numeracao = __libNumDpsSim.resolverProximoDpsNfse(app, fs)
   const refManual = num(fs.get('proximo_numero_nfse'))
 
   // A emissão real, numeração = referência + 1 (95 → 96). A simulação lista
