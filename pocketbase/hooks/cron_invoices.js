@@ -4615,7 +4615,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     // (corpos copiados 1:1); as libs NÃO foram alteradas — route_provider_emit.js e
     // a rota de simulação seguem usando-as. Os requires dessas duas libs nos blocos
     // de numeração foram REMOVIDOS — nada aqui depende de require.
-    // FIX ReferenceError (v0.0.1231): a v0.0.1230 chamou normalizarCodTribNacional
+    // FIX ReferenceError (v0.0.1229): a v0.0.1228 chamou normalizarCodTribNacional
     // aqui no handler run-routine, mas a definição tinha ficado no escopo do 1º cron
     // (linha ~225) — escopos de callback não compartilham closures e requires quebram
     // neste handler ("Invalid module"), derrubando a emissão com
