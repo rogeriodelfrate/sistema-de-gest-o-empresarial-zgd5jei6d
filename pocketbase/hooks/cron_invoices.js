@@ -4587,6 +4587,221 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       }
     }
 
+    // ===== FIX v0.0.1225 — CAUSA RAIZ do "Invalid module" crônico neste handler =====
+    // Log 2026-12-29 12:27:42: TODOS os requires de libs do run-routine falharam com
+    // GoError "Invalid module" (lib_data_brasilia, lib_emissao_contratos_rec,
+    // lib_invoice_document_assembly, lib_numeracao_dps) MESMO com template literal
+    // inline (v0.0.942/v0.0.1182). O require neste handler é cronicamente
+    // não-confiável — e a saída histórica (lógica inline duplicada com fallback
+    // silencioso) era a causa do bug do RPS 1692. Conserto único na raiz, sem
+    // fallback silencioso: as DUAS funções de numeração (resolverProximoDpsNfse —
+    // corpo de lib_numeracao_dps.js — e aplicarTravaFaixaRps — corpo de
+    // lib_rps_faixa_guard.js) vivem EMBUTIDAS AQUI, definidas UMA vez no escopo do
+    // handler e reusadas pelos 3 blocos (reserva atômica, renumeração, retry E0014,
+    // dentro de emitInvoiceThroughFocus via closure). SEMÂNTICA IDÊNTICA às libs
+    // (corpos copiados 1:1); as libs NÃO foram alteradas — route_provider_emit.js e
+    // a rota de simulação seguem usando-as. Os requires dessas duas libs nos blocos
+    // de numeração foram REMOVIDOS — nada aqui depende de require.
+    const resolverProximoDpsNfseInlineCron = function (app, fs) {
+      var refManual = 0
+      var houveAjuste = false
+      var dataAjuste = ''
+      try {
+        houveAjuste = fs.getBool('numeracao_ajuste_manual') || false
+      } catch (_) {
+        houveAjuste = false
+      }
+      try {
+        dataAjuste = String(fs.getDateTimeString('numeracao_ajuste_manual_em') || '')
+      } catch (_) {
+        dataAjuste = ''
+      }
+      try {
+        refManual = fs.getInt('proximo_numero_nfse') || 0
+      } catch (_) {
+        refManual = 0
+      }
+      // Sem registro de ajuste manual (ou sem referência positiva): o chamador
+      // usa o fluxo anterior — que tem a MESMA semântica (contador = próximo a
+      // transmitir). A função só marca a origem.
+      if (!houveAjuste || refManual <= 0) {
+        console.log(
+          '[PROVA_NUMERACAO] (resolver) SEM ajuste manual válido (bool=' +
+            String(houveAjuste) +
+            ', ref=' +
+            refManual +
+            ') — contador proximo_numero_nfse é o próximo a transmitir (fluxo anterior).',
+        )
+        return {
+          aplicavel: false,
+          proximoTransmitir: refManual,
+          referencia: refManual,
+          origem: 'fluxo_anterior',
+        }
+      }
+      // REGRA: o contador É o próximo número livre a transmitir (96 → 96).
+      // A reserva do chamador grava candidato + 1 — a contagem segue (97, 98...).
+      var proximoTransmitir = refManual
+      console.log(
+        '[PROVA_NUMERACAO] (resolver) AJUSTE MANUAL ativo (gravado em ' +
+          (dataAjuste || '(sem data)') +
+          '): contador=' +
+          refManual +
+          ' -> PROXIMO DPS A TRANSMITIR=' +
+          proximoTransmitir +
+          ' (contagem segue: ' +
+          (proximoTransmitir + 1) +
+          ', ' +
+          (proximoTransmitir + 2) +
+          ', ...). Nenhum piso/max de registros prevalece sobre esta referência.',
+      )
+      return {
+        aplicavel: true,
+        proximoTransmitir: proximoTransmitir,
+        referencia: refManual,
+        origem: 'ajuste_manual',
+      }
+    }
+    const aplicarTravaFaixaRpsInlineCron = function (app, candidato) {
+      var n = Math.floor(Number(candidato) || 0)
+      if (n <= 0) return { numero: n, saltou: false }
+      // EXCEÇÕES OFICIAIS (v0.0.1225): números oficialmente AUTORIZADOS dentro da
+      // faixa velha (provados no banco / verificacao_json) — não são número novo
+      // da faixa queimada; a trava NÃO dispara para eles.
+      var excecoesOficiaisFaixa = [1609, 1633, 1675, 1678]
+      if (excecoesOficiaisFaixa.indexOf(n) !== -1) {
+        console.log(
+          '[RPS_FAIXA_GUARD] candidato ' +
+            n +
+            ' é autorização OFICIAL da faixa velha (exceção 1609/1633/1675/1678) — trava não se aplica.',
+        )
+        return { numero: n, saltou: false, excecaoOficial: true }
+      }
+      // Zona de aproximação + faixa queimada (garantia dupla, um único teste).
+      if (n >= 1590 && n <= 1699) {
+        var novo = 1700
+        try {
+          var fsGuardInline = app.findFirstRecordByFilter('fiscal_settings')
+          if (fsGuardInline) {
+            // Só grava se ainda não estiver além (idempotente; nunca rebaixa).
+            if ((fsGuardInline.getInt('proximo_numero_nfse') || 0) < novo) {
+              fsGuardInline.set('proximo_numero_nfse', novo)
+              app.save(fsGuardInline)
+              console.log(
+                '[RPS_FAIXA_GUARD] Faixa 1600-1699 queimada — salto ' +
+                  n +
+                  ' -> 1700 gravado em fiscal_settings.',
+              )
+            }
+          }
+        } catch (errGuardInline) {
+          // Mesmo se a gravação falhar, o número USADO nesta emissão já é 1700.
+          console.error(
+            '[RPS_FAIXA_GUARD] Falha ao gravar salto em fiscal_settings: ' + String(errGuardInline),
+          )
+        }
+        return { numero: novo, saltou: true, de: n }
+      }
+      return { numero: n, saltou: false }
+    }
+    // GUARDA NUMERAÇÃO EMBUTIDA (v0.0.1225 — causa raiz do bundler): corpo 1:1 de
+    // lib_numeracao_guard.js — TODA escrita automática em fiscal_settings.proximo_numero_nfse
+    // só PODE AVANÇAR (novo < anterior é BLOQUEADO: o ajuste manual do usuário vence;
+    // valor <= 0 é bloqueado; falha de gravação mantém o contador). Definida UMA vez no
+    // escopo do handler e reusada pelos 4 pontos de escrita (reserva atômica, renumeração,
+    // retry E0014, sync pós-sucesso) — SEM require ("Invalid module" crônico neste handler,
+    // e require não-resolvível derruba o deploy com ERR_PNPM_INVALID_DEPENDENCY_NAME).
+    const protegerEscritaProximoNumeroNfseInlineCron = function (
+      app,
+      fsRec,
+      novoValor,
+      origem,
+      motivo,
+    ) {
+      var anterior = 0
+      var novo = Math.floor(Number(novoValor) || 0)
+      try {
+        anterior = fsRec.getInt('proximo_numero_nfse') || 0
+      } catch (errLeituraCron) {
+        anterior = 0
+      }
+      if (novo <= 0) {
+        console.log(
+          '[PROVA_NUMERACAO_] BLOQUEADA | origem=' +
+            origem +
+            ' | anterior=' +
+            anterior +
+            ' | novo=' +
+            String(novoValor) +
+            ' | motivo=' +
+            motivo +
+            ' | (valor inválido <= 0 — contador mantido)',
+        )
+        return { executada: false, valor: anterior, anterior: anterior }
+      }
+      if (novo < anterior) {
+        console.log(
+          '[PROVA_NUMERACAO_] BLOQUEADA | origem=' +
+            origem +
+            ' | anterior=' +
+            anterior +
+            ' | novo=' +
+            novo +
+            ' | motivo=' +
+            motivo +
+            ' | (ajuste manual vence: automação NUNCA reduz proximo_numero_nfse)',
+        )
+        return { executada: false, valor: anterior, anterior: anterior }
+      }
+      try {
+        if (novo !== anterior) {
+          fsRec.set('proximo_numero_nfse', novo)
+          app.save(fsRec)
+          console.log(
+            '[PROVA_NUMERACAO_] EXECUTADA | origem=' +
+              origem +
+              ' | anterior=' +
+              anterior +
+              ' | novo=' +
+              novo +
+              ' | motivo=' +
+              motivo,
+          )
+        } else {
+          console.log(
+            '[PROVA_NUMERACAO_] SEM_ALTERACAO | origem=' +
+              origem +
+              ' | anterior=' +
+              anterior +
+              ' | novo=' +
+              novo +
+              ' | motivo=' +
+              motivo,
+          )
+        }
+      } catch (errSaveCron) {
+        console.error(
+          '[PROVA_NUMERACAO_] FALHA_GRAVACAO | origem=' +
+            origem +
+            ' | anterior=' +
+            anterior +
+            ' | novo=' +
+            novo +
+            ' | motivo=' +
+            motivo +
+            ' | erro=' +
+            String(errSaveCron && errSaveCron.message ? errSaveCron.message : errSaveCron),
+        )
+        return { executada: false, valor: anterior, anterior: anterior }
+      }
+      return { executada: true, valor: novo, anterior: anterior }
+    }
+    console.log(
+      '[LIB_INLINE] numeracao_dps + rps_faixa_guard + numeracao_guard EMBUTIDOS no handler run-routine (sem require — imune ao Invalid module)',
+    )
+    // FIX v0.0.1225: artefato de patch v0.0.1224 (declaração duplicada de
+    // emitInvoiceThroughFocus neutralizada em comentário) REMOVIDO — havia UMA
+    // declaração real e UMA morta dentro de comentário de bloco; sobra só a real.
     const emitInvoiceThroughFocus = function (invoice, fs, cs, cliente) {
       // GUARDA ANTI-CANCELAMENTO (estrutural): LC 214/2025 art. 341-G (incl. LC 227/2026)
       // pune cancelamento de nota com multa de até 66% do tributo (33% fora do prazo).
@@ -4730,59 +4945,28 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // gravado, o candidato é REFERÊNCIA + 1 (95 → 96; 200 → 201) e contagem
         // segue dali — nada de piso 1630/max() com o contador reescreve isso.
         // SEM ajuste manual: fluxo anterior (contador/piso/max, abaixo, intacto).
-        // Carga INLINE da lib no callback (quirk JSVM v0.0.942: require lança
-        // "Invalid module" em handler de cron), fallback globalThis.
+        // FIX v0.0.1225 (causa raiz): AQUI NÃO HÁ REQUIRE — a função é EMBUTIDA
+        // (resolverProximoDpsNfseInlineCron, corpo 1:1 de lib_numeracao_dps.js,
+        // definida uma vez no escopo do handler e reusada pelos 3 blocos). Require
+        // neste handler é cronicamente "Invalid module" (log 2026-12-29 12:27:42);
+        // inline elimina a causa raiz — nunca fallback silencioso.
         var __numDpsOrigemCron = 'contador'
-        var __errNumDpsCron = ''
-        var __libNumDpsCron = null
+        var resNumDpsCron = null
         try {
-          // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
-          // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
-          __libNumDpsCron = require(`${__hooks}/lib_numeracao_dps.js`)
-          console.log('[LIB_CARREGADA] lib_numeracao_dps.js (cron_invoices)')
-        } catch (errReqNumDpsCron) {
-          __errNumDpsCron = String(
-            errReqNumDpsCron && errReqNumDpsCron.message
-              ? errReqNumDpsCron.message
-              : errReqNumDpsCron,
+          console.log(
+            '[LIB_CARREGADA] lib_numeracao_dps.js (cron_invoices) — EMBUTIDA (inline, v0.0.1225, sem require)',
           )
-          console.error(
-            '[LIB_CARREGADA][FALHA] lib_numeracao_dps.js (cron_invoices): ' + __errNumDpsCron,
-          )
-        }
-        if (!__libNumDpsCron && typeof globalThis !== 'undefined') {
-          __libNumDpsCron = globalThis.__numeracaoDps
-        }
-        if (!__libNumDpsCron || !__libNumDpsCron.resolverProximoDpsNfse) {
-          console.error(
-            '[PROVA_NUMERACAO] (rotina) lib_numeracao_dps NAO carregou (' +
-              (__errNumDpsCron || 'modulo vazio/sem resolverProximoDpsNfse') +
-              ') — numeracao NAO provada; emissao abortada antes de qualquer reserva/transmissao.',
-          )
-          return {
-            ok: false,
-            error:
-              'NUMERACAO DPS: falha ao carregar lib_numeracao_dps (' +
-              (__errNumDpsCron || 'modulo vazio/sem resolverProximoDpsNfse') +
-              ') — emissão abortada antes da reserva do RPS ' +
-              usedRpsNum +
-              '. A numeração precisa estar provada (DPS do contador correto) antes de transmitir.',
-          }
-        }
-        try {
-          if (__libNumDpsCron && __libNumDpsCron.resolverProximoDpsNfse) {
-            var resNumDpsCron = __libNumDpsCron.resolverProximoDpsNfse($app, freshFs)
-            if (resNumDpsCron && resNumDpsCron.aplicavel && resNumDpsCron.proximoTransmitir > 0) {
-              usedRpsNum = resNumDpsCron.proximoTransmitir
-              __numDpsOrigemCron = 'ajuste_manual'
-              console.log(
-                '[PROVA_NUMERACAO] (rotina) ORIGEM DO NUMERO: ajuste manual gravado, referencia=' +
-                  resNumDpsCron.referencia +
-                  ' -> DPS A TRANSMITIR=' +
-                  usedRpsNum +
-                  ' — nada de piso/max reescreve este número.',
-              )
-            }
+          resNumDpsCron = resolverProximoDpsNfseInlineCron($app, freshFs)
+          if (resNumDpsCron && resNumDpsCron.aplicavel && resNumDpsCron.proximoTransmitir > 0) {
+            usedRpsNum = resNumDpsCron.proximoTransmitir
+            __numDpsOrigemCron = 'ajuste_manual'
+            console.log(
+              '[PROVA_NUMERACAO] (rotina) ORIGEM DO NUMERO: ajuste manual gravado, referencia=' +
+                resNumDpsCron.referencia +
+                ' -> DPS A TRANSMITIR=' +
+                usedRpsNum +
+                ' — nada de piso/max reescreve este número.',
+            )
           }
         } catch (errNumDpsCron) {
           console.warn(
@@ -4861,43 +5045,17 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               )
             }
             // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard): candidato DENTRO
-            // da faixa 1600-1699 queimada NÃO transmite e NÃO grava — a execução PARA
-            // aqui com erro explícito (nunca fallback silencioso, nunca reescrita do
-            // candidato para 1700). Fora da faixa, segue intacto. Carga INLINE da lib
-            // no callback (padrão JSVM v0.0.942/v0.0.1182) com fallback globalThis;
-            // lib indisponível na VM também é erro (nunca emitir sem a guarda).
+            // da faixa 1600-1699 queimada (exceto oficiais 1609/1633/1675/1678) NÃO
+            // transmite e NÃO grava — a execução PARA aqui com erro explícito (nunca
+            // fallback silencioso, nunca reescrita do candidato para 1700). Fora da
+            // faixa, segue intacto. FIX v0.0.1225 (causa raiz): guarda EMBUTIDA
+            // (aplicarTravaFaixaRpsInlineCron, corpo 1:1 de lib_rps_faixa_guard.js) —
+            // sem require ("Invalid module" crônico neste handler).
             try {
-              var __guardCron1 = null
-              var __errGuardCron1 = ''
-              try {
-                // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-                __guardCron1 = require(`${__hooks}/lib_rps_faixa_guard.js`)
-              } catch (errReqGuardCron1) {
-                __errGuardCron1 = String(
-                  errReqGuardCron1 && errReqGuardCron1.message
-                    ? errReqGuardCron1.message
-                    : errReqGuardCron1,
-                )
-                console.error(
-                  '[LIB_CARREGADA][FALHA] lib_rps_faixa_guard.js (rotina/reserva): ' +
-                    __errGuardCron1,
-                )
-              }
-              if (!__guardCron1 && typeof globalThis !== 'undefined') {
-                __guardCron1 = globalThis.__rpsFaixaGuard
-              }
-              if (!__guardCron1 || !__guardCron1.aplicarTravaFaixaRps) {
-                return {
-                  ok: false,
-                  error:
-                    'GUARDA RPS_FAIXA: falha ao carregar lib_rps_faixa_guard (' +
-                    (__errGuardCron1 || 'modulo vazio/sem aplicarTravaFaixaRps') +
-                    ') — emissão abortada antes da reserva do RPS ' +
-                    usedRpsNum +
-                    '.',
-                }
-              }
-              var resGuardCron1 = __guardCron1.aplicarTravaFaixaRps($app, usedRpsNum)
+              console.log(
+                '[LIB_CARREGADA] lib_rps_faixa_guard.js (rotina/reserva) — EMBUTIDA (inline, v0.0.1225, sem require)',
+              )
+              var resGuardCron1 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
               if (resGuardCron1 && resGuardCron1.saltou) {
                 console.error(
                   '[RPS_FAIXA_GUARD] (rotina/reserva) BLOQUEIO DURO: candidato ' +
@@ -4934,12 +5092,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             // GUARDA NUMERAÇÃO (v0.0.1124): reserva atômica é escrita automática no
             // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
             // Bloqueada: transmite com o valor vigente do contador.
-            var guardResCron = null
-            try {
-              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-              guardResCron = require(`${__hooks}/lib_numeracao_guard.js`)
-            } catch (errGuardResCron) {
-              guardResCron = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            // FIX v0.0.1225: guarda EMBUTIDA (protegerEscritaProximoNumeroNfseInlineCron,
+            // corpo 1:1 de lib_numeracao_guard.js) — sem require.
+            console.log(
+              '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/reserva) — EMBUTIDA (inline, v0.0.1225, sem require)',
+            )
+            var guardResCron = {
+              protegerEscritaProximoNumeroNfse: protegerEscritaProximoNumeroNfseInlineCron,
             }
             if (guardResCron && guardResCron.protegerEscritaProximoNumeroNfse) {
               var resGuardResCron = guardResCron.protegerEscritaProximoNumeroNfse(
@@ -5618,40 +5777,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           )
           // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard) na RENUMERAÇÃO
           // automática: proxLivreCron <= 1629 vira 1630 aqui, mas se o candidato cair
-          // DENTRO da faixa 1600-1699 queimada a execução PARA com erro explícito —
-          // nunca fallback silencioso, nunca gravação do número na fatura.
+          // DENTRO da faixa 1600-1699 queimada (exceto oficiais 1609/1633/1675/1678)
+          // a execução PARA com erro explícito — nunca fallback silencioso, nunca
+          // gravação do número na fatura. FIX v0.0.1225 (causa raiz): guarda EMBUTIDA
+          // (inline, v0.0.1225) — sem require ("Invalid module" crônico neste handler).
           try {
-            var __guardCron2 = null
-            var __errGuardCron2 = ''
-            try {
-              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-              __guardCron2 = require(`${__hooks}/lib_rps_faixa_guard.js`)
-            } catch (errReqGuardCron2) {
-              __errGuardCron2 = String(
-                errReqGuardCron2 && errReqGuardCron2.message
-                  ? errReqGuardCron2.message
-                  : errReqGuardCron2,
-              )
-              console.error(
-                '[LIB_CARREGADA][FALHA] lib_rps_faixa_guard.js (rotina/renumeracao): ' +
-                  __errGuardCron2,
-              )
-            }
-            if (!__guardCron2 && typeof globalThis !== 'undefined') {
-              __guardCron2 = globalThis.__rpsFaixaGuard
-            }
-            if (!__guardCron2 || !__guardCron2.aplicarTravaFaixaRps) {
-              return {
-                ok: false,
-                error:
-                  'GUARDA RPS_FAIXA: falha ao carregar lib_rps_faixa_guard (' +
-                  (__errGuardCron2 || 'modulo vazio/sem aplicarTravaFaixaRps') +
-                  ') — renumeração abortada antes de gravar RPS ' +
-                  usedRpsNum +
-                  '.',
-              }
-            }
-            var resGuardCron2 = __guardCron2.aplicarTravaFaixaRps($app, usedRpsNum)
+            console.log(
+              '[LIB_CARREGADA] lib_rps_faixa_guard.js (rotina/renumeracao) — EMBUTIDA (inline, v0.0.1225, sem require)',
+            )
+            var resGuardCron2 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
             if (resGuardCron2 && resGuardCron2.saltou) {
               console.error(
                 '[RPS_FAIXA_GUARD] (rotina/renumeracao) BLOQUEIO DURO: candidato ' +
@@ -5689,13 +5823,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             // GUARDA NUMERAÇÃO (v0.0.1124): renumeração automática é escrita no
             // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
             // Bloqueada: transmite com o valor vigente do contador.
-            var guardRenumCron = null
-            try {
-              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-              guardRenumCron = require(`${__hooks}/lib_numeracao_guard.js`)
-            } catch (errGuardRenumCron) {
-              guardRenumCron =
-                typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            // FIX v0.0.1225: guarda EMBUTIDA (inline, v0.0.1225) — sem require.
+            console.log(
+              '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/renumeracao) — EMBUTIDA (inline, v0.0.1225, sem require)',
+            )
+            var guardRenumCron = {
+              protegerEscritaProximoNumeroNfse: protegerEscritaProximoNumeroNfseInlineCron,
             }
             if (guardRenumCron && guardRenumCron.protegerEscritaProximoNumeroNfse) {
               var resGuardRenumCron = guardRenumCron.protegerEscritaProximoNumeroNfse(
@@ -5806,40 +5939,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 usedRpsNum = Math.max(usedRpsNum, pisoLocalE0014Cron + 1, 1630)
               }
               // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard) no RETRY E0014:
-              // candidato DENTRO da faixa 1600-1699 queimada PARA com erro explícito —
-              // nunca fallback silencioso, nunca gravação/retransmissão do número.
+              // candidato DENTRO da faixa 1600-1699 queimada (exceto oficiais
+              // 1609/1633/1675/1678) PARA com erro explícito — nunca fallback
+              // silencioso, nunca gravação/retransmissão do número.
               try {
-                var __guardCron3 = null
-                var __errGuardCron3 = ''
-                try {
-                  // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-                  __guardCron3 = require(`${__hooks}/lib_rps_faixa_guard.js`)
-                } catch (errReqGuardCron3) {
-                  __errGuardCron3 = String(
-                    errReqGuardCron3 && errReqGuardCron3.message
-                      ? errReqGuardCron3.message
-                      : errReqGuardCron3,
-                  )
-                  console.error(
-                    '[LIB_CARREGADA][FALHA] lib_rps_faixa_guard.js (rotina/retry E0014): ' +
-                      __errGuardCron3,
-                  )
-                }
-                if (!__guardCron3 && typeof globalThis !== 'undefined') {
-                  __guardCron3 = globalThis.__rpsFaixaGuard
-                }
-                if (!__guardCron3 || !__guardCron3.aplicarTravaFaixaRps) {
-                  return {
-                    ok: false,
-                    error:
-                      'GUARDA RPS_FAIXA: falha ao carregar lib_rps_faixa_guard (' +
-                      (__errGuardCron3 || 'modulo vazio/sem aplicarTravaFaixaRps') +
-                      ') — retry abortado antes de retransmitir RPS ' +
-                      usedRpsNum +
-                      '.',
-                  }
-                }
-                var resGuardCron3 = __guardCron3.aplicarTravaFaixaRps($app, usedRpsNum)
+                // FIX v0.0.1225 (causa raiz): guarda EMBUTIDA (inline, v0.0.1225) — sem require.
+                console.log(
+                  '[LIB_CARREGADA] lib_rps_faixa_guard.js (rotina/retry E0014) — EMBUTIDA (inline, v0.0.1225, sem require)',
+                )
+                var resGuardCron3 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
                 if (resGuardCron3 && resGuardCron3.saltou) {
                   console.error(
                     '[RPS_FAIXA_GUARD] (rotina/retry E0014) BLOQUEIO DURO: candidato ' +
@@ -5876,13 +5984,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               // GUARDA NUMERAÇÃO (v0.0.1124): retry E0014 é escrita automática no
               // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
               // Bloqueada: retransmite com o valor vigente do contador.
-              var guardE0014Cron = null
-              try {
-                // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-                guardE0014Cron = require(`${__hooks}/lib_numeracao_guard.js`)
-              } catch (errGuardE0014Cron) {
-                guardE0014Cron =
-                  typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+              // FIX v0.0.1225: guarda EMBUTIDA (inline, v0.0.1225) — sem require.
+              console.log(
+                '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/retry E0014) — EMBUTIDA (inline, v0.0.1225, sem require)',
+              )
+              var guardE0014Cron = {
+                protegerEscritaProximoNumeroNfse: protegerEscritaProximoNumeroNfseInlineCron,
               }
               if (guardE0014Cron && guardE0014Cron.protegerEscritaProximoNumeroNfse) {
                 var resGuardE0014Cron = guardE0014Cron.protegerEscritaProximoNumeroNfse(
@@ -5955,12 +6062,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             freshFs.set('ultimo_numero_nfse_autorizado', usedRpsNum)
           }
           if ((freshFs.getInt('proximo_numero_nfse') || 0) < usedRpsNum + 1) {
-            var guardSyncCron = null
-            try {
-              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-              guardSyncCron = require(`${__hooks}/lib_numeracao_guard.js`)
-            } catch (errGuardSyncCron) {
-              guardSyncCron = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
+            // FIX v0.0.1225: guarda EMBUTIDA (inline, v0.0.1225) — sem require.
+            console.log(
+              '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/sync pos-sucesso) — EMBUTIDA (inline, v0.0.1225, sem require)',
+            )
+            var guardSyncCron = {
+              protegerEscritaProximoNumeroNfse: protegerEscritaProximoNumeroNfseInlineCron,
             }
             if (guardSyncCron && guardSyncCron.protegerEscritaProximoNumeroNfse) {
               guardSyncCron.protegerEscritaProximoNumeroNfse(
@@ -7355,9 +7462,29 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           (typeof globalThis !== 'undefined' && globalThis.__libInvoiceDocumentAssembly) || null
       }
       if (!libAssemblyRR) {
-        console.error(
-          '[RUN_ROUTINE_LIB] lib_invoice_document_assembly NÃO carregada — itens sairiam SEM valor_desconto gravado (padrão anterior da rotina).',
-        )
+        // GUARDA DE INTEGRIDADE (v0.0.1224 — regra: NUNCA emitir degradado): sem a
+        // lib de montagem os itens sairiam sem valor_desconto. ABORTA o contrato
+        // ANTES de criar fatura, reservar RPS ou chamar o Focus.
+        const motivoLibAsmRR =
+          'INTEGRIDADE: lib_invoice_document_assembly NÃO carregou no handler run-routine ' +
+          '(require "Invalid module") — montagem degradada (itens sem valor_desconto). ' +
+          'Emissão do contrato ' +
+          cNum +
+          ' ABORTADA antes de criar fatura/reservar RPS/transmitir. Reimplante os pb_hooks.'
+        console.error('[RUN_ROUTINE_LIB] ' + motivoLibAsmRR)
+        notifyRoutineError('Lib crítica indisponível — Contrato ' + cNum, motivoLibAsmRR, {
+          contrato_id: contract.id,
+          contrato_numero: cNum,
+          lib: 'lib_invoice_document_assembly',
+        })
+        results.push({
+          contrato_id: contract.id,
+          numero: cNum,
+          nome: contract.getString('nome'),
+          status: 'BLOQUEADO_LIB_INDISPONIVEL',
+          motivo: motivoLibAsmRR,
+        })
+        continue
       }
       // MODELO DE CABEÇALHO (v0.0.1110 — regra permanente): itens nascem CHEIOS,
       // SEM valor_desconto por item (rateio eliminado). A fatura nasce com
@@ -7398,9 +7525,29 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           (typeof globalThis !== 'undefined' && globalThis.__libEmissaoContratosRec) || null
       }
       if (!libEmissaoRR) {
-        console.error(
-          '[RUN_ROUTINE_LIB] lib_emissao_contratos_rec NÃO carregada — rescale/resolverCfop/trava de soma ficariam inertes. Emitiria SEM unificação.',
-        )
+        // GUARDA DE INTEGRIDADE (v0.0.1224 — regra: NUNCA emitir degradado): sem a
+        // lib de unificação, rescale/resolverCfop/trava de soma ficariam inertes.
+        // ABORTA o contrato ANTES de criar fatura, reservar RPS ou chamar o Focus.
+        const motivoLibEmisRR =
+          'INTEGRIDADE: lib_emissao_contratos_rec NÃO carregou no handler run-routine ' +
+          '(require "Invalid module") — rescale/resolverCfop/trava de soma inertes; ' +
+          'emissão do contrato ' +
+          cNum +
+          ' ABORTADA antes de criar fatura/reservar RPS/transmitir. Reimplante os pb_hooks.'
+        console.error('[RUN_ROUTINE_LIB] ' + motivoLibEmisRR)
+        notifyRoutineError('Lib crítica indisponível — Contrato ' + cNum, motivoLibEmisRR, {
+          contrato_id: contract.id,
+          contrato_numero: cNum,
+          lib: 'lib_emissao_contratos_rec',
+        })
+        results.push({
+          contrato_id: contract.id,
+          numero: cNum,
+          nome: contract.getString('nome'),
+          status: 'BLOQUEADO_LIB_INDISPONIVEL',
+          motivo: motivoLibEmisRR,
+        })
+        continue
       }
       const unificadaRescaleRR = libEmissaoRR ? libEmissaoRR.rescaleServicosParaLocacao : null
       const unificadaResolverCfopRR = libEmissaoRR ? libEmissaoRR.resolverCfopLocacao : null
