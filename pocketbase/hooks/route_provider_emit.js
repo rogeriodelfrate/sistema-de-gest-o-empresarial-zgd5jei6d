@@ -3388,6 +3388,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       if (cTribMun3Digitos) {
         payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
       }
+      // FIX E0312 (v0.0.1234) — PAR CONSISTENTE item_lista_servico/cTribMun: quando o
+      // override por município de incidência se aplica (não-Salvador + cTribNac=010501),
+      // o cTribMun NÃO pode sair com o código de Salvador gravado no cadastro (02798) —
+      // o par (001, 02798) rejeita com E0312. Força '001' na MESMA condição do override.
+      if (!isSalvadorIncidenciaManual && codTribNacManualFinal === '010501') {
+        payload.codigo_tributacao_municipal_iss = '001'
+        console.log(
+          '[PROVA_E0312] (MANUAL) cTribMun FINAL a transmitir: codigo_tributacao_municipal_iss="' +
+            payload.codigo_tributacao_municipal_iss +
+            '", item_lista_servico="' +
+            payload.item_lista_servico +
+            '" (município de incidência=' +
+            codMunIncidenciaManual +
+            ') — par consistente, nunca 02798 fora de Salvador.',
+        )
+      }
 
       // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes
       sanitizarPayloadNfseNacional(payload)
