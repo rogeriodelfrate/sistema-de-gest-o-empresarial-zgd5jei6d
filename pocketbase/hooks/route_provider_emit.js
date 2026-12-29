@@ -2625,6 +2625,129 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             ),
         )
       }
+      // ===== HELPERS DE NUMERAÇÃO (v0.0.1234 — causa raiz do E0014 REC-0174/CON-025)
+      // Escopo local de emitirNfseFocus (padrão JSVM: nada de require em profundidade).
+      // (1) GUARDA ANTI-REUSO: candidato <= maior DPS JÁ AUTORIZADO conhecido e não é
+      //     a reemissão da própria fatura -> ABORTA antes do provedor (E0014 é pago).
+      // (2) SYNC IMEDIATO: DPS autorizado -> proximo_numero_nfse = autorizado + 1 no
+      //     MOMENTO da autorização (relê fiscal_settings fresco; só avança; a Villa
+      //     Valencia autorizou 105 e o contador só andou na vigília — nunca mais).
+      function __guardaAntiReusoDpsEmit(app, candidato, inv, origem) {
+        const numCand = Math.floor(Number(candidato) || 0)
+        if (!(numCand > 0)) return
+        let maxAutEmit = 0
+        try {
+          const recsAutEmit = app.findRecordsByFilter(
+            'invoices',
+            'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+            '-updated',
+            500,
+            0,
+          )
+          for (let iaEmit = 0; iaEmit < recsAutEmit.length; iaEmit++) {
+            const vaEmit = parseInt(recsAutEmit[iaEmit].getString('numero_rps'), 10)
+            if (!isNaN(vaEmit) && vaEmit > maxAutEmit) maxAutEmit = vaEmit
+          }
+        } catch (errAntiReusoEmit) {
+          console.warn(
+            '[PROVA_E0014] (' +
+              origem +
+              ') consulta de autorizados falhou — guarda anti-reuso DESARMADA nesta passada (não bloqueia por falta de dados): ' +
+              String(
+                errAntiReusoEmit && errAntiReusoEmit.message
+                  ? errAntiReusoEmit.message
+                  : errAntiReusoEmit,
+              ),
+          )
+          return
+        }
+        const rpsPropriaEmit = String(inv.getString('numero_rps') || '').trim()
+        if (numCand <= maxAutEmit && rpsPropriaEmit !== String(numCand)) {
+          const msgAntiReusoEmit =
+            'GUARDA ANTI-REUSO E0014: o DPS candidato ' +
+            numCand +
+            ' já foi AUTORIZADO na SEFAZ (maior autorizado conhecido: ' +
+            maxAutEmit +
+            ') e não é a reemissão da própria fatura — emissão ABORTADA ANTES do provedor (reenviar geraria E0014, rejeição paga). Ajuste fiscal_settings.proximo_numero_nfse para um número livre e reemitir.'
+          console.error('[PROVA_E0014] (' + origem + ') ' + msgAntiReusoEmit)
+          throw new Error(msgAntiReusoEmit)
+        }
+        console.log(
+          '[PROVA_E0014] (' +
+            origem +
+            ') DPS candidato ' +
+            numCand +
+            ' > maior autorizado conhecido (' +
+            maxAutEmit +
+            ') — liberado para transmissão.',
+        )
+      }
+      function __avancarContadorPosAutorizacaoEmit(app, numeroAutorizado, origem) {
+        const numAutEmit = Math.floor(Number(numeroAutorizado) || 0)
+        if (!(numAutEmit > 0)) return
+        let fsSyncEmit = null
+        try {
+          fsSyncEmit = app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+        } catch (_) {}
+        if (!fsSyncEmit) {
+          console.error(
+            '[PROVA_NUMERACAO_SYNC] (' +
+              origem +
+              ') fiscal_settings não encontrado — contador NÃO avançou pós-autorização.',
+          )
+          return
+        }
+        const anteriorProxEmit = fsSyncEmit.getInt('proximo_numero_nfse') || 0
+        const novoProxEmit = numAutEmit + 1
+        if (novoProxEmit > anteriorProxEmit) {
+          try {
+            fsSyncEmit.set('proximo_numero_nfse', novoProxEmit)
+            if (numAutEmit > (fsSyncEmit.getInt('ultimo_numero_nfse_autorizado') || 0)) {
+              fsSyncEmit.set('ultimo_numero_nfse_autorizado', numAutEmit)
+            }
+            app.save(fsSyncEmit)
+            console.log(
+              '[PROVA_NUMERACAO_SYNC] (' +
+                origem +
+                ') DPS ' +
+                numAutEmit +
+                ' AUTORIZADO — proximo_numero_nfse avançado IMEDIATAMENTE: ' +
+                anteriorProxEmit +
+                ' -> ' +
+                novoProxEmit +
+                ' (nunca regride; ajuste manual preservado; sem esperar a vigília).',
+            )
+          } catch (errSyncSaveEmit) {
+            console.error(
+              '[PROVA_NUMERACAO_SYNC] (' +
+                origem +
+                ') FALHA AO GRAVAR avanço (' +
+                anteriorProxEmit +
+                ' -> ' +
+                novoProxEmit +
+                '): ' +
+                String(
+                  errSyncSaveEmit && errSyncSaveEmit.message
+                    ? errSyncSaveEmit.message
+                    : errSyncSaveEmit,
+                ) +
+                ' — emissão seguinte poderia reusar o DPS ' +
+                numAutEmit +
+                ' (E0014).',
+            )
+          }
+        } else {
+          console.log(
+            '[PROVA_NUMERACAO_SYNC] (' +
+              origem +
+              ') contador já em ' +
+              anteriorProxEmit +
+              ' (>= ' +
+              novoProxEmit +
+              ') — nada a avançar.',
+          )
+        }
+      }
       // PISO LOCAL (v0.0.901 — RPS ÚNICO, causa raiz [E0014] REC-099/REC-117_SRV):
       // maior numero_rps JÁ GRAVADO em invoices (qualquer estado, incluindo
       // canceladas/rejeitadas) + 1. Sem isto, uma rota cuja reserva própria falhou
@@ -2774,10 +2897,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           )
         }
       } catch (errReserva) {
-        console.warn(
-          '[route_provider_emit] Falha na reserva atômica de RPS (seguindo com número em memória):',
-          errReserva,
-        )
+        // FIX E0014 REC-0174 (v0.0.1234): reserva que falhou NÃO transmite mais
+        // "com número em memória" — era exatamente esse caminho que reusava DPS
+        // já autorizado. Aborta com erro explícito ANTES do provedor.
+        const msgReservaFalhaEmit =
+          'GUARDA NUMERACAO: falha na reserva atômica do RPS — emissão ABORTADA antes do provedor (nunca transmitir sem reserva atômica; causa raiz do E0014 da REC-0174): ' +
+          String(errReserva && errReserva.message ? errReserva.message : errReserva)
+        console.error('[PROVA_NUMERACAO] (manual) ' + msgReservaFalhaEmit)
+        throw new Error(msgReservaFalhaEmit)
       }
       const codMunicipalItem = (
         listaSrv.find((it) => it.codigo_servico_municipal)?.codigo_servico_municipal || ''
@@ -3646,6 +3773,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             ' — transmissão prossegue (v0.0.598).',
         )
       }
+      // GUARDA ANTI-REUSO E0014 (v0.0.1234 — REC-0174/CON-025 reusou o DPS 105 já
+      // autorizado da Villa Valencia): ANTES de transmitir, o candidato é comparado
+      // com o maior número JÁ AUTORIZADO conhecido (invoices com numero_nfse ou
+      // status_servico=Autorizada). Aborta ANTES de chamar o provedor.
+      __guardaAntiReusoDpsEmit(
+        $app,
+        nfseNumberingInfo.usedRpsNumero,
+        invoice,
+        'route_provider_emit',
+      )
       const sendNfsenRpe = () =>
         $http.send({
           url: baseUrl + endpoint,
@@ -3782,6 +3919,36 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             'Conjunto Série/Número/CNPJ já utilizado na Sefaz (EDOC141) mesmo após 3 reservas automáticas de novo RPS (último: ' +
               (Number(nfseNumberingInfo.usedRpsNumero) || 0) +
               '). Verifique o contador fiscal em Configurações > Fiscal e tente novamente.',
+          )
+        }
+      }
+      // SYNC IMEDIATO DO CONTADOR (v0.0.1234 — causa raiz do E0014 REC-0174/CON-025):
+      // resposta 2xx significa DPS consumido no Ambiente Nacional (autorizado OU
+      // processando_autorizacao — o número queima em ambos). proximo_numero_nfse é
+      // empurrado para usedRpsNumero + 1 IMEDIATAMENTE (relê fiscal_settings fresco;
+      // só avança; ajuste manual preservado), sem depender da vigília das 19:45.
+      if (res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202) {
+        try {
+          let stSyncEmit = ''
+          try {
+            stSyncEmit = String((JSON.parse(String(res.raw || '{}')) || {}).status || '')
+          } catch (_) {}
+          console.log(
+            '[PROVA_NUMERACAO_SYNC] (manual) resposta 2xx do provedor (' +
+              (stSyncEmit || 'sem status') +
+              ') — DPS ' +
+              (Number(nfseNumberingInfo.usedRpsNumero) || 0) +
+              ' consumido; sincronizando contador no ato.',
+          )
+          __avancarContadorPosAutorizacaoEmit(
+            $app,
+            Number(nfseNumberingInfo.usedRpsNumero) || 0,
+            'route_provider_emit',
+          )
+        } catch (errSyncEmit) {
+          console.error(
+            '[PROVA_NUMERACAO_SYNC] (manual) falha NAO-BLOQUEANTE no sync pós-autorização (emissão seguinte poderia reusar o número — E0014): ' +
+              String(errSyncEmit && errSyncEmit.message ? errSyncEmit.message : errSyncEmit),
           )
         }
       }
