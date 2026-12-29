@@ -5329,6 +5329,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const codMunicipalFinalCron =
           !isSalvadorIncidenciaCron && codTribNacionalIss === '010501' ? '001' : codMunItem
         const itemListaServicoEnvio = codMunicipalFinalCron
+        if (!isSalvadorIncidenciaCron && codTribNacionalIss === '010501') {
+          console.log(
+            '[PROVA_E0312] (CRON) codigo municipal por incidência: município de incidência=' +
+              codMunIncidenciaCron +
+              ' (não-Salvador) + cTribNac=010501 → item_lista_servico="001" (padrão São Paulo, alíquota 2,9%) em vez de "' +
+              codMunItem +
+              '" gravado no cadastro.',
+          )
+        }
         // GUARDA [PROVA_TOMADOR] (rotina de contratos) — v0.0.646: prova o IBGE
         // canônico enviado, espelhando o log do caminho manual corrigido.
         console.log(
