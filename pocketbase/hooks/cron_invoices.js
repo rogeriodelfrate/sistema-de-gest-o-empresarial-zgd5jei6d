@@ -5235,13 +5235,92 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             } catch (_) {
               __textoErroCron = ''
             }
+            // FIX E0014 REC-0174 (v0.0.1236): o estado REAL de uma fatura com falha é
+            // status="Emitida" (ou qualquer status) + status_servico="Erro" — NÃO
+            // "Rejeitada". Qualquer um destes qualifica a fatura para reserva de DPS
+            // nova: status_servico Erro/Rejeitada, histórico E0014/E0312/E0041/EDOC141,
+            // verificacao_json apontando divergência de numeração, ou RPS gravado já
+            // CONSUMIDO por OUTRA fatura autorizada (REC-0174 retransmitiu o DPS 105
+            // autorizado da Villa Valencia → E0014).
+            var __verifJsonCron = ''
+            try {
+              __verifJsonCron = String(invoice.getString('verificacao_json') || '')
+            } catch (_) {
+              __verifJsonCron = ''
+            }
+            var __rpsConsumidoOutraCron = false
+            try {
+              var recsAutReCron = $app.findRecordsByFilter(
+                'invoices',
+                'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+                '-updated',
+                500,
+                0,
+              )
+              for (var iaReCron = 0; iaReCron < recsAutReCron.length; iaReCron++) {
+                if (recsAutReCron[iaReCron].id === invoice.id) continue
+                var vaReCron = parseInt(recsAutReCron[iaReCron].getString('numero_rps'), 10)
+                if (
+                  !isNaN(vaReCron) &&
+                  vaReCron > 0 &&
+                  (vaReCron === usedRpsNum || vaReCron === __rpsAntigoCron)
+                ) {
+                  __rpsConsumidoOutraCron = true
+                  break
+                }
+              }
+            } catch (errAutReCron) {
+              console.warn(
+                '[PROVA_NUMERACAO] (rotina/reemissao) consulta de autorizados falhou (segue com os demais critérios): ' +
+                  String(
+                    errAutReCron && errAutReCron.message ? errAutReCron.message : errAutReCron,
+                  ),
+              )
+            }
             var __rejeitadaCron =
               /erro|rejeitad/i.test(String(invoice.getString('status_servico') || '')) ||
-              /E0014|E0312|E0041|DPS já existe|ja existe um DPS/i.test(__textoErroCron)
-            if (__rejeitadaCron && __rpsAntigoCron > 0 && usedRpsNum <= __rpsAntigoCron) {
+              /E0014|E0312|E0041|EDOC141|DPS já existe|ja existe um DPS/i.test(__textoErroCron) ||
+              /E0014|E0312|E0041|diverg/i.test(__verifJsonCron) ||
+              __rpsConsumidoOutraCron
+            // PROVA DE DIAGNÓSTICO (v0.0.1236): quando a fatura NÃO qualifica para
+            // DPS nova, uma linha no log mostra o estado — nunca silêncio.
+            var __disparaReCron =
+              __rejeitadaCron &&
+              __rpsAntigoCron > 0 &&
+              (usedRpsNum <= __rpsAntigoCron || __rpsConsumidoOutraCron)
+            if (!__disparaReCron) {
+              console.log(
+                '[PROVA_NUMERACAO] (rotina/reemissao) fatura ' +
+                  invoice.getString('numero') +
+                  ' SEM reserva de DPS nova: status=' +
+                  String(invoice.getString('status') || '') +
+                  '/' +
+                  String(invoice.getString('status_servico') || '') +
+                  ', rpsAntigo=' +
+                  __rpsAntigoCron +
+                  ', candidato=' +
+                  usedRpsNum +
+                  ', rpsConsumidoOutra=' +
+                  String(__rpsConsumidoOutraCron) +
+                  ' (rejeitada=' +
+                  String(__rejeitadaCron) +
+                  ')',
+              )
+            }
+            if (__disparaReCron) {
+              var __maxAutReCron = 0
+              try {
+                for (var ibReCron = 0; ibReCron < recsAutReCron.length; ibReCron++) {
+                  if (recsAutReCron[ibReCron].id === invoice.id) continue
+                  var vbReCron = parseInt(recsAutReCron[ibReCron].getString('numero_rps'), 10)
+                  if (!isNaN(vbReCron) && vbReCron > __maxAutReCron) __maxAutReCron = vbReCron
+                }
+              } catch (_) {}
               var proxLivreReCron = Math.max(
                 fsReservaCron.getInt('proximo_numero_nfse') || 0,
                 __rpsAntigoCron + 1,
+                __rpsConsumidoOutraCron ? usedRpsNum + 1 : 0,
+                __maxAutReCron + 1,
               )
               protegerEscritaProximoNumeroNfseInlineCron(
                 $app,
@@ -5257,7 +5336,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               usedRpsNum = proxLivreReCron
               try {
                 invoice.set('numero_rps', String(usedRpsNum))
-                invoice.set('serie_rps', String(usedRpsSerie))
+                // FIX TDZ (v0.0.1236): usedRpsSerie é declarado com const SÓ depois
+                // (linha ~5300) — referenciá-lo aqui lançava ReferenceError dentro
+                // deste try (engolido pelo catch) e a fatura ficava sem o RPS novo.
+                invoice.set('serie_rps', String(freshFs.getString('serie_nfse') || '1'))
                 $app.save(invoice)
               } catch (errSaveReCron) {
                 console.error(
@@ -5272,7 +5354,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               console.log(
                 '[PROVA_NUMERACAO] (rotina/reemissao) fatura ' +
                   invoice.getString('numero') +
-                  ' com emissão rejeitada: RPS antigo ' +
+                  ' com emissão rejeitada (status anterior=' +
+                  String(invoice.getString('status') || '') +
+                  '/' +
+                  String(invoice.getString('status_servico') || '') +
+                  ' | motivo: status_servico Erro/rejeição anterior (E0014/E0312/E0041/EDOC141), verificacao_json divergente ou RPS já consumido por outra fatura autorizada): RPS antigo ' +
                   __rpsAntigoCron +
                   ' NUNCA reutilizado — DPS nova ' +
                   usedRpsNum +

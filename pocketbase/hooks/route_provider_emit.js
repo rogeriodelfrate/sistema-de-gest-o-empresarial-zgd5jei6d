@@ -2895,6 +2895,138 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               fsReserva.getInt('proximo_numero_nfse') +
               ') — nenhuma outra emissão pode usar este número.',
           )
+          // FIX E0014 REC-0174 (v0.0.1236 — espelho do bloco do cron): REEMISSÃO de
+          // fatura em estado de falha REAL (status="Emitida" ou qualquer status +
+          // status_servico="Erro", histórico E0014/E0312/E0041/EDOC141,
+          // verificacao_json divergente, ou RPS já CONSUMIDO por OUTRA fatura
+          // autorizada) NUNCA retransmite o numero_rps gravado — reserva o PRÓXIMO
+          // DPS livre do contador e regrava na fatura ANTES de transmitir. A guarda
+          // anti-reuso v0.0.1234 (abaixo, pré-POST) tem isenção "reemissão da
+          // própria fatura" — é exatamente ela que deixou passar o RPS 105 já
+          // autorizado da Villa Valencia (E0014 pago); a reserva aqui mata a causa.
+          var __rpsAntigoReEmit = 0
+          try {
+            __rpsAntigoReEmit = parseInt(invoice.getString('numero_rps'), 10) || 0
+          } catch (_) {
+            __rpsAntigoReEmit = 0
+          }
+          var __textoErroReEmit = ''
+          try {
+            __textoErroReEmit =
+              String(invoice.getString('status_servico') || '') +
+              ' ' +
+              String(invoice.getString('financeiro_status_detalhe') || '') +
+              ' ' +
+              String(invoice.getString('observacoes') || '') +
+              ' ' +
+              String(invoice.getString('historico_status') || '')
+          } catch (_) {
+            __textoErroReEmit = ''
+          }
+          var __verifJsonReEmit = ''
+          try {
+            __verifJsonReEmit = String(invoice.getString('verificacao_json') || '')
+          } catch (_) {
+            __verifJsonReEmit = ''
+          }
+          var __maxAutReEmit = 0
+          var __consumidoReEmit = false
+          try {
+            var recsAutReEmit = $app.findRecordsByFilter(
+              'invoices',
+              'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+              '-updated',
+              500,
+              0,
+            )
+            for (var iaReEmit = 0; iaReEmit < recsAutReEmit.length; iaReEmit++) {
+              if (recsAutReEmit[iaReEmit].id === invoice.id) continue
+              var vaReEmit = parseInt(recsAutReEmit[iaReEmit].getString('numero_rps'), 10)
+              if (isNaN(vaReEmit) || !(vaReEmit > 0)) continue
+              if (vaReEmit > __maxAutReEmit) __maxAutReEmit = vaReEmit
+              if (vaReEmit === rpsReservado || vaReEmit === __rpsAntigoReEmit) {
+                __consumidoReEmit = true
+              }
+            }
+          } catch (errAutReEmit) {
+            console.warn(
+              '[PROVA_NUMERACAO] (manual/reemissao) consulta de autorizados falhou (segue com os demais critérios): ' +
+                String(errAutReEmit && errAutReEmit.message ? errAutReEmit.message : errAutReEmit),
+            )
+          }
+          var __motivosReEmit = []
+          if (/erro|rejeitad/i.test(String(invoice.getString('status_servico') || ''))) {
+            __motivosReEmit.push('status_servico Erro/rejeição anterior')
+          }
+          if (/E0014|E0312|E0041|EDOC141|DPS já existe|ja existe um DPS/i.test(__textoErroReEmit)) {
+            __motivosReEmit.push('histórico E0014/E0312/E0041/EDOC141')
+          }
+          if (/E0014|E0312|E0041|diverg/i.test(__verifJsonReEmit)) {
+            __motivosReEmit.push('verificacao_json divergente')
+          }
+          if (__consumidoReEmit) {
+            __motivosReEmit.push('RPS já consumido por outra fatura autorizada')
+          }
+          var __rejeitadaReEmit = __motivosReEmit.length > 0
+          if (
+            __rejeitadaReEmit &&
+            __rpsAntigoReEmit > 0 &&
+            (rpsReservado <= __rpsAntigoReEmit ||
+              __consumidoReEmit ||
+              rpsReservado <= __maxAutReEmit)
+          ) {
+            var __motivoReEmit = __motivosReEmit.join('; ')
+            var __proxLivreReEmit = Math.max(
+              fsReserva.getInt('proximo_numero_nfse') || 0,
+              __rpsAntigoReEmit + 1,
+              __maxAutReEmit + 1,
+              __consumidoReEmit ? rpsReservado + 1 : 0,
+            )
+            if (guardResRpe && guardResRpe.protegerEscritaProximoNumeroNfse) {
+              guardResRpe.protegerEscritaProximoNumeroNfse(
+                $app,
+                fsReserva,
+                __proxLivreReEmit + 1,
+                'route_provider_emit/reemissao_dps_nova',
+                'reemissao de fatura em estado de falha (' +
+                  __motivoReEmit +
+                  '): candidato RPS ' +
+                  rpsReservado +
+                  ' coincide com número já consumido — reserva DPS nova',
+              )
+            }
+            rpsReservado = __proxLivreReEmit
+            nfseNumberingInfo.usedRpsNumero = rpsReservado
+            try {
+              invoice.set('numero_rps', String(rpsReservado))
+              invoice.set('serie_rps', String(fsReserva.getString('serie_nfse') || '1'))
+              $app.save(invoice)
+            } catch (errSaveReEmit) {
+              console.error(
+                '[PROVA_NUMERACAO] (manual/reemissao) falha ao gravar DPS nova na fatura: ' +
+                  String(
+                    errSaveReEmit && errSaveReEmit.message ? errSaveReEmit.message : errSaveReEmit,
+                  ),
+              )
+            }
+            console.log(
+              '[PROVA_NUMERACAO] (manual/reemissao) fatura ' +
+                invoice.getString('numero') +
+                ' com emissão em falha (status anterior=' +
+                String(invoice.getString('status') || '') +
+                '/' +
+                String(invoice.getString('status_servico') || '') +
+                ' | motivo: ' +
+                __motivoReEmit +
+                '): RPS antigo ' +
+                __rpsAntigoReEmit +
+                ' NUNCA reutilizado — DPS nova ' +
+                rpsReservado +
+                ' reservada do contador (proximo_numero_nfse=' +
+                fsReserva.getInt('proximo_numero_nfse') +
+                ') e gravada na fatura.',
+            )
+          }
         }
       } catch (errReserva) {
         // FIX E0014 REC-0174 (v0.0.1234): reserva que falhou NÃO transmite mais
