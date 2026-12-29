@@ -4821,10 +4821,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                   ') é a referência, NÃO sobrescreve o candidato.',
               )
             }
-            // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard): candidato em 1590-1699
-            // (zona de aproximação da faixa 1600-1699 queimada) salta para 1700, ANTES
-            // de gravar o contador e transmitir. Carga INLINE da lib no callback
-            // (padrão JSVM v0.0.942) com fallback globalThis.
+            // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard): candidato DENTRO
+            // da faixa 1600-1699 queimada NÃO transmite e NÃO grava — a execução PARA
+            // aqui com erro explícito (nunca fallback silencioso, nunca reescrita do
+            // candidato para 1700). Fora da faixa, segue intacto. Carga INLINE da lib
+            // no callback (padrão JSVM v0.0.942/v0.0.1182) com fallback globalThis;
+            // lib indisponível na VM também é erro (nunca emitir sem a guarda).
             try {
               var __guardCron1 = null
               try {
@@ -4834,19 +4836,48 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               if (!__guardCron1 && typeof globalThis !== 'undefined') {
                 __guardCron1 = globalThis.__rpsFaixaGuard
               }
-              if (__guardCron1 && __guardCron1.aplicarTravaFaixaRps) {
-                var resGuardCron1 = __guardCron1.aplicarTravaFaixaRps($app, usedRpsNum)
-                if (resGuardCron1 && resGuardCron1.numero > 0) usedRpsNum = resGuardCron1.numero
+              if (!__guardCron1 || !__guardCron1.aplicarTravaFaixaRps) {
+                return {
+                  ok: false,
+                  error:
+                    'GUARDA RPS_FAIXA: lib_rps_faixa_guard indisponível — emissão abortada antes da reserva do RPS ' +
+                    usedRpsNum +
+                    '.',
+                }
+              }
+              var resGuardCron1 = __guardCron1.aplicarTravaFaixaRps($app, usedRpsNum)
+              if (resGuardCron1 && resGuardCron1.saltou) {
+                console.error(
+                  '[RPS_FAIXA_GUARD] (rotina/reserva) BLOQUEIO DURO: candidato ' +
+                    usedRpsNum +
+                    ' está na faixa 1600-1699 queimada (E0041/DPS duplicada) — emissão NÃO transmitida, NADA gravado. Fatura: ' +
+                    (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
+                    '.',
+                )
+                return {
+                  ok: false,
+                  error:
+                    'GUARDA RPS_FAIXA: RPS candidato ' +
+                    usedRpsNum +
+                    ' está na faixa queimada 1600-1699 (provoca E0041/DPS duplicada na SEFAZ). Emissão BLOQUEADA — ajustar fiscal_settings.proximo_numero_nfse acima de 1699 antes de reemitir.',
+                }
               }
             } catch (errGuardFaixaCron1) {
-              console.warn(
-                '[RPS_FAIXA_GUARD] (rotina/reserva) falha nao-bloqueante: ' +
+              console.error(
+                '[RPS_FAIXA_GUARD] (rotina/reserva) erro ao aplicar a guarda — emissão abortada (nunca transmitir sem a guarda): ' +
                   String(
                     errGuardFaixaCron1 && errGuardFaixaCron1.message
                       ? errGuardFaixaCron1.message
                       : errGuardFaixaCron1,
                   ),
               )
+              return {
+                ok: false,
+                error:
+                  'GUARDA RPS_FAIXA: falha ao aplicar a trava de faixa — emissão abortada antes da reserva do RPS ' +
+                  usedRpsNum +
+                  '.',
+              }
             }
             // GUARDA NUMERAÇÃO (v0.0.1124): reserva atômica é escrita automática no
             // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
@@ -5520,9 +5551,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           let proxLivreCron = freshFs.getInt('proximo_numero_nfse') || 1
           if (proxLivreCron <= 1629) proxLivreCron = 1630
           usedRpsNum = proxLivreCron
-          // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard) na RENUMERAÇÃO automática:
-          // proxLivreCron <= 1629 vira 1630 aqui, mas o contador pode apontar para a
-          // faixa queimada 1600-1699 — candidato em 1590-1699 salta para 1700.
+          // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard) na RENUMERAÇÃO
+          // automática: proxLivreCron <= 1629 vira 1630 aqui, mas se o candidato cair
+          // DENTRO da faixa 1600-1699 queimada a execução PARA com erro explícito —
+          // nunca fallback silencioso, nunca gravação do número na fatura.
           try {
             var __guardCron2 = null
             try {
@@ -5532,19 +5564,48 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             if (!__guardCron2 && typeof globalThis !== 'undefined') {
               __guardCron2 = globalThis.__rpsFaixaGuard
             }
-            if (__guardCron2 && __guardCron2.aplicarTravaFaixaRps) {
-              var resGuardCron2 = __guardCron2.aplicarTravaFaixaRps($app, usedRpsNum)
-              if (resGuardCron2 && resGuardCron2.numero > 0) usedRpsNum = resGuardCron2.numero
+            if (!__guardCron2 || !__guardCron2.aplicarTravaFaixaRps) {
+              return {
+                ok: false,
+                error:
+                  'GUARDA RPS_FAIXA: lib_rps_faixa_guard indisponível — renumeração abortada antes de gravar RPS ' +
+                  usedRpsNum +
+                  '.',
+              }
+            }
+            var resGuardCron2 = __guardCron2.aplicarTravaFaixaRps($app, usedRpsNum)
+            if (resGuardCron2 && resGuardCron2.saltou) {
+              console.error(
+                '[RPS_FAIXA_GUARD] (rotina/renumeracao) BLOQUEIO DURO: candidato ' +
+                  usedRpsNum +
+                  ' está na faixa 1600-1699 queimada (E0041/DPS duplicada) — renumeração NÃO gravada, NADA transmitido. Fatura: ' +
+                  (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
+                  '.',
+              )
+              return {
+                ok: false,
+                error:
+                  'GUARDA RPS_FAIXA: RPS candidato ' +
+                  usedRpsNum +
+                  ' está na faixa queimada 1600-1699 (provoca E0041/DPS duplicada na SEFAZ). Renumeração BLOQUEADA — ajustar fiscal_settings.proximo_numero_nfse acima de 1699 antes de reemitir.',
+              }
             }
           } catch (errGuardFaixaCron2) {
-            console.warn(
-              '[RPS_FAIXA_GUARD] (rotina/renumeracao) falha nao-bloqueante: ' +
+            console.error(
+              '[RPS_FAIXA_GUARD] (rotina/renumeracao) erro ao aplicar a guarda — renumeração abortada (nunca gravar sem a guarda): ' +
                 String(
                   errGuardFaixaCron2 && errGuardFaixaCron2.message
                     ? errGuardFaixaCron2.message
                     : errGuardFaixaCron2,
                 ),
             )
+            return {
+              ok: false,
+              error:
+                'GUARDA RPS_FAIXA: falha ao aplicar a trava de faixa — renumeração abortada antes de gravar RPS ' +
+                usedRpsNum +
+                '.',
+            }
           }
           try {
             // GUARDA NUMERAÇÃO (v0.0.1124): renumeração automática é escrita no
@@ -5666,8 +5727,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               if (__numDpsOrigemCron !== 'ajuste_manual') {
                 usedRpsNum = Math.max(usedRpsNum, pisoLocalE0014Cron + 1, 1630)
               }
-              // TRAVA DE FAIXA (v0.0.1097 — lib_rps_faixa_guard) no RETRY E0014:
-              // candidato em 1590-1699 salta para 1700 antes da gravação/retransmissão.
+              // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard) no RETRY E0014:
+              // candidato DENTRO da faixa 1600-1699 queimada PARA com erro explícito —
+              // nunca fallback silencioso, nunca gravação/retransmissão do número.
               try {
                 var __guardCron3 = null
                 try {
@@ -5677,19 +5739,48 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 if (!__guardCron3 && typeof globalThis !== 'undefined') {
                   __guardCron3 = globalThis.__rpsFaixaGuard
                 }
-                if (__guardCron3 && __guardCron3.aplicarTravaFaixaRps) {
-                  var resGuardCron3 = __guardCron3.aplicarTravaFaixaRps($app, usedRpsNum)
-                  if (resGuardCron3 && resGuardCron3.numero > 0) usedRpsNum = resGuardCron3.numero
+                if (!__guardCron3 || !__guardCron3.aplicarTravaFaixaRps) {
+                  return {
+                    ok: false,
+                    error:
+                      'GUARDA RPS_FAIXA: lib_rps_faixa_guard indisponível — retry abortado antes de retransmitir RPS ' +
+                      usedRpsNum +
+                      '.',
+                  }
+                }
+                var resGuardCron3 = __guardCron3.aplicarTravaFaixaRps($app, usedRpsNum)
+                if (resGuardCron3 && resGuardCron3.saltou) {
+                  console.error(
+                    '[RPS_FAIXA_GUARD] (rotina/retry E0014) BLOQUEIO DURO: candidato ' +
+                      usedRpsNum +
+                      ' está na faixa 1600-1699 queimada (E0041/DPS duplicada) — retransmissão CANCELADA, NADA gravado. Fatura: ' +
+                      (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
+                      '.',
+                  )
+                  return {
+                    ok: false,
+                    error:
+                      'GUARDA RPS_FAIXA: RPS candidato ' +
+                      usedRpsNum +
+                      ' está na faixa queimada 1600-1699 (provoca E0041/DPS duplicada na SEFAZ). Retransmissão BLOQUEADA — ajustar fiscal_settings.proximo_numero_nfse acima de 1699 antes de reemitir.',
+                  }
                 }
               } catch (errGuardFaixaCron3) {
-                console.warn(
-                  '[RPS_FAIXA_GUARD] (rotina/retry E0014) falha nao-bloqueante: ' +
+                console.error(
+                  '[RPS_FAIXA_GUARD] (rotina/retry E0014) erro ao aplicar a guarda — retransmissão abortada (nunca transmitir sem a guarda): ' +
                     String(
                       errGuardFaixaCron3 && errGuardFaixaCron3.message
                         ? errGuardFaixaCron3.message
                         : errGuardFaixaCron3,
                     ),
                 )
+                return {
+                  ok: false,
+                  error:
+                    'GUARDA RPS_FAIXA: falha ao aplicar a trava de faixa — retry abortado antes de retransmitir RPS ' +
+                    usedRpsNum +
+                    '.',
+                }
               }
               // GUARDA NUMERAÇÃO (v0.0.1124): retry E0014 é escrita automática no
               // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).

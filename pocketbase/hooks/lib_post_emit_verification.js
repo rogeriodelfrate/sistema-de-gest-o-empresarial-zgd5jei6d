@@ -58,6 +58,10 @@
 //   verificacao_json:   { documento, status, divergencias: [{ regra, campo,
 //                         esperado, encontrado, item }] }
 //
+//   v0.0.1210 — FAIXA QUEIMADA 1600-1699: numero_rps dentro da faixa é
+//   Divergência SEMPRE (exceto os autorizados oficiais 1609/1633/1675/1678);
+//   numero_rps = 0 (reserva reparada) não gera alarme.
+//
 // API:
 //   GET /backend/v1/fiscal/verificar-documentos            → varredura retroativa
 //   GET /backend/v1/fiscal/verificar-documentos?invoice_id → um documento
@@ -490,13 +494,30 @@ onRecordAfterUpdateSuccess(function (e) {
           // DPS ajustado manualmente (ex.: 95): nota já autorizada com número oficial
           // da prefeitura não é divergência — a numeração usada é apenas reportada.
           var numOficialNfse = trim(invoice.getString('numero_nfse'))
-          if (!isNaN(rps) && rps <= 1629 && !emitidaAntesDoPiso && !numOficialNfse) {
-            div(
-              'NUMERACAO',
-              'numero_rps',
-              '> 1629 (faixa queimada — piso vigente desde ' + DATA_PISO_NUMERACAO + ')',
-              String(rps),
-            )
+          if (!isNaN(rps)) {
+            // v0.0.1210 — FAIXA QUEIMADA 1600-1699: número dentro da faixa que o
+            // provedor rejeita (E0041/DPS duplicada) é Divergência SEMPRE (o "Ok"
+            // com número morto nunca mais aparece), EXCETO os já autorizados
+            // oficiais (1609, 1633, 1675, 1678). numero_rps = 0 (reserva reparada,
+            // ex.: REC-0174/REC-0176) NÃO gera alarme falso.
+            var AUTORIZADOS_OFICIAIS_FAIXA = { 1609: true, 1633: true, 1675: true, 1678: true }
+            if (rps === 0) {
+              // reserva reparada — sem alarme
+            } else if (rps >= 1600 && rps <= 1699 && !AUTORIZADOS_OFICIAIS_FAIXA[rps]) {
+              div(
+                'NUMERACAO',
+                'numero_rps',
+                'fora da faixa queimada 1600-1699 (exceções oficiais: 1609, 1633, 1675, 1678)',
+                String(rps),
+              )
+            } else if (rps <= 1629 && !emitidaAntesDoPiso && !numOficialNfse) {
+              div(
+                'NUMERACAO',
+                'numero_rps',
+                '> 1629 (faixa queimada — piso vigente desde ' + DATA_PISO_NUMERACAO + ')',
+                String(rps),
+              )
+            }
           }
         }
       }
@@ -952,13 +973,30 @@ routerAdd('GET', '/backend/v1/fiscal/verificar-documentos', function (e) {
           // DATA_PISO_NUMERACAO — antes disso, RPS <= 1629 estava correto.
           var dataEmis = trim(invoice.getString('data_emissao')).substring(0, 10)
           var emitidaAntesDoPiso = !!dataEmis && dataEmis < DATA_PISO_NUMERACAO
-          if (!isNaN(rps) && rps <= 1629 && !emitidaAntesDoPiso) {
-            div(
-              'NUMERACAO',
-              'numero_rps',
-              '> 1629 (faixa queimada — piso vigente desde ' + DATA_PISO_NUMERACAO + ')',
-              String(rps),
-            )
+          if (!isNaN(rps)) {
+            // v0.0.1210 — FAIXA QUEIMADA 1600-1699: número dentro da faixa que o
+            // provedor rejeita (E0041/DPS duplicada) é Divergência SEMPRE (o "Ok"
+            // com número morto nunca mais aparece), EXCETO os já autorizados
+            // oficiais (1609, 1633, 1675, 1678). numero_rps = 0 (reserva reparada,
+            // ex.: REC-0174/REC-0176) NÃO gera alarme falso.
+            var AUTORIZADOS_OFICIAIS_FAIXA = { 1609: true, 1633: true, 1675: true, 1678: true }
+            if (rps === 0) {
+              // reserva reparada — sem alarme
+            } else if (rps >= 1600 && rps <= 1699 && !AUTORIZADOS_OFICIAIS_FAIXA[rps]) {
+              div(
+                'NUMERACAO',
+                'numero_rps',
+                'fora da faixa queimada 1600-1699 (exceções oficiais: 1609, 1633, 1675, 1678)',
+                String(rps),
+              )
+            } else if (rps <= 1629 && !emitidaAntesDoPiso) {
+              div(
+                'NUMERACAO',
+                'numero_rps',
+                '> 1629 (faixa queimada — piso vigente desde ' + DATA_PISO_NUMERACAO + ')',
+                String(rps),
+              )
+            }
           }
         }
       }
