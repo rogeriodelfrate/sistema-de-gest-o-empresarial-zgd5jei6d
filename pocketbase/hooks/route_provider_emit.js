@@ -3915,6 +3915,115 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         invoice,
         'route_provider_emit',
       )
+      // =========================================================================
+      // GUARDA DE FAIXA QUEIMADA INLINE (v0.0.1238 — REC-0174 transmitiu 1692):
+      // BLOQUEANTE e SEM dependência de lib — os require de lib_rps_faixa_guard /
+      // lib_numeracao_guard caem com GoError "Invalid module" em profundidade de
+      // callback (prova nos logs 21:48:45 [LIB_CARREGADA][FALHA]) e as travas
+      // antigas eram puladas EM SILÊNCIO (não-bloqueantes), transmitindo número
+      // da faixa queimada. Regra: candidato em 1600-1699 (exceto 1609, 1633,
+      // 1675, 1678) -> reserva DPS nova = max(contador, candidato+1,
+      // maxAutorizado+1, 1700), grava contador (só avança) e a fatura, e SÓ ENTÃO
+      // transmite. Falha de reserva ABORTA com erro explícito — nunca transmitir
+      // número divergente. Vale TAMBÉM quando o candidato veio de ajuste manual
+      // gravado em fiscal_settings (referência oficial nunca pode estar na faixa).
+      // =========================================================================
+      function __faixaQueimadaInlineRpe(n) {
+        const vFq = Math.floor(Number(n) || 0)
+        if (vFq < 1600 || vFq > 1699) return false
+        return [1609, 1633, 1675, 1678].indexOf(vFq) < 0
+      }
+      function __reservarDpsForaFaixaRpe(inv, candidato, origem) {
+        const antigoFq = Math.floor(Number(candidato) || 0)
+        let fsFq = null
+        try {
+          fsFq = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+        } catch (_) {}
+        if (!fsFq) {
+          const msgFq0 =
+            'GUARDA NUMERACAO: fiscal_settings indisponível para reservar DPS nova — emissão ABORTADA antes do provedor (candidato ' +
+            antigoFq +
+            ' está na faixa queimada 1600-1699; nunca transmitir número divergente).'
+          console.error('[PROVA_NUMERACAO] (' + origem + ') ' + msgFq0)
+          throw new Error(msgFq0)
+        }
+        let maxAutFq = 0
+        try {
+          const recsFq = $app.findRecordsByFilter(
+            'invoices',
+            'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+            '-updated',
+            500,
+            0,
+          )
+          for (let iFq = 0; iFq < recsFq.length; iFq++) {
+            const vFq = parseInt(recsFq[iFq].getString('numero_rps'), 10)
+            if (!isNaN(vFq) && vFq > maxAutFq) maxAutFq = vFq
+          }
+        } catch (_) {}
+        const contadorFq = fsFq.getInt('proximo_numero_nfse') || 0
+        const novoFq = Math.max(contadorFq, antigoFq + 1, maxAutFq + 1, 1700)
+        try {
+          if (novoFq + 1 > contadorFq) {
+            fsFq.set('proximo_numero_nfse', novoFq + 1)
+            if (novoFq > (fsFq.getInt('ultimo_numero_nfse_autorizado') || 0)) {
+              fsFq.set('ultimo_numero_nfse_autorizado', novoFq)
+            }
+            $app.save(fsFq)
+          }
+        } catch (errContFq) {
+          const msgFq1 =
+            'GUARDA NUMERACAO: falha ao reservar DPS nova no contador (' +
+            String(errContFq && errContFq.message ? errContFq.message : errContFq) +
+            ') — emissão ABORTADA antes do provedor (nunca transmitir ' +
+            antigoFq +
+            ', faixa queimada 1600-1699).'
+          console.error('[PROVA_NUMERACAO] (' + origem + ') ' + msgFq1)
+          throw new Error(msgFq1)
+        }
+        try {
+          inv.set('numero_rps', String(novoFq))
+          inv.set('serie_rps', String(fsFq.getString('serie_nfse') || '1'))
+          $app.save(inv)
+        } catch (errInvFq) {
+          const msgFq2 =
+            'GUARDA NUMERACAO: falha ao gravar DPS nova ' +
+            novoFq +
+            ' na fatura (' +
+            String(errInvFq && errInvFq.message ? errInvFq.message : errInvFq) +
+            ') — emissão ABORTADA antes do provedor (número ' +
+            antigoFq +
+            ' é da faixa queimada).'
+          console.error('[PROVA_NUMERACAO] (' + origem + ') ' + msgFq2)
+          throw new Error(msgFq2)
+        }
+        console.log(
+          '[PROVA_NUMERACAO] (' +
+            origem +
+            ') RPS ' +
+            antigoFq +
+            ' está na FAIXA QUEIMADA 1600-1699 (exceções oficiais: 1609, 1633, 1675, 1678) — DPS nova ' +
+            novoFq +
+            ' reservada (contador ' +
+            contadorFq +
+            ' -> ' +
+            (novoFq + 1) +
+            ', maxAutorizado ' +
+            maxAutFq +
+            ') e gravada na fatura ANTES da transmissão.',
+        )
+        return novoFq
+      }
+      if (__faixaQueimadaInlineRpe(nfseNumberingInfo.usedRpsNumero)) {
+        const novoDpsFq = __reservarDpsForaFaixaRpe(
+          invoice,
+          nfseNumberingInfo.usedRpsNumero,
+          'route_provider_emit/pre_post',
+        )
+        nfseNumberingInfo.usedRpsNumero = novoDpsFq
+        payload.numero_dps = String(novoDpsFq)
+        payload.numero_rps = String(novoDpsFq)
+      }
       const sendNfsenRpe = () =>
         $http.send({
           url: baseUrl + endpoint,
@@ -4004,6 +4113,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         } catch (_) {}
         if (!(novoRpsRpe > 1629)) {
           throw new Error('GUARDA PROVA_NUMERACAO: retransmissão com RPS <= 1629 bloqueada.')
+        }
+        // v0.0.1238: a retransmissão E0014 também NUNCA cai na faixa queimada —
+        // o piso 1630 antigo gerava candidatos 1630-1699 (queimados). Reserva DPS
+        // nova fora da faixa (bloqueante) e atualiza payload/fatura.
+        if (__faixaQueimadaInlineRpe(novoRpsRpe)) {
+          novoRpsRpe = __reservarDpsForaFaixaRpe(
+            invoice,
+            novoRpsRpe,
+            'route_provider_emit/retry_E0014',
+          )
         }
         // PROVA [EDOC141][RESERVA] — registro obrigatório do número queimado e do novo.
         console.log(
