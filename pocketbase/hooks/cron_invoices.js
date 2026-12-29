@@ -1665,6 +1665,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         }
         inv.set('custo_total', 0)
         inv.set('margem', 100)
+        // MODELO DE CABEÇALHO (v0.0.1110/v0.0.1226 — igual ao caminho manual): o
+        // DESCONTO TOTAL da tratativa financeira grava no CAMPO PRÓPRIO do
+        // cabeçalho (valor_desconto) — itens NUNCA recebem desconto por item.
+        inv.set('valor_desconto', 0)
         inv.set('provedor', fs ? fs.getString('provedor') || 'focus_nfe' : 'focus_nfe')
         inv.set('contrato_id', contract.id)
         inv.set(
@@ -7359,24 +7363,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // fica fora dos dois lados, como antes (zero mudança de comportamento).
         let serviceItems = []
         let productItems = []
-        let libAsmSplitRR = null
-        try {
-          if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
-            // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
-            // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
-            libAsmSplitRR = require(`${__hooks}/lib_invoice_document_assembly.js`) || null
-            console.log('[LIB_CARREGADA] lib_invoice_document_assembly.js (cron_invoices/split)')
-          }
-        } catch (errLibAsmSplitRR) {
-          console.warn(
-            '[RUN_ROUTINE_LIB] require lib_invoice_document_assembly (split) indisponível: ' +
-              String(errLibAsmSplitRR),
-          )
-        }
-        if (!libAsmSplitRR) {
-          libAsmSplitRR =
-            (typeof globalThis !== 'undefined' && globalThis.__libInvoiceDocumentAssembly) || null
-        }
+        // v0.0.1226: SEM require — assembly EMBUTIDO no handler (corpo 1:1 da
+        // lib_invoice_document_assembly.js, definido no bloco FONTE ÚNICA abaixo).
+        // O require desta lib quebrava cronicamente na JSVM ("Invalid module").
+        const libAsmSplitRR = __asmRunRoutine
         for (let ciIdxRR = 0; ciIdxRR < contractItems.length; ciIdxRR++) {
           const itCiRR = contractItems[ciIdxRR]
           if (!itCiRR) continue
@@ -7431,65 +7421,343 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       }
 
       // =========================================================================
-      // FONTE ÚNICA da distribuição de desconto por item (v0.0.1105 — regra
-      // permanente: tratativas financeiras na estrutura TODA): a rotina manual
-      // passa TODO grupo de montagem (normal, -SRV/-PRD, encerramento) pela lib
-      // lib_invoice_document_assembly.js (espelho de
-      // src/services/invoiceDocumentAssembly.ts, MESMA matemática do cron de
-      // contratos v0.0.1104). Carregamento INLINE no callback com fallback
-      // globalThis.__libInvoiceDocumentAssembly (padrão provado v0.0.942 —
-      // handler não vê globais top-level do próprio arquivo).
-      // Contrato NÃO tem desconto de proposta: desconto dos blocos = 0 por
-      // construção (no-op que mantém o caminho ÚNICO — itens saem intactos,
-      // subtotal cheio, valor_desconto 0; zero mudança de valores).
+      // FONTE ÚNICA da montagem do documento (v0.0.1226 — embutida, SEM require):
+      // o require de lib_invoice_document_assembly.js quebrava cronicamente na
+      // JSVM ("Invalid module") e abortava a emissão com BLOQUEADO_LIB_INDISPONIVEL.
+      // Corpo 1:1 da lib (espelho de src/services/invoiceDocumentAssembly.ts) —
+      // MESMA matemática do caminho manual (route_provider_emit) e do cron.
+      // MODELO DE DESCONTO/CABEÇALHO (v0.0.1110 — regra permanente: tratativas
+      // financeiras na estrutura TODA): itens nascem CHEIOS, SEM valor_desconto
+      // por item (NUNCA ratear desconto nos itens); o DESCONTO TOTAL entra no
+      // CAMPO PRÓPRIO DO CABEÇALHO da fatura (valor_desconto), gravado abaixo
+      // exatamente como no caminho manual. Contrato NÃO tem desconto de proposta:
+      // desconto dos blocos = 0 por construção (itens saem intactos, subtotal
+      // cheio, valor_desconto do cabeçalho 0; zero mudança de valores).
       // =========================================================================
-      let libAssemblyRR = null
-      try {
-        if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
-          // PADRÃO PROVADO (v0.0.942/v0.0.1182): require com TEMPLATE LITERAL inline
-          // — concatenação __hooks + '...' retorna GoError Invalid module no JSVM.
-          libAssemblyRR = require(`${__hooks}/lib_invoice_document_assembly.js`) || null
-          console.log('[LIB_CARREGADA] lib_invoice_document_assembly.js (cron_invoices/rotina)')
+      const asmRound2RR = function (n) {
+        return Math.round((Number(n) || 0) * 100) / 100
+      }
+      // === Espelho 1:1 de calcClassificacao (invoiceDocumentAssembly.ts) ===
+      const asmCalcClassificacaoRR = function (item, productsList) {
+        const lista = Array.isArray(productsList) ? productsList : []
+        const prod =
+          item && item.produtoId
+            ? lista.find(function (p) {
+                return p && p.id === item.produtoId
+              })
+            : undefined
+        const prodTipo = String((prod && prod.tipo) || '')
+          .toLowerCase()
+          .trim()
+        const subtotal = Number(item && item.subtotal) || 0
+        const lado =
+          (item && item.tipo_item === 'servico') ||
+          prodTipo === 'serviço' ||
+          prodTipo === 'servico' ||
+          Boolean(
+            !(item && item.ncm) &&
+            !(prod && prod.ncm) &&
+            Boolean(
+              (item && (item.lc116 || item.codigo_municipal || item.cnae || item.codigo_emissao)) ||
+              (prod && (prod.lc116 || prod.codigo_servico_municipal)),
+            ),
+          )
+            ? 'servico'
+            : 'produto'
+        return { lado: lado, subtotal: subtotal }
+      }
+      // === Espelho 1:1 de calcDescBlocoProposta ===
+      const asmCalcDescBlocoPropostaRR = function (cheio, valor, tipo) {
+        if (!(cheio > 0)) return 0
+        const v = Number(valor) || 0
+        const desc = String(tipo || 'percentual') === 'percentual' ? (cheio * v) / 100 : v
+        return asmRound2RR(Math.min(Math.max(desc, 0), cheio))
+      }
+      // === Espelho 1:1 de calcDescontoCabecalho ===
+      // Desconto TOTAL do documento (modelo de cabeçalho): cheio − valor final,
+      // nunca negativo, nunca maior que o cheio. Itens NUNCA recebem desconto.
+      const asmCalcDescontoCabecalhoRR = function (cheio, valorFinal) {
+        const cheioR = asmRound2RR(cheio)
+        const finalR = asmRound2RR(valorFinal)
+        const desc = asmRound2RR(cheioR - finalR)
+        return Math.min(Math.max(desc, 0), cheioR)
+      }
+      // === Espelho 1:1 de calcularBlocosProposta ===
+      const asmCalcularBlocosPropostaRR = function (input) {
+        const cheioProdProposta = (input.cheioProdutos || 0) + (Number(input.valorFrete) || 0)
+        const isMistaProp =
+          input.isOrigemProposta && cheioProdProposta > 0 && input.cheioServicos > 0
+        const descServAplic = input.isOrigemProposta
+          ? Math.min(input.descPropostaServicos, input.cheioServicos)
+          : 0
+        const descTotalAplic = input.isOrigemProposta
+          ? Math.min(input.descPropostaTotal, input.totalItens)
+          : 0
+        const temDescontoProposta = input.isOrigemProposta && descTotalAplic > 0
+        const descProdAplic = asmRound2RR(descTotalAplic - descServAplic)
+        const liqServ = asmRound2RR(input.cheioServicos - descServAplic)
+        const liqProd = asmRound2RR(cheioProdProposta - descProdAplic)
+        const valorLiquidoProposta = cheioProdProposta > 0 ? liqProd : liqServ
+        const margemProposta =
+          valorLiquidoProposta > 0
+            ? ((valorLiquidoProposta - input.custoTotal) / valorLiquidoProposta) * 100
+            : 0
+        return {
+          cheioProdProposta: cheioProdProposta,
+          isMistaProp: isMistaProp,
+          descServAplic: descServAplic,
+          descTotalAplic: descTotalAplic,
+          temDescontoProposta: temDescontoProposta,
+          descProdAplic: descProdAplic,
+          liqServ: liqServ,
+          liqProd: liqProd,
+          valorLiquidoProposta: valorLiquidoProposta,
+          margemProposta: margemProposta,
         }
-      } catch (errLibAsmRR) {
-        console.warn(
-          '[RUN_ROUTINE_LIB] require lib_invoice_document_assembly indisponível: ' +
-            String(errLibAsmRR),
+      }
+      // === Espelho 1:1 de buildFilhaServicoNfse ===
+      const asmBuildFilhaServicoNfseRR = function (input) {
+        const cheio = asmRound2RR(Number(input.liqServ) + Number(input.descServAplic || 0))
+        return {
+          numero: input.numeroMae + '-SRV',
+          cliente: input.cliente,
+          endereco_execucao: input.enderecoExecucao,
+          tipo: 'servico',
+          data_emissao: input.dataEmissao,
+          status: 'Rascunho',
+          valor: cheio,
+          valor_produtos: 0,
+          valor_servicos: cheio,
+          valor_desconto: input.descServAplic > 0 ? asmRound2RR(input.descServAplic) : 0,
+          status_servico: 'Pendente',
+          custo_total: 0,
+          margem: 100,
+          provedor: 'manual',
+          link_proposta: input.linkProposta,
+          link_orcamento: input.linkOrcamento,
+          fatura_pai: input.faturaPai,
+          nota_divisao: 'desdobrada_servico',
+          tipo_documento_financeiro: 'fatura_mae',
+          financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
+          observacoes:
+            'Faturamento da Proposta ' +
+            input.propostaNumero +
+            ' — bloco de SERVIÇOS (NFS-e) de R$ ' +
+            Number(cheio).toFixed(2) +
+            ', desdobramento da fatura-mãe ' +
+            input.numeroMae +
+            ' (padrão CON-023).',
+          historico_status: [
+            {
+              data: new Date().toISOString(),
+              status_anterior: '',
+              novo_status: 'Rascunho',
+              motivo:
+                'Fatura-filha NFS-e de serviços gerada a partir da Proposta ' +
+                input.propostaNumero +
+                ' (desdobramento padrão CON-023 da fatura-mãe ' +
+                input.numeroMae +
+                ')',
+            },
+          ],
+        }
+      }
+      // === GUARDA FISCAL DE FATURAS (E0008, v0.0.1168) — ponto ÚNICO de
+      // normalização, espelho 1:1 de completarFiscalFatura da lib. Nunca apaga,
+      // nunca sobrescreve valor existente, nunca toca em fatura já autorizada.
+      // Retorna { alterados: [campos], itensAlterados: n }.
+      const asmCompletarFiscalFaturaRR = function (app, fatura) {
+        const alterados = []
+        let itensAlterados = 0
+        if (!app || !fatura) return { alterados: alterados, itensAlterados: 0 }
+
+        const numeroNfse = String(fatura.get('numero_nfse') || '').trim()
+        const numeroNfe = String(fatura.get('numero_nfe_oficial') || '').trim()
+        if (numeroNfse || numeroNfe) {
+          return { alterados: alterados, itensAlterados: 0 } // já autorizada — intocável
+        }
+
+        let itens = []
+        try {
+          itens = app.findRecordsByFilter('invoice_items', 'fatura = {:id}', 'created', 500, 0, {
+            id: fatura.id,
+          })
+        } catch (_) {
+          itens = []
+        }
+
+        let srvSub = 0
+        let prodSub = 0
+        let firstServItem = null
+        for (let k = 0; k < itens.length; k++) {
+          const item = itens[k]
+          const sub = Number(item.get('subtotal')) || 0
+          const lc = String(item.get('lc116') || '').trim()
+          const cm = String(item.get('codigo_municipal') || '').trim()
+          const cnae = String(item.get('cnae') || '').trim()
+          const ce = String(item.get('codigo_emissao') || '').trim()
+          const ncm = String(item.get('ncm') || '').trim()
+          const ehServicoItem = Boolean(lc || cm || cnae || ce)
+
+          if (ehServicoItem) {
+            srvSub += sub
+            if (!firstServItem) firstServItem = item
+            continue // item já classificado como serviço — intocável
+          }
+          if (ncm) {
+            prodSub += sub
+            continue // item de produto já classificado — intocável
+          }
+
+          // Item sem classificação: deriva do cadastro do produto vinculado.
+          const produtoId = String(item.get('produto') || '').trim()
+          if (!produtoId) continue
+          let produto = null
+          try {
+            produto = app.findRecordById('products', produtoId)
+          } catch (_) {
+            continue
+          }
+          if (!produto) continue
+
+          const prodLc = String(produto.get('lc116') || '').trim()
+          const prodCm =
+            String(produto.get('codigo_municipal') || '').trim() ||
+            String(produto.get('codigo_servico_municipal') || '').trim()
+          const prodCnae = String(produto.get('cnae') || '').trim()
+          const prodTipo = String(produto.get('tipo') || '')
+            .toLowerCase()
+            .trim()
+          const ehServicoProduto =
+            prodTipo === 'serviço' ||
+            prodTipo === 'servico' ||
+            Boolean(prodLc || prodCm || prodCnae)
+
+          // GUARDA nao_faturavel (SVC-0410, v0.0.1206): produto marcado como
+          // nao_faturavel NUNCA entra na montagem de documento fiscal.
+          if (produto.getBool && produto.getBool('nao_faturavel') === true) {
+            console.warn(
+              '[GUARDA nao_faturavel][ASSEMBLY] item pulado: ' +
+                (String(item.get('nome_item') || '').trim() ||
+                  String(produto.get('nome') || produtoId)),
+            )
+            continue
+          }
+
+          if (ehServicoProduto) {
+            item.set('lc116', prodLc)
+            item.set('codigo_municipal', prodCm)
+            item.set('cnae', prodCnae)
+            if (!item.get('codigo_emissao') && prodLc) item.set('codigo_emissao', prodLc)
+            app.save(item)
+            itensAlterados++
+            srvSub += sub
+            if (!firstServItem) firstServItem = item
+          } else {
+            prodSub += sub
+          }
+        }
+
+        const temServ = srvSub > 0 || String(fatura.get('tipo') || '') === 'servico'
+        const temProd = prodSub > 0 || String(fatura.get('tipo') || '') === 'produto'
+
+        const statusServ = String(fatura.get('status_servico') || '').trim()
+        if (temServ && !statusServ) {
+          fatura.set('status_servico', 'Pendente') // select que ACEITA 'Pendente'
+          alterados.push('status_servico=Pendente')
+        }
+        const statusProd = String(fatura.get('status_produto') || '').trim()
+        if (temProd && !statusProd) {
+          fatura.set('status_produto', 'Pendente')
+          alterados.push('status_produto=Pendente')
+        }
+
+        // Valores por bloco: só quando o campo está 0 e o bloco existe — nunca
+        // sobrescreve (faturas de proposta já nascem com os valores certos).
+        if (
+          temServ &&
+          (Number(fatura.get('valor_servicos')) || 0) === 0 &&
+          asmRound2RR(srvSub) > 0
+        ) {
+          fatura.set('valor_servicos', asmRound2RR(srvSub))
+          alterados.push('valor_servicos=' + asmRound2RR(srvSub))
+        }
+        if (
+          temProd &&
+          (Number(fatura.get('valor_produtos')) || 0) === 0 &&
+          asmRound2RR(prodSub) > 0
+        ) {
+          fatura.set('valor_produtos', asmRound2RR(prodSub))
+          alterados.push('valor_produtos=' + asmRound2RR(prodSub))
+        }
+
+        // Cabeçalho fiscal complementar (estrutura TODA): item_lista_servico e
+        // codigo_indicador_operacao — copiados do PRIMEIRO item de serviço.
+        if (temServ && firstServItem) {
+          const itCm = String(firstServItem.get('codigo_municipal') || '').trim()
+          const itC6 = String(firstServItem.get('lc116_codigo6') || '').trim()
+          if (String(fatura.get('item_lista_servico') || '').trim() === '' && itCm) {
+            fatura.set('item_lista_servico', itCm)
+            alterados.push('item_lista_servico=' + itCm)
+          }
+          if (String(fatura.get('codigo_indicador_operacao') || '').trim() === '' && itC6) {
+            fatura.set('codigo_indicador_operacao', itC6)
+            alterados.push('codigo_indicador_operacao=' + itC6)
+          }
+        }
+
+        return { alterados: alterados, itensAlterados: itensAlterados }
+      }
+      // Objeto único no padrão da lib original — consumidores 1:1 (split acima).
+      const __asmRunRoutine = {
+        calcClassificacao: asmCalcClassificacaoRR,
+        calcDescBlocoProposta: asmCalcDescBlocoPropostaRR,
+        calcDescontoCabecalho: asmCalcDescontoCabecalhoRR,
+        calcularBlocosProposta: asmCalcularBlocosPropostaRR,
+        buildFilhaServicoNfse: asmBuildFilhaServicoNfseRR,
+        completarFiscalFatura: asmCompletarFiscalFaturaRR,
+      }
+      // GUARDA DE INTEGRIDADE (v0.0.1226 — regra: NUNCA emitir degradado): a
+      // montagem agora é EMBUTIDA (sempre presente) — a checagem passa a ser de
+      // EXECUÇÃO: se a função embutida falhar ao montar de verdade, ABORTA o
+      // contrato ANTES de criar fatura, reservar RPS ou chamar o Focus — sem
+      // fallback silencioso, sem gasto no provedor.
+      try {
+        const probeAsmRR = asmCalcClassificacaoRR({ tipo_item: 'servico', subtotal: 1 }, [])
+        const probeDescRR = asmCalcDescontoCabecalhoRR(100, 90)
+        if (!probeAsmRR || probeAsmRR.lado !== 'servico' || probeDescRR !== 10) {
+          throw new Error('resultado inválido no autoteste da montagem (assembly)')
+        }
+        console.log(
+          '[LIB_CARREGADA] assembly embutido OK no handler run-routine (sem require) | calcClassificacao/calcDescontoCabecalho provados',
         )
-      }
-      if (!libAssemblyRR) {
-        libAssemblyRR =
-          (typeof globalThis !== 'undefined' && globalThis.__libInvoiceDocumentAssembly) || null
-      }
-      if (!libAssemblyRR) {
-        // GUARDA DE INTEGRIDADE (v0.0.1224 — regra: NUNCA emitir degradado): sem a
-        // lib de montagem os itens sairiam sem valor_desconto. ABORTA o contrato
-        // ANTES de criar fatura, reservar RPS ou chamar o Focus.
-        const motivoLibAsmRR =
-          'INTEGRIDADE: lib_invoice_document_assembly NÃO carregou no handler run-routine ' +
-          '(require "Invalid module") — montagem degradada (itens sem valor_desconto). ' +
+      } catch (errAsmProbeRR) {
+        const motivoAsmProbeRR =
+          'INTEGRIDADE: montagem do documento (assembly embutido) FALHOU no handler run-routine (' +
+          String(errAsmProbeRR && errAsmProbeRR.message ? errAsmProbeRR.message : errAsmProbeRR) +
+          ') — montagem degradada (itens sem valor_desconto). ' +
           'Emissão do contrato ' +
           cNum +
-          ' ABORTADA antes de criar fatura/reservar RPS/transmitir. Reimplante os pb_hooks.'
-        console.error('[RUN_ROUTINE_LIB] ' + motivoLibAsmRR)
-        notifyRoutineError('Lib crítica indisponível — Contrato ' + cNum, motivoLibAsmRR, {
+          ' ABORTADA antes de criar fatura/reservar RPS/transmitir.'
+        console.error('[RUN_ROUTINE_LIB] ' + motivoAsmProbeRR)
+        notifyRoutineError('Montagem crítica falhou — Contrato ' + cNum, motivoAsmProbeRR, {
           contrato_id: contract.id,
           contrato_numero: cNum,
-          lib: 'lib_invoice_document_assembly',
+          lib: 'assembly_embutido_run_routine',
         })
         results.push({
           contrato_id: contract.id,
           numero: cNum,
           nome: contract.getString('nome'),
           status: 'BLOQUEADO_LIB_INDISPONIVEL',
-          motivo: motivoLibAsmRR,
+          motivo: motivoAsmProbeRR,
         })
         continue
       }
       // MODELO DE CABEÇALHO (v0.0.1110 — regra permanente): itens nascem CHEIOS,
       // SEM valor_desconto por item (rateio eliminado). A fatura nasce com
       // valor_desconto = 0 no cabeçalho (contrato não tem desconto; o campo
-      // existe para o modelo único).
+      // existe para o modelo único — desconto total do caminho manual grava aí).
       const rrDistribuirDesconto = function (itens) {
         return Array.isArray(itens) ? itens : []
       }
@@ -7510,48 +7778,121 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       // local ao padrão do projeto (padrão libRateioCron — JSVM, sem load/require).
       // v0.0.942 — mesmo mecanismo do cron: require direto + fallback globalThis
       // (JSVM: handler isolado não enxerga globais top-level de outros arquivos).
-      let libEmissaoRR = null
-      try {
-        if (typeof require === 'function' && typeof __hooks === 'string' && __hooks) {
-          // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline no require.
-          const modLibRR = require(`${__hooks}/lib_emissao_contratos_rec.js`)
-          if (modLibRR) libEmissaoRR = modLibRR
+      // v0.0.1226: SEM require — lib_emissao_contratos_rec EMBUTIDA no handler
+      // (corpo 1:1 da lib; o require dela também quebrava na JSVM "Invalid
+      // module"). Handler run-routine 100% livre de require de lib.
+      const rrUnificadaResolverCfopLocacao = function (cliente) {
+        let ufCli = ''
+        try {
+          ufCli = (cliente && cliente.getString ? cliente.getString('uf') : '') || ''
+        } catch (_) {}
+        ufCli = String(ufCli).trim().substring(0, 2).toUpperCase()
+        // v0.0.878: 5949/6949 para remessa de bem do ativo para locação
+        // (RC 3848/2014 Sefaz-SP).
+        return ufCli && ufCli !== 'SP' ? '6949' : '5949'
+      }
+      const rrUnificadaRescaleServicosParaLocacao = function (groupsToCreate, vMensal, vLocExtra) {
+        const idxServ = []
+        let somaServ = 0
+        for (let gs = 0; gs < groupsToCreate.length; gs++) {
+          const gsGrp = groupsToCreate[gs]
+          if (gsGrp && gsGrp.tipo === 'servico') {
+            idxServ.push(gs)
+            somaServ = Math.round((somaServ + (gsGrp.valor || 0)) * 100) / 100
+          }
         }
-      } catch (errLibRR) {
-        console.warn('[RUN_ROUTINE_LIB] require lib_emissao indisponível: ' + String(errLibRR))
+        const vServAlvo = Math.round(Math.max(vMensal - vLocExtra, 0) * 100) / 100
+        if (idxServ.length > 0 && somaServ > 0 && somaServ !== vServAlvo) {
+          let acum = 0
+          for (let gi = 0; gi < idxServ.length; gi++) {
+            const grpS = groupsToCreate[idxServ[gi]]
+            let novoV = Math.round((grpS.valor / somaServ) * vServAlvo * 100) / 100
+            if (gi === idxServ.length - 1) {
+              novoV = Math.round((vServAlvo - acum) * 100) / 100
+            }
+            acum = Math.round((acum + novoV) * 100) / 100
+            const itensS = Array.isArray(grpS.items) ? grpS.items : []
+            let somaItensS = 0
+            for (let ii = 0; ii < itensS.length; ii++) {
+              const it = itensS[ii] || {}
+              somaItensS +=
+                Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)
+            }
+            let acumItens = 0
+            for (let ij = 0; ij < itensS.length; ij++) {
+              const it2 = itensS[ij] || {}
+              const base =
+                Number(it2.subtotal) || (Number(it2.quantidade) || 1) * (Number(it2.preco) || 0)
+              let vI = somaItensS > 0 ? Math.round((base / somaItensS) * novoV * 100) / 100 : 0
+              if (ij === itensS.length - 1 || somaItensS <= 0) {
+                vI = Math.round((novoV - acumItens) * 100) / 100
+              }
+              acumItens = Math.round((acumItens + vI) * 100) / 100
+              it2.subtotal = vI
+              it2.preco = Math.round((vI / (Number(it2.quantidade) || 1)) * 100) / 100
+            }
+            grpS.valor = novoV
+          }
+        }
+        return { vServAlvo: vServAlvo, somaServ: somaServ }
       }
-      if (!libEmissaoRR) {
-        libEmissaoRR =
-          (typeof globalThis !== 'undefined' && globalThis.__libEmissaoContratosRec) || null
+      const rrUnificadaTravarSoma = function (groupsToCreate, vMensal, ctx) {
+        let somaNotas = 0
+        for (let gsoma = 0; gsoma < groupsToCreate.length; gsoma++) {
+          somaNotas = Math.round((somaNotas + (groupsToCreate[gsoma].valor || 0)) * 100) / 100
+        }
+        if (somaNotas !== vMensal) {
+          const motivo =
+            'Contrato ' +
+            String(ctx && ctx.numero ? ctx.numero : '') +
+            ': soma das notas (R$ ' +
+            somaNotas.toFixed(2) +
+            ') difere do valor_mensal do contrato (R$ ' +
+            vMensal.toFixed(2) +
+            '). Esperado: serviços R$ ' +
+            Number(ctx && ctx.vServAlvo !== undefined ? ctx.vServAlvo : 0).toFixed(2) +
+            ' + locação R$ ' +
+            Number(ctx && ctx.vLocExtra !== undefined ? ctx.vLocExtra : 0).toFixed(2) +
+            '. Emissão travada antes de qualquer transmissão ao Focus — corrija valor_mensal/valor_locacao_mensal ou os itens do contrato e reexecute a rotina.'
+          console.warn(
+            '[EMISSAO_REC_UNIFICADA][TRAVA_SOMA] ' +
+              String(ctx && ctx.numero ? ctx.numero : '') +
+              ' soma=' +
+              somaNotas.toFixed(2) +
+              ' esperado=' +
+              vMensal.toFixed(2) +
+              (ctx && ctx.vServAlvo !== undefined
+                ? ' vServAlvo=' + Number(ctx.vServAlvo).toFixed(2)
+                : ''),
+          )
+          return {
+            bloqueado: true,
+            soma_notas: somaNotas,
+            motivo: motivo,
+            resultado: {
+              contrato_id: String(ctx && ctx.contrato_id ? ctx.contrato_id : ''),
+              numero: String(ctx && ctx.numero ? ctx.numero : ''),
+              nome: String(ctx && ctx.nome ? ctx.nome : ''),
+              status: 'BLOQUEADO_SOMA_DIVERGENTE',
+              motivo: motivo,
+              soma_notas: somaNotas,
+              valor_mensal: vMensal,
+            },
+          }
+        }
+        console.log(
+          '[EMISSAO_REC_UNIFICADA][SOMA_OK] ' +
+            String(ctx && ctx.numero ? ctx.numero : '') +
+            ' soma=' +
+            somaNotas.toFixed(2) +
+            ' esperado=' +
+            vMensal.toFixed(2),
+        )
+        return { bloqueado: false, soma_notas: somaNotas, motivo: '', resultado: null }
       }
-      if (!libEmissaoRR) {
-        // GUARDA DE INTEGRIDADE (v0.0.1224 — regra: NUNCA emitir degradado): sem a
-        // lib de unificação, rescale/resolverCfop/trava de soma ficariam inertes.
-        // ABORTA o contrato ANTES de criar fatura, reservar RPS ou chamar o Focus.
-        const motivoLibEmisRR =
-          'INTEGRIDADE: lib_emissao_contratos_rec NÃO carregou no handler run-routine ' +
-          '(require "Invalid module") — rescale/resolverCfop/trava de soma inertes; ' +
-          'emissão do contrato ' +
-          cNum +
-          ' ABORTADA antes de criar fatura/reservar RPS/transmitir. Reimplante os pb_hooks.'
-        console.error('[RUN_ROUTINE_LIB] ' + motivoLibEmisRR)
-        notifyRoutineError('Lib crítica indisponível — Contrato ' + cNum, motivoLibEmisRR, {
-          contrato_id: contract.id,
-          contrato_numero: cNum,
-          lib: 'lib_emissao_contratos_rec',
-        })
-        results.push({
-          contrato_id: contract.id,
-          numero: cNum,
-          nome: contract.getString('nome'),
-          status: 'BLOQUEADO_LIB_INDISPONIVEL',
-          motivo: motivoLibEmisRR,
-        })
-        continue
-      }
-      const unificadaRescaleRR = libEmissaoRR ? libEmissaoRR.rescaleServicosParaLocacao : null
-      const unificadaResolverCfopRR = libEmissaoRR ? libEmissaoRR.resolverCfopLocacao : null
-      const unificadaTravarSomaRR = libEmissaoRR ? libEmissaoRR.travarSoma : null
+      const unificadaRescaleRR = rrUnificadaRescaleServicosParaLocacao
+      const unificadaResolverCfopRR = rrUnificadaResolverCfopLocacao
+      const unificadaTravarSomaRR = rrUnificadaTravarSoma
 
       let incluirLocExtraRR = false
       try {
