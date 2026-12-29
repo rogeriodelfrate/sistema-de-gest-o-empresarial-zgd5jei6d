@@ -7351,73 +7351,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           })
         }
       } else {
-        const contractItems = (validation.items || []).filter(
-          (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
-        )
-        // FONTE ÚNICA (v0.0.1105): lado de cada item vem da lib compartilhada
-        // lib_invoice_document_assembly.js (calcClassificacao — espelho de
-        // invoiceDocumentAssembly.ts), MESMA matemática do cron de contratos
-        // (v0.0.1104). Require INLINE no callback com fallback globalThis
-        // (padrão provado v0.0.942). Contingência (lib ausente): filtros
-        // tipo_item/tipo idênticos aos anteriores — item sem lado conhecido
-        // fica fora dos dois lados, como antes (zero mudança de comportamento).
-        let serviceItems = []
-        let productItems = []
-        // v0.0.1226: SEM require — assembly EMBUTIDO no handler (corpo 1:1 da
-        // lib_invoice_document_assembly.js, definido no bloco FONTE ÚNICA abaixo).
-        // O require desta lib quebrava cronicamente na JSVM ("Invalid module").
-        const libAsmSplitRR = __asmRunRoutine
-        for (let ciIdxRR = 0; ciIdxRR < contractItems.length; ciIdxRR++) {
-          const itCiRR = contractItems[ciIdxRR]
-          if (!itCiRR) continue
-          let ladoCiRR = ''
-          if (libAsmSplitRR && typeof libAsmSplitRR.calcClassificacao === 'function') {
-            ladoCiRR = (libAsmSplitRR.calcClassificacao(itCiRR, []) || {}).lado || ''
-          } else {
-            const tCiRR = String(itCiRR.tipo_item || itCiRR.tipo || '')
-              .toLowerCase()
-              .trim()
-            if (tCiRR === 'servico') ladoCiRR = 'servico'
-            else if (tCiRR === 'produto') ladoCiRR = 'produto'
-          }
-          if (ladoCiRR === 'servico') serviceItems.push(itCiRR)
-          else if (ladoCiRR === 'produto') productItems.push(itCiRR)
-        }
-
-        if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
-          if (contract.getString('documento_fiscal_tipo') === 'nfe') {
-            productItems = contractItems
-          } else {
-            serviceItems = contractItems
-          }
-        }
-
-        if (serviceItems.length > 0) {
-          const valServ = serviceItems.reduce(
-            (acc, it) =>
-              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
-            0,
-          )
-          groupsToCreate.push({
-            tipo: 'servico',
-            tipoDoc: 'NFS-e',
-            items: serviceItems,
-            valor: Math.round(valServ * 100) / 100,
-          })
-        }
-        if (productItems.length > 0) {
-          const valProd = productItems.reduce(
-            (acc, it) =>
-              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
-            0,
-          )
-          groupsToCreate.push({
-            tipo: 'produto',
-            tipoDoc: 'NF-e',
-            items: productItems,
-            valor: Math.round(valProd * 100) / 100,
-          })
-        }
+        // v0.0.1227: o split por calcClassificacao foi MOVIDO para logo após as
+        // definições embutidas do assembly (bloco FONTE ÚNICA abaixo + guarda de
+        // integridade). Referenciar __asmRunRoutine aqui era TDZ — a constante é
+        // declarada mais abaixo no MESMO escopo do loop, e o `const` derrubava
+        // TODA emissão de contrato normal com ReferenceError antes de criar
+        // qualquer fatura. O split roda agora imediatamente após a guarda,
+        // com a MESMA condição de antes (!encerramento && !locacao).
       }
 
       // =========================================================================
@@ -7754,6 +7694,73 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         })
         continue
       }
+      // v0.0.1227 — SPLIT POR LADO (movido de antes do bloco embutido, era TDZ):
+      // roda EXATAMENTE onde o branch else fechava antes (mesma condição:
+      // !encerramento && !locacao), agora com __asmRunRoutine já declarado.
+      if (!dataFimEncRR && !isLocacao) {
+        const contractItemsSplitRR = (validation.items || []).filter(
+          (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
+        )
+        let serviceItemsRR = []
+        let productItemsRR = []
+        const libAsmSplitRR = __asmRunRoutine
+        for (let ciIdxRR = 0; ciIdxRR < contractItemsSplitRR.length; ciIdxRR++) {
+          const itCiRR = contractItemsSplitRR[ciIdxRR]
+          if (!itCiRR) continue
+          let ladoCiRR = ''
+          if (libAsmSplitRR && typeof libAsmSplitRR.calcClassificacao === 'function') {
+            ladoCiRR = (libAsmSplitRR.calcClassificacao(itCiRR, []) || {}).lado || ''
+          } else {
+            const tCiRR = String(itCiRR.tipo_item || itCiRR.tipo || '')
+              .toLowerCase()
+              .trim()
+            if (tCiRR === 'servico') ladoCiRR = 'servico'
+            else if (tCiRR === 'produto') ladoCiRR = 'produto'
+          }
+          if (ladoCiRR === 'servico') serviceItemsRR.push(itCiRR)
+          else if (ladoCiRR === 'produto') productItemsRR.push(itCiRR)
+        }
+
+        if (
+          serviceItemsRR.length === 0 &&
+          productItemsRR.length === 0 &&
+          contractItemsSplitRR.length > 0
+        ) {
+          if (contract.getString('documento_fiscal_tipo') === 'nfe') {
+            productItemsRR = contractItemsSplitRR
+          } else {
+            serviceItemsRR = contractItemsSplitRR
+          }
+        }
+
+        if (serviceItemsRR.length > 0) {
+          const valServRR = serviceItemsRR.reduce(
+            (acc, it) =>
+              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+            0,
+          )
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            items: serviceItemsRR,
+            valor: Math.round(valServRR * 100) / 100,
+          })
+        }
+        if (productItemsRR.length > 0) {
+          const valProdRR = productItemsRR.reduce(
+            (acc, it) =>
+              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+            0,
+          )
+          groupsToCreate.push({
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
+            items: productItemsRR,
+            valor: Math.round(valProdRR * 100) / 100,
+          })
+        }
+      }
+
       // MODELO DE CABEÇALHO (v0.0.1110 — regra permanente): itens nascem CHEIOS,
       // SEM valor_desconto por item (rateio eliminado). A fatura nasce com
       // valor_desconto = 0 no cabeçalho (contrato não tem desconto; o campo
