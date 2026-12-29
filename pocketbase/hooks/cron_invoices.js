@@ -5316,8 +5316,19 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           regApTribSNNum = 2
         }
 
-        const itemListaServicoEnvio = codMunItem
         const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
+        // FIX TED3121/[E0312] — código municipal por MUNICÍPIO DE INCIDÊNCIA (30/12):
+        // a lista oficial mostra que SÃO PAULO (IBGE 3550308) administra o serviço
+        // nacional 01.05.01 (licenciamento de software) com código municipal "001"
+        // (alíquota 2,9%) — NÃO o 02798 gravado no cadastro (código de Salvador).
+        // Quando o município de incidência da nota NÃO é Salvador (2927408) e o
+        // cTribNac (já normalizado sem pontos, v0.0.1230) é 010501, o item_lista
+        // vai com "001"; em Salvador (ou em outro item), mantém o código gravado.
+        const codMunIncidenciaCron = String(codMunTomador || '').replace(/\D/g, '')
+        const isSalvadorIncidenciaCron = codMunIncidenciaCron === '2927408'
+        const codMunicipalFinalCron =
+          !isSalvadorIncidenciaCron && codTribNacionalIss === '010501' ? '001' : codMunItem
+        const itemListaServicoEnvio = codMunicipalFinalCron
         // GUARDA [PROVA_TOMADOR] (rotina de contratos) — v0.0.646: prova o IBGE
         // canônico enviado, espelhando o log do caminho manual corrigido.
         console.log(

@@ -214,8 +214,8 @@ routerAdd('POST', '/backend/v1/fiscal/espelho', (e) => {
         regime: str(fs.get('regime_tributario')),
         aliquotaSimplesEfetiva: num(fs.get('simples_aliquota_efetiva')),
         regApTribSN: 2,
-        regApTribSNObservacao:
-          'regApTribSN=2 (ISS Salvador FORA do DAS — LC 116 art.3º + LC 123 art.21 §4º, decisão 21/12)',
+        // regApTribSNObservacao é atribuído ABAIXO (após cliente/enderecoExecucao
+        // serem carregados — o rótulo depende do município de incidência).
       }
     : {}
 
@@ -234,6 +234,25 @@ routerAdd('POST', '/backend/v1/fiscal/espelho', (e) => {
     } catch (errEnd) {
       enderecoExecucao = null
     }
+  }
+
+  // PONTO 2 (30/12): o rótulo do regime só cita "Salvador" quando o município de
+  // incidência da nota é Salvador (IBGE 2927408); em outra cidade, o mesmo texto
+  // sem o nome da cidade. Cosmético — regApTribSN=2 continua em TODOS os casos.
+  const __munIncidEspelho = String(
+    (enderecoExecucao
+      ? enderecoExecucao.get('codigo_municipio_ibge')
+      : cliente
+        ? cliente.get('codigo_municipio_ibge')
+        : '') || '',
+  ).trim()
+  const __isSalvadorEspelho = __munIncidEspelho === '2927408'
+  const regApTribSNObservacaoEspelho =
+    'regApTribSN=2 (ISS ' +
+    (__isSalvadorEspelho ? 'Salvador ' : '') +
+    'FORA do DAS — LC 116 art.3º + LC 123 art.21 §4º, decisão 21/12)'
+  if (emitente && typeof emitente === 'object') {
+    emitente.regApTribSNObservacao = regApTribSNObservacaoEspelho
   }
 
   const destinatario = cliente
@@ -390,7 +409,7 @@ routerAdd('POST', '/backend/v1/fiscal/espelho', (e) => {
         somaItensCheios: somaItens,
         descontoLadoServicoEmit: descontoLadoServicoEmit,
         totalNota: totalNota,
-        regime: 'regApTribSN=2 (ISS Salvador FORA do DAS)',
+        regime: 'regApTribSN=2 (ISS ' + (__isSalvadorEspelho ? 'Salvador ' : '') + 'FORA do DAS)',
       },
       conferencia: {
         formula:

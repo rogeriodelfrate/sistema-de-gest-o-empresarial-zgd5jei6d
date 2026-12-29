@@ -2789,7 +2789,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const isSaoPaulo = codigoMunPrestador === '3550308'
       const codMunicipalFinal = codMunicipalItem || codMunicipalFs || '07498'
       const codLc116Final = codLc116Item || '14.01'
-      const itemListaServicoEnvio = isSaoPaulo ? codMunicipalFinal : codLc116Final
+      // FIX TED3121/[E0312] (30/12): código municipal por MUNICÍPIO DE INCIDÊNCIA.
+      // Base mantida (código gravado no cadastro); o override por incidência
+      // (São Paulo/01.05.01 → "001") é aplicado ABAIXO, após codMunTomador e
+      // codTribNacionalIss existirem — ver bloco "FIX TED3121" pós-linha 2977.
+      let itemListaServicoEnvio = isSaoPaulo ? codMunicipalFinal : codLc116Final
 
       // cTribMun: Código de tributação municipal opcional no Padrão Nacional ([0-9]{3})
       // Só envia se o usuário tiver preenchido um valor real diferente do default '001'
@@ -2975,6 +2979,27 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         '3550308'
       ).trim()
       const isForaMunicipioEmitente = codMunTomador !== codigoMunPrestador
+
+      // FIX TED3121/[E0312] — código municipal por MUNICÍPIO DE INCIDÊNCIA (30/12):
+      // a lista oficial mostra que SÃO PAULO (IBGE 3550308) administra o serviço
+      // nacional 01.05.01 (licenciamento de software) com código municipal "001"
+      // (alíquota 2,9%) — NÃO o 02798 gravado no cadastro (código de Salvador).
+      // Quando o município de incidência da nota NÃO é Salvador (2927408) e o
+      // cTribNac (já normalizado sem pontos, v0.0.1230) é 010501, o item_lista
+      // vai com "001"; em Salvador (ou em outro item), mantém o código gravado.
+      const codMunIncidenciaManual = String(codMunTomador || '').replace(/\D/g, '')
+      const isSalvadorIncidenciaManual = codMunIncidenciaManual === '2927408'
+      const codTribNacManualFinal = cleanDigits(codTribNacionalIss || '')
+      if (!isSalvadorIncidenciaManual && codTribNacManualFinal === '010501') {
+        itemListaServicoEnvio = '001'
+        console.log(
+          '[PROVA_E0312] (MANUAL) codigo municipal por incidência: município de incidência=' +
+            codMunIncidenciaManual +
+            ' (não-Salvador) + cTribNac=010501 → item_lista_servico="001" (padrão São Paulo, alíquota 2,9%) em vez de "' +
+            codMunicipalFinal +
+            '" gravado no cadastro.',
+        )
+      }
 
       const clienteClassificacao = cliente ? (cliente.getString('classificacao') || '').trim() : ''
       const isOrgaoPublicoSemRetencao =
