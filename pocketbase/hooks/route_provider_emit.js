@@ -2824,7 +2824,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // vale COM o código OFICIAL de 6 dígitos do cadastro (lc116_codigo6);
       // sem ele, a guarda pré-transmissão [PROVA_E0312] (~linha 3162) BLOQUEIA
       // o POST e o usuário escolhe o código na tabela oficial.
-      let codTribNacionalIss = cleanDigits(codLc116_6Item)
+      // FIX E0312 FORMATO (v0.0.1230): lc116_codigo6 pode nascer COM PONTOS no
+      // cadastro ("01.05.01") — o teste da guarda removia os pontos só PARA O
+      // TESTE e o payload seguia com pontos, e a SEFAZ rejeitou a REC-0173
+      // (CON-025, São Paulo/SP) com [E0312] "código não administrado". A
+      // NORMALIZAÇÃO acontece AQUI, na ORIGEM (helper cleanDigits remove pontos) e a
+      // CHECAGEM de exatamente 6 dígitos fica EXPLÍCITA — só o valor limpo com 6
+      // dígitos segue ao payload; qualquer outro formato cai no bloqueio da guarda.
+      const codLc116_6Clean = cleanDigits(codLc116_6Item)
+      let codTribNacionalIss = codLc116_6Clean.length === 6 ? codLc116_6Clean : ''
       if (!codTribNacionalIss || codTribNacionalIss.length !== 6) {
         console.log(
           '[PROVA_E0312] cadastro sem codigo nacional oficial de 6 digitos (lc116_codigo6="' +
@@ -3381,7 +3389,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // do grupo LC 116 continua PROIBIDA (padrão NFS-047). Sem código oficial de 6
       // dígitos -> transmissão BLOQUEADA antes do POST: o usuário escolhe o código
       // oficial na tabela (candidatos visita técnica: 14.01.01, 14.02.01).
-      var __cTribNacFinal = String(payload.codigo_tributacao_nacional_iss || '').trim()
+      // v0.0.1230: o valor JÁ chega normalizado da origem (linha ~2833, cleanDigits
+      // remove pontos) — aqui só trim defensivo antes da prova e da guarda.
+      var __cTribNacFinal = String(payload.codigo_tributacao_nacional_iss || '')
+        .replace(/\./g, '')
+        .trim()
+      if (__cTribNacFinal !== String(payload.codigo_tributacao_nacional_iss || '').trim()) {
+        payload.codigo_tributacao_nacional_iss = __cTribNacFinal
+        console.log(
+          '[PROVA_E0312] (MANUAL) cTribNac normalizado na guarda: "' +
+            String(payload.codigo_tributacao_nacional_iss) +
+            '"',
+        )
+      }
       console.log(
         '[PROVA_E0312] (MANUAL) cTribNac FINAL a transmitir: "' +
           __cTribNacFinal +

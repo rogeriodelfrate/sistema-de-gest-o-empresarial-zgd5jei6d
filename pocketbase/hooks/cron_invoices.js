@@ -214,9 +214,18 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       return p
     }
 
+    // FIX E0312 FORMATO (v0.0.1230): cTribNac (lc116_codigo6) pode nascer COM PONTOS
+    // no cadastro ("01.05.01") — a SEFAZ exige 6 dígitos SEM pontos (REC-0173/CON-025,
+    // São Paulo/SP, [E0312]). Helper ÚNICO da normalização neste callback; aplicado na
+    // ORIGEM (linha ~5175) e no LOOKUP — nunca deriva do grupo LC 116 (NFS-047).
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
       return String(str).replace(/\D/g, '')
+    }
+    const normalizarCodTribNacional = function (str) {
+      return String(str || '')
+        .replace(/\./g, '')
+        .trim()
     }
 
     const base64EncodeUtf8 = function (str) {
@@ -5160,9 +5169,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // VAZIO" no JSON é INSUFICIENTE — a Focus recebe a string vazia e NÃO
         // escreve <cTribNac> no XML. Sem código oficial de 6 dígitos
         // (lc116_codigo6), a emissão é BLOQUEADA pela guarda antes do POST.
+        // FIX E0312 FORMATO (v0.0.1230): lc116_codigo6 pode nascer COM PONTOS no
+        // cadastro ("01.05.01") — o teste da guarda removia os pontos só PARA O
+        // TESTE e o payload seguia com pontos, e a SEFAZ rejeitou a REC-0173
+        // (CON-025, São Paulo/SP) com [E0312] "código não administrado". A
+        // NORMALIZAÇÃO acontece AQUI, na ORIGEM: o valor gravado é preservado
+        // (sem derivação NFS-047), só o FORMATO chega limpo ao payload e à guarda.
         const codLc116Item = (item0.getString('lc116') || '1.05').trim()
         const lcClean = sanitizeCleanDigits(codLc116Item)
-        let codTribNacionalIss = sanitizeCleanDigits(item0.getString('lc116_codigo6') || '')
+        const codLc116_6Cron = normalizarCodTribNacional(item0.getString('lc116_codigo6'))
+        let codTribNacionalIss = codLc116_6Cron
         // LOOKUP cTribNac (v0.0.1212 — causa raiz, caso REC-0174/CON-008): item de
         // snapshot ANTIGO (itens_json gravado antes da triagem fiscal) não tem
         // lc116_codigo6. Antes de bloquear, resolver o código pelo CADASTRO do
@@ -5209,6 +5225,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               )
               if (__raw6Cron.length === 6) {
                 codTribNacionalIss = __raw6Cron
+                // v0.0.1230: lookup segue normalizado (remove pontos) — mesma regra da
+                // origem acima; linha de lookup abaixo mostra o valor original gravado.
                 console.log(
                   '[LOOKUP_CODIGO6] (rotina) item "' +
                     item0.getString('nome_item') +
@@ -5600,7 +5618,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // <cTribNac> no XML e a SEFAZ rejeita (erro_validacao_schema 44:0 xDescServ —
         // REC-171). Bloqueia ANTES do provedor; derivação do grupo LC 116 proibida
         // (padrão NFS-047). Candidatos visita técnica: 14.01.01, 14.02.01.
-        var __cTribNacCron = String(payload.codigo_tributacao_nacional_iss || '').trim()
+        // v0.0.1230: o valor JÁ chega normalizado da origem (linha ~5180, helper
+        // normalizarCodTribNacional remove pontos) — aqui só trim defensivo antes
+        // da prova e da guarda.
+        var __cTribNacCron = normalizarCodTribNacional(payload.codigo_tributacao_nacional_iss)
+        if (__cTribNacCron !== String(payload.codigo_tributacao_nacional_iss || '').trim()) {
+          payload.codigo_tributacao_nacional_iss = __cTribNacCron
+          console.log(
+            '[PROVA_E0312] (CRON) cTribNac normalizado na guarda: "' +
+              String(payload.codigo_tributacao_nacional_iss) +
+              '"',
+          )
+        }
         console.log(
           '[PROVA_E0312] (CRON) cTribNac FINAL a transmitir: "' +
             __cTribNacCron +
@@ -7641,8 +7670,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             alterados.push('item_lista_servico=' + itCm)
           }
           if (String(fatura.get('codigo_indicador_operacao') || '').trim() === '' && itC6) {
-            fatura.set('codigo_indicador_operacao', itC6)
-            alterados.push('codigo_indicador_operacao=' + itC6)
+            fatura.set('codigo_indicador_operacao', itC6.replace(/\./g, ''))
+            alterados.push('codigo_indicador_operacao=' + String(itC6.replace(/\./g, '')))
           }
         }
 
