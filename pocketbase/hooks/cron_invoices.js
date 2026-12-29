@@ -4766,6 +4766,19 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               ),
           )
         }
+        // PROVA DE DEPLOY (v0.0.1221): uma linha por bloco de numeração — prova no log
+        // do backend que a lib_numeracao_dps está no ar e qual origem produziu o DPS.
+        console.log(
+          '[PROVA_NUMERACAO] ORIGEM DO NUMERO: ' +
+            __numDpsOrigemCron +
+            ', referencia ' +
+            (resNumDpsCron && resNumDpsCron.referencia
+              ? String(resNumDpsCron.referencia)
+              : '(n/a)') +
+            ' -> DPS ' +
+            usedRpsNum +
+            ' | bloco: reserva',
+        )
         // PISO LOCAL (v0.0.903 — RPS ÚNICO, causa raiz da REC-117_SRV "RPS 1683 já
         // usado"): maior numero_rps JÁ GRAVADO em invoices (qualquer estado,
         // incluindo canceladas/rejeitadas) + 1. Sem isto, o cron lia o contador da
@@ -5551,6 +5564,19 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           let proxLivreCron = freshFs.getInt('proximo_numero_nfse') || 1
           if (proxLivreCron <= 1629) proxLivreCron = 1630
           usedRpsNum = proxLivreCron
+          // PROVA DE DEPLOY (v0.0.1221): uma linha por bloco de numeração — prova no
+          // log do backend que este bloco rodou e qual origem produziu o DPS.
+          console.log(
+            '[PROVA_NUMERACAO] ORIGEM DO NUMERO: ' +
+              __numDpsOrigemCron +
+              ', referencia ' +
+              (resNumDpsCron && resNumDpsCron.referencia
+                ? String(resNumDpsCron.referencia)
+                : '(n/a)') +
+              ' -> DPS ' +
+              usedRpsNum +
+              ' | bloco: renumeracao',
+          )
           // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard) na RENUMERAÇÃO
           // automática: proxLivreCron <= 1629 vira 1630 aqui, mas se o candidato cair
           // DENTRO da faixa 1600-1699 queimada a execução PARA com erro explícito —
@@ -5807,6 +5833,19 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                   usedRpsNum = resGuardE0014Cron.valor - 1
                 }
               }
+              // PROVA DE DEPLOY (v0.0.1221): uma linha por bloco de numeração — prova
+              // no log do backend que este bloco rodou e qual origem produziu o DPS.
+              console.log(
+                '[PROVA_NUMERACAO] ORIGEM DO NUMERO: ' +
+                  __numDpsOrigemCron +
+                  ', referencia ' +
+                  (resNumDpsCron && resNumDpsCron.referencia
+                    ? String(resNumDpsCron.referencia)
+                    : '(n/a)') +
+                  ' -> DPS ' +
+                  usedRpsNum +
+                  ' | bloco: retry_e0014',
+              )
               freshFs = fsReE0014Cron
             }
           } catch (_) {}
