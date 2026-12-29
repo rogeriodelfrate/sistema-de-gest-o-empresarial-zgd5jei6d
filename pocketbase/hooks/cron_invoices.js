@@ -4825,6 +4825,76 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     console.log(
       '[LIB_INLINE] numeracao_dps + rps_faixa_guard + numeracao_guard EMBUTIDOS no handler run-routine (sem require — imune ao Invalid module)',
     )
+    // GANCHO DE AVANÇO IMEDIATO (v0.0.1234/1235 — lib_numeracao_avanco.js EMBUTIDA,
+    // SEM require: require crônico é "Invalid module" neste handler; sem fallback
+    // silencioso). Corpo 1:1 da lib usada no emissor manual (route_provider_emit,
+    // v0.0.1234): grava max(atual, autorizado+1) — idempotente, NUNCA retrocede.
+    // fiscal_settings.proximo_numero_nfse avança NO MOMENTO da autorização, sem
+    // esperar a vigília das 19:45 (causa raiz do E0014 da REC-0174).
+    const avancarProximoNumeroNfseInlineCron = function (
+      app,
+      fiscalSettings,
+      numeroAutorizado,
+      origem,
+    ) {
+      var alvo = parseInt(numeroAutorizado, 10)
+      if (isNaN(alvo) || alvo <= 0 || !fiscalSettings) {
+        console.log(
+          '[PROVA_AVANCO_CONTADOR] (rotina) parametros_invalidos — contador mantido (origem=' +
+            String(origem || 'n/d') +
+            ')',
+        )
+        return { ok: false, motivo: 'parametros_invalidos' }
+      }
+      if (typeof fiscalSettings.get !== 'function') {
+        console.error('[PROVA_AVANCO_CONTADOR] (rotina) record_invalido — contador mantido')
+        return { ok: false, motivo: 'record_invalido' }
+      }
+      var atual = parseInt(fiscalSettings.get('proximo_numero_nfse'), 10) || 0
+      var novoValor = Math.max(atual, alvo + 1)
+      if (novoValor === atual) {
+        console.log(
+          '[PROVA_AVANCO_CONTADOR] (rotina) contador já em ' +
+            atual +
+            ' (>= autorizado ' +
+            alvo +
+            ' + 1) — idempotente, sem alteração (origem=' +
+            String(origem || 'n/d') +
+            ')',
+        )
+        return { ok: true, jaAvancado: true, atual: atual }
+      }
+      try {
+        fiscalSettings.set('proximo_numero_nfse', novoValor)
+        var ult = parseInt(fiscalSettings.get('ultimo_numero_nfse_autorizado'), 10) || 0
+        if (alvo > ult) {
+          fiscalSettings.set('ultimo_numero_nfse_autorizado', alvo)
+        }
+        app.save(fiscalSettings)
+        console.log(
+          '[PROVA_AVANCO_CONTADOR] (rotina) proximo_numero_nfse ' +
+            atual +
+            ' -> ' +
+            novoValor +
+            ' (autorizado ' +
+            alvo +
+            ', origem=' +
+            String(origem || 'n/d') +
+            ') — avanço imediato, sem depender da vigília.',
+        )
+        return { ok: true, atual: atual, novoValor: novoValor }
+      } catch (errAvancoInlineCron) {
+        console.error(
+          '[PROVA_AVANCO_CONTADOR] (rotina) falha ao gravar: ' +
+            String(
+              errAvancoInlineCron && errAvancoInlineCron.message
+                ? errAvancoInlineCron.message
+                : errAvancoInlineCron,
+            ),
+        )
+        return { ok: false, motivo: 'erro_gravacao' }
+      }
+    }
     // FIX v0.0.1225: artefato de patch v0.0.1224 (declaração duplicada de
     // emitInvoiceThroughFocus neutralizada em comentário) REMOVIDO — havia UMA
     // declaração real e UMA morta dentro de comentário de bloco; sobra só a real.
@@ -5139,6 +5209,77 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               if (resGuardResCron && resGuardResCron.valor) {
                 usedRpsNum = resGuardResCron.valor - 1
               }
+            }
+            // FIX E0014 REC-0174 (v0.0.1235): REEMISSÃO de fatura com emissão
+            // REJEITADA/consumida (status_servico Erro/Rejeitada ou histórico
+            // E0014/E0312/E0041) NUNCA reutiliza o numero_rps gravado do RPS
+            // rejeitado — número já usado ou rejeitado = sempre DPS nova. Se o
+            // candidato reservado for <= RPS antigo, reserva o PRÓXIMO DPS livre
+            // do contador e regrava na fatura antes de transmitir.
+            var __rpsAntigoCron = 0
+            try {
+              __rpsAntigoCron = parseInt(invoice.getString('numero_rps'), 10) || 0
+            } catch (_) {
+              __rpsAntigoCron = 0
+            }
+            var __textoErroCron = ''
+            try {
+              __textoErroCron =
+                String(invoice.getString('status_servico') || '') +
+                ' ' +
+                String(invoice.getString('financeiro_status_detalhe') || '') +
+                ' ' +
+                String(invoice.getString('observacoes') || '') +
+                ' ' +
+                String(invoice.getString('historico_status') || '')
+            } catch (_) {
+              __textoErroCron = ''
+            }
+            var __rejeitadaCron =
+              /erro|rejeitad/i.test(String(invoice.getString('status_servico') || '')) ||
+              /E0014|E0312|E0041|DPS já existe|ja existe um DPS/i.test(__textoErroCron)
+            if (__rejeitadaCron && __rpsAntigoCron > 0 && usedRpsNum <= __rpsAntigoCron) {
+              var proxLivreReCron = Math.max(
+                fsReservaCron.getInt('proximo_numero_nfse') || 0,
+                __rpsAntigoCron + 1,
+              )
+              protegerEscritaProximoNumeroNfseInlineCron(
+                $app,
+                fsReservaCron,
+                proxLivreReCron + 1,
+                'cron_invoices/reemissao_dps_nova',
+                'reemissao de fatura rejeitada: candidato RPS ' +
+                  usedRpsNum +
+                  ' coincide com numero_rps antigo gravado (' +
+                  __rpsAntigoCron +
+                  ') — reserva DPS nova',
+              )
+              usedRpsNum = proxLivreReCron
+              try {
+                invoice.set('numero_rps', String(usedRpsNum))
+                invoice.set('serie_rps', String(usedRpsSerie))
+                $app.save(invoice)
+              } catch (errSaveReCron) {
+                console.error(
+                  '[PROVA_NUMERACAO] (rotina/reemissao) falha ao gravar DPS nova na fatura: ' +
+                    String(
+                      errSaveReCron && errSaveReCron.message
+                        ? errSaveReCron.message
+                        : errSaveReCron,
+                    ),
+                )
+              }
+              console.log(
+                '[PROVA_NUMERACAO] (rotina/reemissao) fatura ' +
+                  invoice.getString('numero') +
+                  ' com emissão rejeitada: RPS antigo ' +
+                  __rpsAntigoCron +
+                  ' NUNCA reutilizado — DPS nova ' +
+                  usedRpsNum +
+                  ' reservada do contador (proximo_numero_nfse=' +
+                  fsReservaCron.getInt('proximo_numero_nfse') +
+                  ') e gravada na fatura.',
+              )
             }
             $app.save(fsReservaCron)
             freshFs = fsReservaCron
@@ -6160,6 +6301,27 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 'sincronizacao pos-autorizacao (DPS ' + usedRpsNum + ' autorizado)',
               )
             }
+          }
+          // GANCHO v0.0.1234/1235 — avanço IMEDIATO do contador na AUTORIZAÇÃO
+          // (lib_numeracao_avanco.js EMBUTIDA, sem require — mesmo gancho do
+          // emissor manual, route_provider_emit v0.0.1234). Cobertura: a rotina
+          // converge TODOS os caminhos de sucesso aqui (reserva atômica,
+          // renumeração, retry E0014) — o próximo DPS é reservado na hora,
+          // sem esperar a vigília das 19:45 (causa raiz do E0014 da REC-0174).
+          try {
+            avancarProximoNumeroNfseInlineCron(
+              $app,
+              freshFs,
+              usedRpsNum,
+              'cron_invoices/autorizacao_rotina',
+            )
+          } catch (errAvancoCron) {
+            console.error(
+              '[PROVA_AVANCO_CONTADOR] (rotina) falha no gancho de avanço: ' +
+                String(
+                  errAvancoCron && errAvancoCron.message ? errAvancoCron.message : errAvancoCron,
+                ),
+            )
           }
           $app.save(freshFs)
         } catch (_) {}
