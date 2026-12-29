@@ -3574,7 +3574,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // cTribNac na sequência (vazio é válido; OMITIDO rejeita com
         // erro_validacao_schema 44:0 "xDescServ: This element is not expected",
         // recusa real da REC-171 em 25/12 16:45). Mesmo comportamento da NFS-047.
-        codigo_tributacao_nacional_iss: codTribNacionalIss || '',
+        codigo_tributacao_nacional_iss: String(codTribNacionalIss || '')
+          .replace(/\./g, '')
+          .trim(),
         codigo_nbs: codigoNbsFinal,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
         valor_servico: descontoIncondNfse > 0 ? somaCheiaSrvEmit : valorTotalSrv,
@@ -3645,7 +3647,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
 
       if (cTribMun3Digitos) {
-        payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
+        payload.codigo_tributacao_municipal_iss = String(cTribMun3Digitos).replace(/\./g, '').trim()
       }
       // FIX E0312 (v0.0.1234) — PAR CONSISTENTE item_lista_servico/cTribMun: quando o
       // override por município de incidência se aplica (não-Salvador + cTribNac=010501),
@@ -3702,12 +3704,23 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             '"',
         )
       }
+      var __cTribMunFinal = String(payload.codigo_tributacao_municipal_iss || '')
+        .replace(/\./g, '')
+        .trim()
+      if (__cTribMunFinal !== String(payload.codigo_tributacao_municipal_iss || '').trim()) {
+        payload.codigo_tributacao_municipal_iss = __cTribMunFinal
+        console.log(
+          '[PROVA_E0312] (MANUAL) cTribMun normalizado na guarda: "' + __cTribMunFinal + '"',
+        )
+      }
       console.log(
-        '[PROVA_E0312] (MANUAL) cTribNac FINAL a transmitir: "' +
+        '[PROVA_E0312] (MANUAL) PAR FINAL a transmitir: cTribNac="' +
           __cTribNacFinal +
           '" (tamanho=' +
           __cTribNacFinal.length +
-          ')',
+          ') + cTribMun="' +
+          __cTribMunFinal +
+          '"',
       )
       // EXCEÇÃO SALVADOR (v0.0.1197) — realidade provada no banco: a REC-0125 foi
       // AUTORIZADA por Salvador em 04/12 com lc116_codigo6 VAZIO + codigo_municipal
@@ -3848,7 +3861,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       var __rpsSaiuDeAjusteManual =
         typeof __numDpsAjusteAtivo !== 'undefined' &&
         (__numDpsAjusteAtivo === true || __numDpsAjusteAtivo === 'true')
-      var __rpsVemDaReferenciaOficial = __rpsSaiuDeAjusteManual || __numDpsFonteOficial === true
       if (__rpsSaiuDeAjusteManual) {
         console.log(
           '[PROVA_NUMERACAO] RPS ' +
@@ -3856,55 +3868,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             ' vem da REGRA DO AJUSTE MANUAL (referência + 1) — guarda v0.0.598 de renumeração "queimado <= 1629" NÃO age (ajuste manual vence; retransmissão E0014/EDOC141 segue disponível).',
         )
       }
-      if (!__rpsVemDaReferenciaOficial && Number(nfseNumberingInfo.usedRpsNumero) <= 1629) {
-        let proxLivreRpe = 0
-        try {
-          const fsRenum = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
-          if (fsRenum) {
-            proxLivreRpe = fsRenum.getInt('proximo_numero_nfse') || 0
-            if (proxLivreRpe <= 1629) proxLivreRpe = 1630
-            // GUARDA NUMERAÇÃO (v0.0.1124): renumeração automática é escrita no
-            // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
-            // Bloqueada: transmite com o valor vigente do contador.
-            var guardRenumRpe = null
-            try {
-              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-              guardRenumRpe = require(`${__hooks}/lib_numeracao_guard.js`)
-            } catch (errGuardRenumRpe) {
-              guardRenumRpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
-            }
-            if (guardRenumRpe && guardRenumRpe.protegerEscritaProximoNumeroNfse) {
-              var resGuardRenumRpe = guardRenumRpe.protegerEscritaProximoNumeroNfse(
-                $app,
-                fsRenum,
-                proxLivreRpe + 1,
-                'route_provider_emit/renumeracao_RPS_queimado',
-                'renumeracao automatica: RPS ' +
-                  proxLivreRpe +
-                  ' queimado (<= 1629, E0014) — aloca proximo livre',
-              )
-              if (resGuardRenumRpe && resGuardRenumRpe.valor) {
-                proxLivreRpe = resGuardRenumRpe.valor - 1
-              }
-            }
-            if (fsRenum.getInt('proximo_numero_nfse') > (fs.getInt('proximo_numero_nfse') || 0)) {
-              fs = fsRenum
-            }
-          }
-        } catch (_) {}
-        if (!(proxLivreRpe > 1629)) proxLivreRpe = 1630
-        nfseNumberingInfo.usedRpsNumero = proxLivreRpe
-        try {
-          invoice.set('numero_rps', String(proxLivreRpe))
-          invoice.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie || '1'))
-          $app.save(invoice)
-        } catch (_) {}
-        console.log(
-          '[PROVA_NUMERACAO] RPS queimado (<= 1629) RENUMERADO para ' +
-            proxLivreRpe +
-            ' — transmissão prossegue (v0.0.598).',
-        )
-      }
+      // v0.0.1239: a renumeração automática "RPS queimado <= 1629 → piso 1630/1700"
+      // foi REMOVIDA — ela descartava candidatos VÁLIDOS do ajuste manual/contador
+      // (ex.: DPS 106 gravado pelo usuário) forçando salto para a faixa 1700+ com
+      // ultimo_numero_nfse_autorizado=1722 (série RPS velha, NÃO confiável). Regra
+      // vigente: candidato FORA da faixa queimada 1600-1699 PASSA INTACTO; dentro
+      // dela, a guarda de faixa abaixo reserva DPS nova FORA da faixa (bloqueante).
       // GUARDA ANTI-REUSO E0014 (v0.0.1234 — REC-0174/CON-025 reusou o DPS 105 já
       // autorizado da Villa Valencia): ANTES de transmitir, o candidato é comparado
       // com o maior número JÁ AUTORIZADO conhecido (invoices com numero_nfse ou
@@ -3921,9 +3890,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // lib_numeracao_guard caem com GoError "Invalid module" em profundidade de
       // callback (prova nos logs 21:48:45 [LIB_CARREGADA][FALHA]) e as travas
       // antigas eram puladas EM SILÊNCIO (não-bloqueantes), transmitindo número
-      // da faixa queimada. Regra: candidato em 1600-1699 (exceto 1609, 1633,
-      // 1675, 1678) -> reserva DPS nova = max(contador, candidato+1,
-      // maxAutorizado+1, 1700), grava contador (só avança) e a fatura, e SÓ ENTÃO
+      // da faixa queimada. Regra (v0.0.1239): candidato FORA da faixa 1600-1699
+      // PASSA INTACTO (ex.: 106 — sem salto para 1700+); candidato em 1600-1699
+      // (exceto 1609, 1633, 1675, 1678) -> reserva DPS nova = max(contador,
+      // candidato+1), FORA da faixa (piso 1700 e maxAutorizado=1722 REMOVIDOS da
+      // fórmula), grava contador (só avança) e a fatura, e SÓ ENTÃO
       // transmite. Falha de reserva ABORTA com erro explícito — nunca transmitir
       // número divergente. Vale TAMBÉM quando o candidato veio de ajuste manual
       // gravado em fiscal_settings (referência oficial nunca pode estar na faixa).
@@ -3962,7 +3933,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           }
         } catch (_) {}
         const contadorFq = fsFq.getInt('proximo_numero_nfse') || 0
-        const novoFq = Math.max(contadorFq, antigoFq + 1, maxAutFq + 1, 1700)
+        // v0.0.1239: piso 1700 e maxAutorizado (série RPS velha, 1722) REMOVIDOS da
+        // fórmula — nunca mais forçam salto. A reserva só precisa cair FORA da faixa
+        // queimada 1600-1699; se o resultado cair nela, sobe para 1700 (fora da faixa).
+        let novoFq = Math.max(contadorFq, antigoFq + 1)
+        if (__faixaQueimadaInlineRpe(novoFq)) novoFq = 1700
         try {
           if (novoFq + 1 > contadorFq) {
             fsFq.set('proximo_numero_nfse', novoFq + 1)
@@ -4070,19 +4045,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           const fsRe = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
           if (fsRe) {
             novoRpsRpe = fsRe.getInt('proximo_numero_nfse') || 0
-            let pisoLocalE0014 = 0
-            const recsE0014 = $app.findRecordsByFilter(
-              'invoices',
-              "numero_rps != ''",
-              '-created',
-              200,
-              0,
-            )
-            for (let irE0014 = 0; irE0014 < recsE0014.length; irE0014++) {
-              const vE0014 = parseInt(recsE0014[irE0014].getString('numero_rps'), 10)
-              if (!isNaN(vE0014) && vE0014 > pisoLocalE0014) pisoLocalE0014 = vE0014
-            }
-            novoRpsRpe = Math.max(novoRpsRpe, pisoLocalE0014 + 1, 1630)
+            // v0.0.1239: piso local pelo maior numero_rps de invoices (inclui 1722 da
+            // série RPS velha) e piso 1630 REMOVIDOS — a releitura fresca do contador
+            // fiscal é a fonte; candidato fora da faixa 1600-1699 passa intacto.
             // GUARDA NUMERAÇÃO (v0.0.1124): retransmissão E0014 é escrita automática
             // no contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
             // Bloqueada: retransmite com o valor vigente do contador.
@@ -4111,8 +4076,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             }
           }
         } catch (_) {}
-        if (!(novoRpsRpe > 1629)) {
-          throw new Error('GUARDA PROVA_NUMERACAO: retransmissão com RPS <= 1629 bloqueada.')
+        if (!(novoRpsRpe > 0)) {
+          throw new Error(
+            'GUARDA PROVA_NUMERACAO: retransmissão sem DPS válida no contador fiscal — bloqueada.',
+          )
         }
         // v0.0.1238: a retransmissão E0014 também NUNCA cai na faixa queimada —
         // o piso 1630 antigo gerava candidatos 1630-1699 (queimados). Reserva DPS
