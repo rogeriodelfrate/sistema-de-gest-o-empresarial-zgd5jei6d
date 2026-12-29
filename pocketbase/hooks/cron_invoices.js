@@ -4615,6 +4615,19 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     // (corpos copiados 1:1); as libs NÃO foram alteradas — route_provider_emit.js e
     // a rota de simulação seguem usando-as. Os requires dessas duas libs nos blocos
     // de numeração foram REMOVIDOS — nada aqui depende de require.
+    // FIX ReferenceError (v0.0.1231): a v0.0.1230 chamou normalizarCodTribNacional
+    // aqui no handler run-routine, mas a definição tinha ficado no escopo do 1º cron
+    // (linha ~225) — escopos de callback não compartilham closures e requires quebram
+    // neste handler ("Invalid module"), derrubando a emissão com
+    // "ReferenceError: normalizarCodTribNacional não está definido" (REC-0173).
+    // Helper EMBUTIDO no escopo do handler, semântica idêntica ao caminho manual
+    // (route_provider_emit, replace(/\D/g,'') + trim): remove TUDO que não é dígito.
+    const normalizarCodTribNacional = function (str) {
+      if (str === null || str === undefined) return ''
+      var s = String(str).replace(/\D/g, '')
+      return s.trim()
+    }
+
     const resolverProximoDpsNfseInlineCron = function (app, fs) {
       var refManual = 0
       var houveAjuste = false
