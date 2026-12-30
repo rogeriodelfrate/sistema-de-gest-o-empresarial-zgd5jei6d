@@ -4730,13 +4730,27 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         throw new Error(msgFq0)
       }
       const contadorFq = fsFq.getInt('proximo_numero_nfse') || 0
-      // v0.0.1240: piso 1700 e maxAutorizado (série RPS velha, 1722) REMOVIDOS da
-      // fórmula — a reserva só precisa cair FORA da faixa queimada 1600-1699; se o
-      // resultado cair nela, sobe para 1700 (fora da faixa).
-      let novoFq = Math.max(contadorFq, antigoFq + 1)
+      // v0.0.1247 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS" — SEM gravação em
+      // fiscal_settings pré-transmissão: DPS reservada = max(contador real,
+      // último número autorizado de verdade) + 1. Piso 1700 e max de TODAS as
+      // numero_rps (série RPS velha 1722) REMOVIDOS — só autorizadas contam.
+      let maxAutFq = 0
+      try {
+        const recsFqCron = $app.findRecordsByFilter(
+          'invoices',
+          'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+          '-updated',
+          500,
+          0,
+        )
+        for (let iFqCron = 0; iFqCron < recsFqCron.length; iFqCron++) {
+          const vFqCron = parseInt(recsFqCron[iFqCron].getString('numero_rps'), 10)
+          if (!isNaN(vFqCron) && vFqCron > maxAutFq) maxAutFq = vFqCron
+        }
+      } catch (_) {}
+      let novoFq = Math.max(contadorFq, maxAutFq, antigoFq + 1)
       if (__faixaQueimadaInlineCron(novoFq)) novoFq = 1700
-      // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": NENHUMA escrita no contador na
-      // reserva — proximo_numero_nfse permanece intacto até a AUTORIZAÇÃO do provedor
+      // proximo_numero_nfse permanece INTACTO até a AUTORIZAÇÃO do provedor
       // (avanço só no sync pós-sucesso + avancarProximoNumeroNfseInlineCron).
       console.log(
         '[PROVA_NUMERACAO] (' +

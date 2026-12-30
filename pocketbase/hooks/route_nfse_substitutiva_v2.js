@@ -490,24 +490,36 @@ routerAdd(
         if (!g && typeof globalThis !== 'undefined') g = globalThis.__rpsFaixaGuard
         return g
       }
+      // v0.0.1247 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": NENHUMA escrita em
+      // fiscal_settings pré-transmissão — a reserva é só o candidato usado no
+      // payload (contador avança exclusivamente no sync pós-autorização, abaixo).
       var reservarRps = function (minimo) {
         var fsR = $app.findFirstRecordByFilter('fiscal_settings')
-        var candidato = (fsR ? fsR.getInt('proximo_numero_nfse') : 0) || 1
+        var contador = (fsR ? fsR.getInt('proximo_numero_nfse') : 0) || 1
+        // Piso pelo maior número AUTORIZADO de verdade (não de TODAS as faturas —
+        // rejeitadas/canceladas da série velha 1722 nunca mais forçam salto).
+        var candidato = contador
         var fonte = 'contador fiscal_settings'
         try {
-          var maxLocal = 0
-          var recs = $app.findRecordsByFilter('invoices', "numero_rps != ''", '-created', 200, 0)
-          for (var i = 0; i < recs.length; i++) {
-            var v = parseInt(recs[i].getString('numero_rps'), 10)
-            if (!isNaN(v) && v > maxLocal) maxLocal = v
+          var maxAutSub = 0
+          var recsSub = $app.findRecordsByFilter(
+            'invoices',
+            'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+            '-created',
+            200,
+            0,
+          )
+          for (var i = 0; i < recsSub.length; i++) {
+            var v = parseInt(recsSub[i].getString('numero_rps'), 10)
+            if (!isNaN(v) && v > maxAutSub) maxAutSub = v
           }
-          if (maxLocal >= candidato) {
-            candidato = maxLocal + 1
-            fonte = 'piso local (maior numero_rps gravado em invoices) + 1'
+          if (maxAutSub >= candidato) {
+            candidato = maxAutSub + 1
+            fonte = 'último número autorizado de verdade + 1'
           }
         } catch (errPiso) {
           console.error(
-            '[NFSE_SUBST_V2][RPS] falha no piso local: ' +
+            '[NFSE_SUBST_V2][RPS] falha no piso de autorizadas: ' +
               String(errPiso && errPiso.message ? errPiso.message : errPiso),
           )
         }
@@ -516,9 +528,20 @@ routerAdd(
         try {
           if (g && g.aplicarTravaFaixaRps) {
             var resG = g.aplicarTravaFaixaRps($app, candidato)
-            if (resG && resG.numero > 0 && resG.numero !== candidato) {
-              candidato = resG.numero
-              fonte = 'trava de faixa (lib_rps_faixa_guard): salto para 1700'
+            if (resG && resG.saltou) {
+              // A lib NÃO grava mais em fiscal_settings — só informa. DPS nova =
+              // max(contador real, último autorizado real) + 1, fora da faixa
+              // queimada; fiscal_settings permanece intacto até a autorização.
+              candidato = Math.max(contador, maxAutSub, resG.de + 1)
+              if (candidato >= 1600 && candidato <= 1699) candidato = 1700
+              fonte = 'trava de faixa (lib_rps_faixa_guard): reserva sem gravação pré-transmissão'
+              console.log(
+                '[RPS_FAIXA_GUARD] (substitutiva_v2) candidato ' +
+                  resG.de +
+                  ' estava na faixa queimada — DPS nova ' +
+                  candidato +
+                  ' reservada no payload; fiscal_settings NÃO gravado pré-transmissão.',
+              )
             }
           }
         } catch (errGuard) {
@@ -527,46 +550,12 @@ routerAdd(
               String(errGuard && errGuard.message ? errGuard.message : errGuard),
           )
         }
-        try {
-          if (fsR) {
-            // GUARDA NUMERAÇÃO (v0.0.1124): reserva atômica é escrita automática no
-            // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
-            // Bloqueada: transmite com o valor vigente do contador.
-            var guardResSub = null
-            try {
-              // PRIMÁRIO (v0.0.1184): template literal INLINE (padrão provado v0.0.942).
-              guardResSub = require(`${__hooks}/lib_numeracao_guard.js`)
-              console.log(
-                '[LIB_CARREGADA] lib_numeracao_guard.js (route_nfse_substitutiva_v2/reserva)',
-              )
-            } catch (errGuardResSub) {
-              guardResSub = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
-            }
-            if (guardResSub && guardResSub.protegerEscritaProximoNumeroNfse) {
-              var resGuardResSub = guardResSub.protegerEscritaProximoNumeroNfse(
-                $app,
-                fsR,
-                candidato + 1,
-                'route_nfse_substitutiva_v2/reserva_RPS',
-                'reserva atomica de RPS ' + candidato + ' para transmissao da substitutiva',
-              )
-              if (resGuardResSub && resGuardResSub.valor) {
-                candidato = resGuardResSub.valor - 1
-              }
-            }
-          }
-        } catch (errReserva) {
-          console.error(
-            '[NFSE_SUBST_V2][RPS] falha ao persistir reserva: ' +
-              String(errReserva && errReserva.message ? errReserva.message : errReserva),
-          )
-        }
         console.log(
           '[NFSE_SUBST_V2][RPS] RPS ' +
             candidato +
             ', fonte: ' +
             fonte +
-            ' — RESERVADO antes do envio',
+            ' — RESERVADO no payload (contador intacto pré-transmissão)',
         )
         return candidato
       }

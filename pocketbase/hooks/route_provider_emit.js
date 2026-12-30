@@ -2600,8 +2600,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             String(errFonteNum && errFonteNum.message ? errFonteNum.message : errFonteNum),
         )
       }
-      // TRAVA DE FAIXA (v0.0.1096 — lib_rps_faixa_guard): candidato em 1590-1699
-      // (zona de aproximação da faixa 1600-1699 queimada) salta para 1700.
+      // TRAVA DE FAIXA (v0.0.1247 — lib_rps_faixa_guard SEM gravação): se o candidato
+      // cair em 1590-1699 (faixa queimada), reserva DPS nova = max(contador real,
+      // último número autorizado de verdade) + 1 e usa no payload — SEM escrever em
+      // fiscal_settings pré-transmissão. FORA da faixa (ex.: 107): no-op.
       try {
         var __guardRpsEmit0 = null
         try {
@@ -2613,7 +2615,36 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
         if (__guardRpsEmit0 && __guardRpsEmit0.aplicarTravaFaixaRps) {
           var resGuardEmit0 = __guardRpsEmit0.aplicarTravaFaixaRps($app, rpsReservado)
-          if (resGuardEmit0 && resGuardEmit0.numero > 0) rpsReservado = resGuardEmit0.numero
+          if (resGuardEmit0 && resGuardEmit0.saltou) {
+            var __fsFaixa0 = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+            var __maxAutFaixa0 = 0
+            try {
+              var recsAutF0 = $app.findRecordsByFilter(
+                'invoices',
+                'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+                '-updated',
+                500,
+                0,
+              )
+              for (var iAF0 = 0; iAF0 < recsAutF0.length; iAF0++) {
+                var vAF0 = parseInt(recsAutF0[iAF0].getString('numero_rps'), 10)
+                if (!isNaN(vAF0) && vAF0 > __maxAutFaixa0) __maxAutFaixa0 = vAF0
+              }
+            } catch (errAutF0) {}
+            rpsReservado = Math.max(
+              __fsFaixa0 ? __fsFaixa0.getInt('proximo_numero_nfse') || 0 : 0,
+              __maxAutFaixa0,
+              resGuardEmit0.de + 1,
+            )
+            if (rpsReservado >= 1590 && rpsReservado <= 1699) rpsReservado = 1700
+            console.log(
+              '[RPS_FAIXA_GUARD] (manual/pré) candidato ' +
+                resGuardEmit0.de +
+                ' estava na faixa queimada — DPS nova ' +
+                rpsReservado +
+                ' reservada no payload; fiscal_settings NÃO gravado pré-transmissão.',
+            )
+          }
         }
       } catch (errGuardFaixaEmit0) {
         console.warn(
@@ -2773,10 +2804,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // (1693+) contra o ajuste manual (95). A proteção contra retransmissão
         // continua na reserva atômica + guarda central (v0.0.1124): o contador é
         // único e avança a cada transmissão.
-        // TRAVA DE FAIXA (v0.0.1096 — lib_rps_faixa_guard): a faixa 1600-1699 foi
-        // queimada no provedor (Portal Nacional iniciou 11/2026 e zerou a sequência).
-        // Candidato em 1590-1699 salta para 1700 (grava o salto em fiscal_settings).
-        // Carga INLINE da lib no callback (padrão JSVM v0.0.942) com fallback globalThis.
+        // TRAVA DE FAIXA (v0.0.1247 — lib SEM gravação): candidato FORA de 1590-1699
+        // (ex.: 107) passa intacto — no-op. DENTRO da faixa: DPS nova reservada no
+        // payload (max do contador real + último autorizado real) — fiscal_settings
+        // NÃO é gravado pré-transmissão (só avança pós-AUTORIZAÇÃO).
         try {
           let __guardRpsEmit = null
           try {
@@ -2788,7 +2819,40 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           }
           if (__guardRpsEmit && __guardRpsEmit.aplicarTravaFaixaRps) {
             const resGuardEmit = __guardRpsEmit.aplicarTravaFaixaRps($app, rpsReservado)
-            if (resGuardEmit && resGuardEmit.numero > 0) rpsReservado = resGuardEmit.numero
+            if (resGuardEmit && resGuardEmit.saltou) {
+              var __fsFaixa1 = $app.findFirstRecordByData(
+                'fiscal_settings',
+                'singleton_key',
+                'only',
+              )
+              var __maxAutFaixa1 = 0
+              try {
+                var recsAutF1 = $app.findRecordsByFilter(
+                  'invoices',
+                  'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+                  '-updated',
+                  500,
+                  0,
+                )
+                for (var iAF1 = 0; iAF1 < recsAutF1.length; iAF1++) {
+                  var vAF1 = parseInt(recsAutF1[iAF1].getString('numero_rps'), 10)
+                  if (!isNaN(vAF1) && vAF1 > __maxAutFaixa1) __maxAutFaixa1 = vAF1
+                }
+              } catch (errAutF1) {}
+              rpsReservado = Math.max(
+                __fsFaixa1 ? __fsFaixa1.getInt('proximo_numero_nfse') || 0 : 0,
+                __maxAutFaixa1,
+                resGuardEmit.de + 1,
+              )
+              if (rpsReservado >= 1590 && rpsReservado <= 1699) rpsReservado = 1700
+              console.log(
+                '[RPS_FAIXA_GUARD] (manual) candidato ' +
+                  resGuardEmit.de +
+                  ' estava na faixa queimada — DPS nova ' +
+                  rpsReservado +
+                  ' reservada no payload; fiscal_settings NÃO gravado pré-transmissão.',
+              )
+            }
           }
         } catch (errGuardFaixaEmit) {
           console.warn(
@@ -2830,10 +2894,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
                 ') é a referência, NÃO sobrescreve o candidato.',
             )
           }
-          // TRAVA DE FAIXA (v0.0.1096) aplicada ao RESERVAR: no banco, o contador
-          // ainda pode estar em 1610 (piso 94 + faixa queimada) — o max() acima
-          // promove isso a rpsReservado=1610 e gravaria 1611, herdando a faixa
-          // queimada. Guarda ANTES da gravação: candidato em 1590-1699 -> 1700.
+          // TRAVA DE FAIXA (v0.0.1247 — lib SEM gravação) aplicada ao RESERVAR:
+          // se o candidato cair em 1590-1699 (faixa queimada), DPS nova =
+          // max(contador real, último número autorizado de verdade) + 1, usada no
+          // payload — NUNCA gravada em fiscal_settings pré-transmissão. FORA da
+          // faixa (ex.: 107): no-op, candidato segue intacto.
           try {
             let __guardRpsEmit2 = null
             try {
@@ -2845,7 +2910,35 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             }
             if (__guardRpsEmit2 && __guardRpsEmit2.aplicarTravaFaixaRps) {
               const resGuardEmit2 = __guardRpsEmit2.aplicarTravaFaixaRps($app, rpsReservado)
-              if (resGuardEmit2 && resGuardEmit2.numero > 0) rpsReservado = resGuardEmit2.numero
+              if (resGuardEmit2 && resGuardEmit2.saltou) {
+                var __maxAutFaixa2 = 0
+                try {
+                  var recsAutF2 = $app.findRecordsByFilter(
+                    'invoices',
+                    'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+                    '-updated',
+                    500,
+                    0,
+                  )
+                  for (var iAF2 = 0; iAF2 < recsAutF2.length; iAF2++) {
+                    var vAF2 = parseInt(recsAutF2[iAF2].getString('numero_rps'), 10)
+                    if (!isNaN(vAF2) && vAF2 > __maxAutFaixa2) __maxAutFaixa2 = vAF2
+                  }
+                } catch (errAutF2) {}
+                rpsReservado = Math.max(
+                  fsReserva.getInt('proximo_numero_nfse') || 0,
+                  __maxAutFaixa2,
+                  resGuardEmit2.de + 1,
+                )
+                if (rpsReservado >= 1590 && rpsReservado <= 1699) rpsReservado = 1700
+                console.log(
+                  '[RPS_FAIXA_GUARD] (manual/reserva) candidato ' +
+                    resGuardEmit2.de +
+                    ' estava na faixa queimada — DPS nova ' +
+                    rpsReservado +
+                    ' reservada no payload; fiscal_settings NÃO gravado pré-transmissão.',
+                )
+              }
             }
           } catch (errGuardFaixaEmit2) {
             console.warn(
@@ -3916,14 +4009,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           }
         } catch (_) {}
         const contadorFq = fsFq.getInt('proximo_numero_nfse') || 0
-        // v0.0.1239: piso 1700 e maxAutorizado (série RPS velha, 1722) REMOVIDOS da
-        // fórmula — nunca mais forçam salto. A reserva só precisa cair FORA da faixa
-        // queimada 1600-1699; se o resultado cair nela, sobe para 1700 (fora da faixa).
-        let novoFq = Math.max(contadorFq, antigoFq + 1)
+        // v0.0.1247 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS" — SEM gravação em
+        // fiscal_settings pré-transmissão: DPS reservada = max(contador real,
+        // último número autorizado de verdade) + 1. Piso 1700 e max de TODAS as
+        // numero_rps (série RPS velha 1722) REMOVIDOS — só autorizadas contam.
+        let novoFq = Math.max(contadorFq, maxAutFq, antigoFq + 1)
         if (__faixaQueimadaInlineRpe(novoFq)) novoFq = 1700
-        // v0.0.1243 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": a reserva FORA da faixa
-        // NÃO grava o contador pré-transmissão — proximo_numero_nfse permanece
-        // intacto até a AUTORIZAÇÃO (avanço exclusivo pós-autorização).
+        // proximo_numero_nfse permanece INTACTO até a AUTORIZAÇÃO (avanço
+        // exclusivo pós-autorização, gancho já existente — intocado).
         console.log(
           '[PROVA_NUMERACAO] (' +
             origem +
@@ -3954,9 +4047,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             antigoFq +
             ' está na FAIXA QUEIMADA 1600-1699 (exceções oficiais: 1609, 1633, 1675, 1678) — DPS nova ' +
             novoFq +
-            ' reservada FORA da faixa e gravada na fatura; contador ' +
+            ' reservada FORA da faixa e gravada na fatura; fiscal_settings NÃO gravado pré-transmissão (contador ' +
             contadorFq +
-            ' NÃO avançado pré-transmissão (maxAutorizado ' +
+            ', maxAutorizado ' +
             maxAutFq +
             ') — só avança pós-AUTORIZAÇÃO.',
         )
