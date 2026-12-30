@@ -4693,8 +4693,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     // Candidato FORA da faixa 1600-1699 PASSA INTACTO — SEM salto para 1700 e SEM piso
     // 1722 (o salto antigo v0.0.1210 sobrescrevia o candidato, ex. 106 -> 1700).
     // Candidato DENTRO da faixa (exceto oficiais 1609/1633/1675/1678) -> DPS nova
-    // reservada = max(contador, candidato+1), FORA da faixa, contador (só avança) e
-    // fatura gravados ANTES de transmitir. Falha de reserva ABORTA (throw explícito).
+    // reservada = max(contador, candidato+1), FORA da faixa, gravada na fatura.
+    // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": o contador NÃO é tocado aqui —
+    // só avança APÓS a AUTORIZAÇÃO (sync pós-sucesso). Falha de reserva ABORTA.
     const __faixaQueimadaInlineCron = function (n) {
       const vFq = Math.floor(Number(n) || 0)
       if (vFq < 1600 || vFq > 1699) return false
@@ -4720,24 +4721,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       // resultado cair nela, sobe para 1700 (fora da faixa).
       let novoFq = Math.max(contadorFq, antigoFq + 1)
       if (__faixaQueimadaInlineCron(novoFq)) novoFq = 1700
-      try {
-        if (novoFq + 1 > contadorFq) {
-          fsFq.set('proximo_numero_nfse', novoFq + 1)
-          if (novoFq > (fsFq.getInt('ultimo_numero_nfse_autorizado') || 0)) {
-            fsFq.set('ultimo_numero_nfse_autorizado', novoFq)
-          }
-          app.save(fsFq)
-        }
-      } catch (errContFq) {
-        const msgFq1 =
-          'GUARDA NUMERACAO: falha ao reservar DPS nova no contador (' +
-          String(errContFq && errContFq.message ? errContFq.message : errContFq) +
-          ') — emissão ABORTADA antes do provedor (nunca transmitir ' +
-          antigoFq +
-          ', faixa queimada 1600-1699).'
-        console.error('[PROVA_NUMERACAO] (' + origem + ') ' + msgFq1)
-        throw new Error(msgFq1)
-      }
+      // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": NENHUMA escrita no contador na
+      // reserva — proximo_numero_nfse permanece intacto até a AUTORIZAÇÃO do provedor
+      // (avanço só no sync pós-sucesso + avancarProximoNumeroNfseInlineCron).
+      console.log(
+        '[PROVA_NUMERACAO] (' +
+          origem +
+          ') contador proximo_numero_nfse=' +
+          contadorFq +
+          ' NÃO avançado na reserva — só avança após AUTORIZAÇÃO do provedor.',
+      )
       try {
         inv.set('numero_rps', String(novoFq))
         inv.set('serie_rps', String(fsFq.getString('serie_nfse') || '1'))
@@ -4761,11 +4754,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           antigoFq +
           ' está na FAIXA QUEIMADA 1600-1699 (exceções oficiais: 1609, 1633, 1675, 1678) — DPS nova ' +
           novoFq +
-          ' reservada (contador ' +
+          ' gravada na fatura para transmissão; contador ' +
           contadorFq +
-          ' -> ' +
-          (novoFq + 1) +
-          ') e gravada na fatura ANTES da transmissão.',
+          ' PERMANECE — só avança pós-AUTORIZAÇÃO.',
       )
       return novoFq
     }
@@ -6226,23 +6217,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             console.log(
               '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/renumeracao) — EMBUTIDA (inline, v0.0.1225, sem require)',
             )
-            var guardRenumCron = {
-              protegerEscritaProximoNumeroNfse: protegerEscritaProximoNumeroNfseInlineCron,
-            }
-            if (guardRenumCron && guardRenumCron.protegerEscritaProximoNumeroNfse) {
-              var resGuardRenumCron = guardRenumCron.protegerEscritaProximoNumeroNfse(
-                $app,
-                freshFs,
-                usedRpsNum + 1,
-                'cron_invoices/renumeracao_RPS_queimado',
-                'renumeracao automatica: RPS ' +
-                  usedRpsNum +
-                  ' queimado (<= 1629, E0014) — aloca proximo livre',
-              )
-              if (resGuardRenumCron && resGuardRenumCron.valor) {
-                usedRpsNum = resGuardRenumCron.valor - 1
-              }
-            }
+            // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": a renumeração NÃO escreve
+            // no contador pré-transmissão — o avanço acontece só no sync pós-sucesso.
+            console.log(
+              '[PROVA_NUMERACAO] (rotina/renumeracao) contador proximo_numero_nfse NÃO avançado pré-transmissão — só após AUTORIZAÇÃO.',
+            )
             try {
               invoice.set('numero_rps', String(usedRpsNum))
               invoice.set('serie_rps', String(usedRpsSerie))
@@ -6390,23 +6369,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               console.log(
                 '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/retry E0014) — EMBUTIDA (inline, v0.0.1225, sem require)',
               )
-              var guardE0014Cron = {
-                protegerEscritaProximoNumeroNfse: protegerEscritaProximoNumeroNfseInlineCron,
-              }
-              if (guardE0014Cron && guardE0014Cron.protegerEscritaProximoNumeroNfse) {
-                var resGuardE0014Cron = guardE0014Cron.protegerEscritaProximoNumeroNfse(
-                  $app,
-                  fsReE0014Cron,
-                  usedRpsNum + 1,
-                  'cron_invoices/retry_E0014',
-                  'reserva de numero novo apos E0014 — RPS ' +
-                    usedRpsNum +
-                    ' queimado, retransmissao',
-                )
-                if (resGuardE0014Cron && resGuardE0014Cron.valor) {
-                  usedRpsNum = resGuardE0014Cron.valor - 1
-                }
-              }
+              // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": o retry E0014 NÃO escreve
+              // no contador pré-retransmissão — avanço só no sync pós-sucesso.
+              console.log(
+                '[PROVA_NUMERACAO] (rotina/retry E0014) contador proximo_numero_nfse NÃO avançado pré-retransmissão — só após AUTORIZAÇÃO.',
+              )
               // PROVA DE DEPLOY (v0.0.1221): uma linha por bloco de numeração — prova
               // no log do backend que este bloco rodou e qual origem produziu o DPS.
               console.log(
@@ -6448,6 +6415,26 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         const isSuccess = res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202
         if (!isSuccess) {
+          // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": prova no log de que a
+          // rejeição NÃO altera o contador.
+          var fsRejCron = null
+          var contRejCron = usedRpsNum
+          try {
+            fsRejCron = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+            if (fsRejCron) contRejCron = fsRejCron.getInt('proximo_numero_nfse') || contRejCron
+          } catch (_) {}
+          console.error(
+            '[PROVA_NUMERACAO] REJEITADA — contador NÃO avançou (permanece ' +
+              contRejCron +
+              ') | fatura=' +
+              (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
+              ' | resposta=' +
+              String(
+                (respData &&
+                  (respData.mensagem || (respData.erros && respData.erros.join('; ')))) ||
+                  'HTTP ' + res.statusCode,
+              ),
+          )
           return {
             ok: false,
             error: respData?.mensagem || respData?.erros?.join('; ') || `HTTP ${res.statusCode}`,
@@ -6487,6 +6474,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           // converge TODOS os caminhos de sucesso aqui (reserva atômica,
           // renumeração, retry E0014) — o próximo DPS é reservado na hora,
           // sem esperar a vigília das 19:45 (causa raiz do E0014 da REC-0174).
+          console.log(
+            '[PROVA_NUMERACAO] AUTORIZADA — contador proximo_numero_nfse avança para ' +
+              (usedRpsNum + 1) +
+              ' (rotina, DPS ' +
+              usedRpsNum +
+              ').',
+          )
           try {
             avancarProximoNumeroNfseInlineCron(
               $app,
