@@ -5101,13 +5101,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       if (isServico) {
         // ALOCAÇÃO ATÔMICA DE RPS (fix v0.0.642 — mesmo fix da rota manual): CADA
         // transmissão reserva seu número no banco ANTES de enviar (avanço exclusivo,
-        // nunca regride — exclusão de fatura continua JAMAIS regrindo, piso 1630
-        // intacto). O padrão antigo (avançar só pós-sucesso) deixava duas emissões
-        // próximas lerem o mesmo proximo_numero_nfse e transmitirem RPS duplicado.
-        let usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1630
+        // nunca regride). O padrão antigo (avançar só pós-sucesso) deixava duas
+        // emissões próximas lerem o mesmo proximo_numero_nfse e transmitirem RPS
+        // duplicado.
+        // REGRA PERMANENTE (v0.0.1247): candidato de DPS = o proximo_numero_nfse
+        // atual da fiscal_settings, SEM piso — nenhum piso fixo (1630/1700) eleva.
+        let usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1
         // REGRA DO USUÁRIO (v0.0.1165 — lib_numeracao_dps.js): COM ajuste manual
         // gravado, o candidato é REFERÊNCIA + 1 (95 → 96; 200 → 201) e contagem
-        // segue dali — nada de piso 1630/max() com o contador reescreve isso.
+        // segue dali — nada de piso/max() com o contador reescreve isso.
         // SEM ajuste manual: fluxo anterior (contador/piso/max, abaixo, intacto).
         // FIX v0.0.1225 (causa raiz): AQUI NÃO HÁ REQUIRE — a função é EMBUTIDA
         // (resolverProximoDpsNfseInlineCron, corpo 1:1 de lib_numeracao_dps.js,
@@ -5158,33 +5160,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // incluindo canceladas/rejeitadas) + 1. Sem isto, o cron lia o contador da
         // fiscal_settings que OUTRA rota (manual/substitutiva/devolução) já tinha
         // avançado de forma desalinhada e retransmitia RPS consumido na SEFAZ.
-        // Mesmo mecanismo da reserva manual (route_provider_emit, v0.0.902).
-        try {
-          let pisoLocalCron = 0
-          const recsRpsCron = $app.findRecordsByFilter(
-            'invoices',
-            "numero_rps != ''",
-            '-created',
-            200,
-            0,
-          )
-          for (let irCron = 0; irCron < recsRpsCron.length; irCron++) {
-            const vRpsCron = parseInt(recsRpsCron[irCron].getString('numero_rps'), 10)
-            if (!isNaN(vRpsCron) && vRpsCron > pisoLocalCron) pisoLocalCron = vRpsCron
-          }
-          // REGRA DO USUÁRIO (v0.0.1165): COM ajuste manual ativo, o piso local
-          // (derivado de numero_rps de tentativas rejeitadas antigas) NÃO eleva o
-          // candidato da lib — era exatamente isso que devolvia a emissão para a
-          // faixa queimada contra a referência (FIX REC-161, v0.0.1128, manual).
-          if (__numDpsOrigemCron !== 'ajuste_manual' && pisoLocalCron + 1 > usedRpsNum) {
-            usedRpsNum = pisoLocalCron + 1
-          }
-        } catch (errPisoCron) {
-          console.warn(
-            '[PROVA_NUMERACAO] (rotina) falha ao calcular piso local (segue com o contador): ' +
-              String(errPisoCron && errPisoCron.message ? errPisoCron.message : errPisoCron),
-          )
-        }
+        // REGRA PERMANENTE (v0.0.1247 — rejeitada NÃO alimenta piso): REMOVIDO o
+        // piso local derivado do maior numero_rps gravado em invoices (incluía
+        // tentativas rejeitadas/consumidas) — era ele que devolvia o candidato
+        // para a faixa queimada. O candidato permanece o contador atual.
         try {
           const fsReservaCron = $app.findFirstRecordByData(
             'fiscal_settings',
@@ -5194,11 +5173,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           if (fsReservaCron) {
             const atualReservaCron = fsReservaCron.getInt('proximo_numero_nfse') || 0
             // REGRA DO USUÁRIO (v0.0.1165): COM ajuste manual ativo (__numDpsOrigemCron),
-            // o candidato da lib (referência+1) VENCE — sem max()/piso 1630 reescrevendo
+            // o candidato da lib (referência+1) VENCE — sem max() reescrevendo
             // (era isso que reemitia a própria referência; espelho do FIX REC-161 manual
-            // v0.0.1128). SEM ajuste manual: fluxo anterior (max com contador/piso/floor).
+            // v0.0.1128). SEM ajuste manual: max(contador, candidato) — SEM piso fixo.
             if (__numDpsOrigemCron !== 'ajuste_manual') {
-              usedRpsNum = Math.max(atualReservaCron, usedRpsNum, 1630)
+              usedRpsNum = Math.max(atualReservaCron, usedRpsNum)
             } else {
               console.log(
                 '[PROVA_NUMERACAO] (rotina/reserva) ajuste manual ATIVO — candidato mantido em ' +
@@ -5441,7 +5420,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             errReservaCron,
           )
         }
-        if (!(usedRpsNum > 0)) usedRpsNum = 1630
+        if (!(usedRpsNum > 0)) usedRpsNum = 1
         const usedRpsSerie = freshFs.getString('serie_nfse') || '1'
 
         let discriminacao = items
@@ -6130,69 +6109,46 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           console.warn('[PRE_FLIGHT] lib indisponível nesta VM — pre-flight NFS-e do cron ignorado')
         }
 
-        // GUARDA [PROVA_NUMERACAO] (v0.0.598) — RENUMERAÇÃO AUTOMÁTICA (não aborta mais):
-        // RPS <= 1629 já foi consumido na SEFAZ (E0014). Em vez de bloquear, aloca o
-        // próximo número livre do contador fiscal (garantindo > 1629, avanço atômico),
-        // GRAVA o novo RPS na fatura e transmite com ele. Estrutural: vale para qualquer
-        // fatura pendente com RPS queimado, em qualquer caminho de emissão.
-        // REGRA DO USUÁRIO (v0.0.1167, espelho do manual v0.0.1128): COM ajuste manual
-        // ativo o número vem da referência gravada (referência+1) — mesmo que seja
-        // <= 1629, NÃO é "queimado": a renumeração automática de 1630 NÃO deve rodar
-        // (reescreveria o número escolhido pelo ajuste manual, igual o FIX REC-161).
-        if (Number(usedRpsNum) <= 1629 && __numDpsOrigemCron !== 'ajuste_manual') {
-          let proxLivreCron = freshFs.getInt('proximo_numero_nfse') || 1
-          if (proxLivreCron <= 1629) proxLivreCron = 1630
-          usedRpsNum = proxLivreCron
-          // PROVA DE DEPLOY (v0.0.1221): uma linha por bloco de numeração — prova no
-          // log do backend que este bloco rodou e qual origem produziu o DPS.
+        // REGRA PERMANENTE (v0.0.1247 — DEFEITO A, causa raiz): a RENUMERAÇÃO
+        // automática "RPS queimado <= 1629 -> piso 1630/1700" foi REMOVIDA — era ela
+        // que elevava o candidato 107 (contador legítimo) para a faixa queimada
+        // 1600-1699, e a guard de faixa gravava 1700 pré-transmissão (contador
+        // regrediu 107 -> 1700/1704). Candidato de DPS = o proximo_numero_nfse da
+        // fiscal_settings, SEM piso — exatamente como saiu da reserva acima. Se o
+        // candidato cair DENTRO da faixa queimada, a __reservarDpsForaFaixaCron é
+        // chamada ANTES da transmissão (abaixo), sem gravação no contador. Ajuste
+        // manual ativo vence (número da referência nunca é reescrito aqui).
+        if (__numDpsOrigemCron === 'ajuste_manual') {
           console.log(
-            '[PROVA_NUMERACAO] ORIGEM DO NUMERO: ' +
-              __numDpsOrigemCron +
-              ', referencia ' +
-              (resNumDpsCron && resNumDpsCron.referencia
-                ? String(resNumDpsCron.referencia)
-                : '(n/a)') +
-              ' -> DPS ' +
+            '[PROVA_NUMERACAO] (rotina) ajuste manual ATIVO — sem renumeração; DPS ' +
               usedRpsNum +
-              ' | bloco: renumeracao',
+              ' (referência+1) transmitida como está.',
           )
-          // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard) na RENUMERAÇÃO
-          // automática: proxLivreCron <= 1629 vira 1630 aqui, mas se o candidato cair
-          // DENTRO da faixa 1600-1699 queimada (exceto oficiais 1609/1633/1675/1678)
-          // a execução PARA com erro explícito — nunca fallback silencioso, nunca
-          // gravação do número na fatura. FIX v0.0.1225 (causa raiz): guarda EMBUTIDA
-          // (inline, v0.0.1225) — sem require ("Invalid module" crônico neste handler).
+        }
+        if (__faixaQueimadaInlineCron(usedRpsNum)) {
+          // FIX v0.0.1240: reserva DPS nova em vez de cancelar; o payload é regravado
+          // com o número novo ANTES da transmissão. __reservarDpsForaFaixaCron NÃO
+          // grava o contador pré-transmissão (regra "só autorização consome DPS").
           try {
-            console.log(
-              '[LIB_CARREGADA] lib_rps_faixa_guard.js (rotina/renumeracao) — EMBUTIDA (inline, v0.0.1225, sem require)',
+            var novoDpsCron2 = __reservarDpsForaFaixaCron(
+              $app,
+              invoice,
+              usedRpsNum,
+              'cron/pre_transmissao',
             )
-            var resGuardCron2 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
-            if (resGuardCron2 && resGuardCron2.saltou) {
-              // FIX v0.0.1240 (espelho do route v0.0.1239): reserva DPS nova em vez
-              // de cancelar; o payload já construído é regravado com o número novo
-              // ANTES da transmissão.
-              var novoDpsCron2 = __reservarDpsForaFaixaCron(
-                $app,
-                invoice,
-                usedRpsNum,
-                'cron/renumeracao',
-              )
-              usedRpsNum = novoDpsCron2
-              payload.numero_dps = String(usedRpsNum)
-              payload.numero_rps = String(usedRpsNum)
-              console.log(
-                '[RPS_FAIXA_GUARD] (rotina/renumeracao) candidato ' +
-                  resGuardCron2.de +
-                  ' estava na faixa 1600-1699 queimada — DPS nova ' +
-                  usedRpsNum +
-                  ' reservada, transmissão PROSSEGUE. Fatura: ' +
-                  (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
-                  '.',
-              )
-            }
+            usedRpsNum = novoDpsCron2
+            payload.numero_dps = String(usedRpsNum)
+            payload.numero_rps = String(usedRpsNum)
+            console.log(
+              '[RPS_FAIXA_GUARD] (rotina/pre_transmissao) candidato ' +
+                usedRpsNum +
+                ' estava na faixa 1600-1699 queimada — DPS nova reservada, transmissão PROSSEGUE. Fatura: ' +
+                (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
+                '.',
+            )
           } catch (errGuardFaixaCron2) {
             console.error(
-              '[RPS_FAIXA_GUARD] (rotina/renumeracao) erro ao aplicar a guarda — renumeração abortada (nunca gravar sem a guarda): ' +
+              '[RPS_FAIXA_GUARD] (rotina/pre_transmissao) erro ao reservar DPS fora da faixa — emissão abortada (nunca transmitir número divergente): ' +
                 String(
                   errGuardFaixaCron2 && errGuardFaixaCron2.message
                     ? errGuardFaixaCron2.message
@@ -6202,35 +6158,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             return {
               ok: false,
               error:
-                'GUARDA RPS_FAIXA: falha ao aplicar a trava de faixa — renumeração abortada antes de gravar RPS ' +
+                'GUARDA RPS_FAIXA: falha ao reservar DPS fora da faixa queimada — emissão abortada antes de transmitir RPS ' +
                 usedRpsNum +
                 '.',
             }
           }
-          try {
-            // GUARDA NUMERAÇÃO (v0.0.1124): renumeração automática é escrita no
-            // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
-            // Bloqueada: transmite com o valor vigente do contador.
-            // FIX v0.0.1225: guarda EMBUTIDA (inline, v0.0.1225) — sem require.
-            console.log(
-              '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/renumeracao) — EMBUTIDA (inline, v0.0.1225, sem require)',
-            )
-            // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": a renumeração NÃO escreve
-            // no contador pré-transmissão — o avanço acontece só no sync pós-sucesso.
-            console.log(
-              '[PROVA_NUMERACAO] (rotina/renumeracao) contador proximo_numero_nfse NÃO avançado pré-transmissão — só após AUTORIZAÇÃO.',
-            )
-            try {
-              invoice.set('numero_rps', String(usedRpsNum))
-              invoice.set('serie_rps', String(usedRpsSerie))
-              $app.save(invoice)
-            } catch (_) {}
-            console.log(
-              '[PROVA_NUMERACAO] RPS queimado (<= 1629) RENUMERADO para ' +
-                usedRpsNum +
-                ' — transmissão prossegue (v0.0.598).',
-            )
-          } catch (_) {}
         }
         console.log('[PROVA_NUMERACAO] RPS a transmitir (rotina): ' + usedRpsNum)
 
@@ -6274,9 +6206,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         let res = enviarNfsenCron()
         let respData = parseRespCron(res)
 
-        // E0014 ("DPS já existe"): o número já foi consumido na SEFAZ. Incrementa o RPS,
-        // GRAVA o novo número na fatura e retransmite — MÁXIMO 2 tentativas extras
-        // (nunca loop infinito; guarda [PROVA_NUMERACAO] mantém piso > 1629).
+        // E0014 ("DPS já existe"): o número já foi consumido na SEFAZ. Regra
+        // PERMANENTE (v0.0.1247 — DEFEITO A item 4): o retry NÃO deriva piso do
+        // maior numero_rps gravado em invoices (incluía tentativas REJEITADAS — era
+        // isso que empurrava o candidato de volta para 1703/1704) e NÃO tem piso 1630.
+        // Candidato do retry = releitura FRESCA do contador (max autorizado + 1);
+        // se o contador NÃO mudou desde a tentativa recusada, a retransmissão do
+        // MESMO número é abortada com erro explícito (nunca loop cego) — só
+        // AUTORIZAÇÃO avança o contador. MÁXIMO 2 tentativas extras.
         for (let tentE0014Cron = 0; tentE0014Cron < 2; tentE0014Cron++) {
           const isE0014Cron =
             res.statusCode !== 200 &&
@@ -6284,9 +6221,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             res.statusCode !== 202 &&
             JSON.stringify(respData || {}).indexOf('E0014') >= 0
           if (!isE0014Cron) break
-          // RESERVA REAL no retry (v0.0.903): releitura fresca do contador + piso
-          // local (maior numero_rps gravado + 1) ANTES do reenvio — nunca ++ local,
-          // que retransmite número que outra rota já reservou/consumiu.
+          const candidatoAnteriorE0014 = usedRpsNum
           try {
             const fsReE0014Cron = $app.findFirstRecordByData(
               'fiscal_settings',
@@ -6294,106 +6229,75 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               'only',
             )
             if (fsReE0014Cron) {
-              usedRpsNum = fsReE0014Cron.getInt('proximo_numero_nfse') || usedRpsNum
-              let pisoLocalE0014Cron = 0
-              const recsE0014Cron = $app.findRecordsByFilter(
-                'invoices',
-                "numero_rps != ''",
-                '-created',
-                200,
-                0,
-              )
-              for (let irE0014Cron = 0; irE0014Cron < recsE0014Cron.length; irE0014Cron++) {
-                const vE0014Cron = parseInt(recsE0014Cron[irE0014Cron].getString('numero_rps'), 10)
-                if (!isNaN(vE0014Cron) && vE0014Cron > pisoLocalE0014Cron)
-                  pisoLocalE0014Cron = vE0014Cron
+              const contadorReE0014 = fsReE0014Cron.getInt('proximo_numero_nfse') || 0
+              // REGRA DO USUÁRIO (v0.0.1167): COM ajuste manual ativo o número da lib
+              // VENCE — o retry mantém o candidato corrente (referência+1). SEM
+              // ajuste manual: candidato = contador fresco, SEM piso e SEM max()
+              // contra numero_rps de rejeitadas.
+              if (__numDpsOrigemCron !== 'ajuste_manual' && contadorReE0014 > 0) {
+                usedRpsNum = contadorReE0014
               }
-              // REGRA DO USUÁRIO (v0.0.1167, espelho do manual v0.0.1128): COM ajuste
-              // manual ativo o número da lib VENCE — sem max()/piso 1630 reescrevendo
-              // (retry E0014 herda o número corrente, referência+1, e retransmite).
-              if (__numDpsOrigemCron !== 'ajuste_manual') {
-                usedRpsNum = Math.max(usedRpsNum, pisoLocalE0014Cron + 1, 1630)
-              }
-              // GUARDA DURA DE FAIXA (v0.0.1210 — lib_rps_faixa_guard) no RETRY E0014:
-              // candidato DENTRO da faixa 1600-1699 queimada (exceto oficiais
-              // 1609/1633/1675/1678) PARA com erro explícito — nunca fallback
-              // silencioso, nunca gravação/retransmissão do número.
-              try {
-                // FIX v0.0.1225 (causa raiz): guarda EMBUTIDA (inline, v0.0.1225) — sem require.
-                console.log(
-                  '[LIB_CARREGADA] lib_rps_faixa_guard.js (rotina/retry E0014) — EMBUTIDA (inline, v0.0.1225, sem require)',
-                )
-                var resGuardCron3 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
-                if (resGuardCron3 && resGuardCron3.saltou) {
-                  // FIX v0.0.1240 (espelho do route v0.0.1239): reserva DPS nova em vez
-                  // de cancelar; o payload é regravado com o número novo mais abaixo,
-                  // antes da retransmissão.
-                  var novoDpsCron3 = __reservarDpsForaFaixaCron(
-                    $app,
-                    invoice,
-                    usedRpsNum,
-                    'cron/retry_E0014',
-                  )
-                  usedRpsNum = novoDpsCron3
-                  console.log(
-                    '[RPS_FAIXA_GUARD] (rotina/retry E0014) candidato ' +
-                      resGuardCron3.de +
-                      ' estava na faixa 1600-1699 queimada — DPS nova ' +
-                      usedRpsNum +
-                      ' reservada, retransmissão PROSSEGUE.',
-                  )
-                }
-              } catch (errGuardFaixaCron3) {
-                console.error(
-                  '[RPS_FAIXA_GUARD] (rotina/retry E0014) erro ao aplicar a guarda — retransmissão abortada (nunca transmitir sem a guarda): ' +
-                    String(
-                      errGuardFaixaCron3 && errGuardFaixaCron3.message
-                        ? errGuardFaixaCron3.message
-                        : errGuardFaixaCron3,
-                    ),
-                )
-                return {
-                  ok: false,
-                  error:
-                    'GUARDA RPS_FAIXA: falha ao aplicar a trava de faixa — retry abortado antes de retransmitir RPS ' +
-                    usedRpsNum +
-                    '.',
-                }
-              }
-              // GUARDA NUMERAÇÃO (v0.0.1124): retry E0014 é escrita automática no
-              // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
-              // Bloqueada: retransmite com o valor vigente do contador.
-              // FIX v0.0.1225: guarda EMBUTIDA (inline, v0.0.1225) — sem require.
-              console.log(
-                '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/retry E0014) — EMBUTIDA (inline, v0.0.1225, sem require)',
-              )
-              // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": o retry E0014 NÃO escreve
-              // no contador pré-retransmissão — avanço só no sync pós-sucesso.
-              console.log(
-                '[PROVA_NUMERACAO] (rotina/retry E0014) contador proximo_numero_nfse NÃO avançado pré-retransmissão — só após AUTORIZAÇÃO.',
-              )
-              // PROVA DE DEPLOY (v0.0.1221): uma linha por bloco de numeração — prova
-              // no log do backend que este bloco rodou e qual origem produziu o DPS.
-              console.log(
-                '[PROVA_NUMERACAO] ORIGEM DO NUMERO: ' +
-                  __numDpsOrigemCron +
-                  ', referencia ' +
-                  (resNumDpsCron && resNumDpsCron.referencia
-                    ? String(resNumDpsCron.referencia)
-                    : '(n/a)') +
-                  ' -> DPS ' +
-                  usedRpsNum +
-                  ' | bloco: retry_e0014',
-              )
               freshFs = fsReE0014Cron
             }
           } catch (_) {}
-          if (usedRpsNum <= 1629) {
+          if (usedRpsNum === candidatoAnteriorE0014) {
+            console.error(
+              '[PROVA_NUMERACAO] (rotina/retry E0014) DPS ' +
+                usedRpsNum +
+                ' recusada (já existe) e contador NÃO mudou — retransmissão do MESMO número abortada. Só AUTORIZAÇÃO avança o contador.',
+            )
             return {
               ok: false,
-              error: 'GUARDA PROVA_NUMERACAO: retransmissão com RPS <= 1629 bloqueada.',
+              error:
+                'GUARDA NUMERACAO: E0014 — DPS ' +
+                usedRpsNum +
+                ' já existe no provedor e o contador não avançou; retransmissão abortada (conferir autorizadas reais da série).',
             }
           }
+          // GUARDA DE FAIXA (lib_rps_faixa_guard, inline) no RETRY E0014: candidato
+          // DENTRO da faixa 1600-1699 queimada -> reserva DPS nova FORA da faixa
+          // (max do contador) e PROSSEGUE; contador NÃO é gravado aqui (só avança
+          // pós-AUTORIZAÇÃO, no sync de sucesso).
+          try {
+            var resGuardCron3 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
+            if (resGuardCron3 && resGuardCron3.saltou) {
+              var novoDpsCron3 = __reservarDpsForaFaixaCron(
+                $app,
+                invoice,
+                usedRpsNum,
+                'cron/retry_E0014',
+              )
+              usedRpsNum = novoDpsCron3
+              console.log(
+                '[RPS_FAIXA_GUARD] (rotina/retry E0014) candidato ' +
+                  resGuardCron3.de +
+                  ' estava na faixa 1600-1699 queimada — DPS nova ' +
+                  usedRpsNum +
+                  ' reservada, retransmissão PROSSEGUE.',
+              )
+            }
+          } catch (errGuardFaixaCron3) {
+            console.error(
+              '[RPS_FAIXA_GUARD] (rotina/retry E0014) erro ao reservar DPS fora da faixa — retransmissão abortada: ' +
+                String(
+                  errGuardFaixaCron3 && errGuardFaixaCron3.message
+                    ? errGuardFaixaCron3.message
+                    : errGuardFaixaCron3,
+                ),
+            )
+            return {
+              ok: false,
+              error:
+                'GUARDA RPS_FAIXA: falha ao reservar DPS fora da faixa queimada — retry abortado antes de retransmitir RPS ' +
+                usedRpsNum +
+                '.',
+            }
+          }
+          // v0.0.1242 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": o retry E0014 NÃO escreve
+          // no contador pré-retransmissão — avanço só no sync pós-sucesso.
+          console.log(
+            '[PROVA_NUMERACAO] (rotina/retry E0014) contador proximo_numero_nfse NÃO avançado pré-retransmissão — só após AUTORIZAÇÃO.',
+          )
           payload.numero_dps = String(usedRpsNum)
           payload.numero_rps = String(usedRpsNum)
           try {
@@ -11222,10 +11126,11 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
     const baseLiquidaIssSim = Math.round((valorServicosNum - descontoIncondSim) * 100) / 100
 
-    // NÚMERO DE RPS NA SIMULAÇÃO (v0.0.598): usa o RPS gravado na fatura (LEITURA — sem
-    // persistir, sem avançar o contador); quando <= 1629 (queimado), reporta o número que
-    // a renumeração automática alocaria (próximo do contador, piso 1630) — espelho da
-    // guarda [PROVA_NUMERACAO] dos caminhos de emissão (cron + "Tentar novamente").
+    // NÚMERO DE RPS NA SIMULAÇÃO (v0.0.598; DEFEITO A v0.0.1247): usa o RPS gravado na
+    // fatura (LEITURA — sem persistir, sem avançar o contador). Piso 1630 da
+    // "renumeração" REMOVIDO: a simulação espelha a transmissão real, cujo candidato
+    // é o proximo_numero_nfse da fiscal_settings SEM piso — o número que a emissão
+    // real transmitiria é o próprio contador atual.
     let rpsSimulado = '1'
     let rpsSimuladoRenumerado = false
     try {
@@ -11233,25 +11138,25 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         rpsSimulado = String(parseInt(invoice.getString('numero_rps'), 10) || 1)
       }
     } catch (_) {}
-    if (Number(rpsSimulado) <= 1629) {
-      rpsSimuladoRenumerado = true
-      let proxLivreSim = 1630
-      try {
-        const fsSim = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
-        if (fsSim) {
-          const pSim = fsSim.getInt('proximo_numero_nfse') || 0
-          if (pSim > 1629) proxLivreSim = pSim
+    let rpsSimuladoOrigem = 'numero_rps_fatura'
+    try {
+      const fsSim = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+      if (fsSim) {
+        const pSim = fsSim.getInt('proximo_numero_nfse') || 0
+        if (pSim > 0) {
+          rpsSimulado = String(pSim)
+          rpsSimuladoOrigem = 'proximo_numero_nfse'
+          rpsSimuladoRenumerado = true
         }
-      } catch (_) {}
-      rpsSimulado = String(proxLivreSim)
-    }
+      }
+    } catch (_) {}
     console.log(
       '[PROVA_NUMERACAO] simulação: RPS gravado na fatura=' +
         (invoice ? invoice.getString('numero_rps') || '1' : '—') +
-        ', RPS simulado a transmitir=' +
+        ', DPS simulado a transmitir=' +
         rpsSimulado +
-        ', renumerado=' +
-        rpsSimuladoRenumerado,
+        ', origem=' +
+        rpsSimuladoOrigem,
     )
 
     // FIX E0008 (v0.0.1159): dhEmi da simulação com fuso de Brasília REAL
@@ -11882,8 +11787,15 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       numeracao_info: {
         rps_gravado_fatura: invoice ? invoice.getString('numero_rps') || null : null,
         rps_simulado: rpsSimulado,
-        rps_renumerado: rpsSimuladoRenumerado,
-        piso_queimado: 1629,
+        rps_simulado_origem: rpsSimuladoOrigem,
+        contador_proximo_numero_nfse: (() => {
+          try {
+            const fsInfoSim = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+            return fsInfoSim ? fsInfoSim.getInt('proximo_numero_nfse') || null : null
+          } catch (_) {
+            return null
+          }
+        })(),
       },
       validacao_estrutura: {
         valido:

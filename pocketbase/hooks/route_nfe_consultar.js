@@ -1144,10 +1144,13 @@ routerAdd(
                 if (fsRecord) {
                   let fsUpdated = false
                   if (isServico) {
-                    const numDpsUsado = parseInt(
-                      focusData.numero_dps || focusData.numero || invoice.getString('numero_rps'),
-                      10,
-                    )
+                    // Defeito C (v0.0.1247): o fallback para numero_rps LOCAL (RPS da
+                    // série velha, ex. 1722/1703) fazia a RECONSULTA de nota autorizada
+                    // avançar o contador ilegitimamente — rejeitada/queimada não conta.
+                    // A DPS usada é SÓ a que o PROVEDOR devolve (numero_dps/numero);
+                    // sem ela, nada é sincronizado (regra permanente: só autorização
+                    // com DPS comprovada pelo provedor avança o contador).
+                    const numDpsUsado = parseInt(focusData.numero_dps || focusData.numero || '', 10)
                     if (numDpsUsado && numDpsUsado > 0) {
                       const curUltDps = fsRecord.getInt('ultimo_numero_nfse_autorizado') || 0
                       if (numDpsUsado > curUltDps) {

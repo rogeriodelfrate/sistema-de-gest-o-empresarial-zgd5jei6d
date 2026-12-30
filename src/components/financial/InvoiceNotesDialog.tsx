@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
+import { authedSend } from '@/lib/authedRequest'
 import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
 import { carregarCompanySettings } from '@/services/companySettingsLoader'
 import { isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
@@ -787,15 +788,15 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
 
     setRecCanceling(true)
     try {
-      const res = await pb.send(
+      // Defeito B (v0.0.1247): pb.send injeta o token PURO (sem "Bearer ") no header
+      // Authorization e o gate $apis.requireAuth do backend exige "Bearer <token>" —
+      // a chamada morria com 401 ANTES de chegar à rota. authedSend é o helper padrão
+      // do projeto para rotas /backend/v1/* protegidas por requireAuth.
+      const res = await authedSend(
         `/backend/v1/faturas/${encodeURIComponent(invoice.id)}/cancelar-rec`,
         {
           method: 'POST',
           body: { justificativa: recCancelReason.trim() },
-          // "Bearer <token>" explícito: token puro do SDK é rejeitado pelo gate.
-          headers: {
-            Authorization: pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : '',
-          },
         },
       )
 
