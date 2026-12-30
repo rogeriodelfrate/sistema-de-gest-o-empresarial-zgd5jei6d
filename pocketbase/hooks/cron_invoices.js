@@ -5245,31 +5245,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                   '.',
               }
             }
-            // GUARDA NUMERAÇÃO (v0.0.1124): reserva atômica é escrita automática no
-            // contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
-            // Bloqueada: transmite com o valor vigente do contador.
-            // FIX v0.0.1225: guarda EMBUTIDA (protegerEscritaProximoNumeroNfseInlineCron,
-            // corpo 1:1 de lib_numeracao_guard.js) — sem require.
+            // v0.0.1243 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": a reserva atômica da rotina
+            // NÃO grava o contador pré-transmissão — o avanço fica EXCLUSIVAMENTE no
+            // sync pós-sucesso (avancarProximoNumeroNfseInlineCron). O número reservado
+            // aqui é só o do payload; contra emissão concorrente protegem a guarda
+            // anti-reuso e o piso local, não um avanço prévio do contador.
             console.log(
-              '[LIB_CARREGADA] lib_numeracao_guard.js (rotina/reserva) — EMBUTIDA (inline, v0.0.1225, sem require)',
+              '[PROVA_NUMERACAO] (rotina/reserva_atomica) DPS ' +
+                usedRpsNum +
+                ' reservada para o payload — contador proximo_numero_nfse NÃO avançado pré-transmissão (permanece ' +
+                (fsReservaCron.getInt('proximo_numero_nfse') || 0) +
+                ') — só avança após AUTORIZAÇÃO.',
             )
-            var guardResCron = {
-              protegerEscritaProximoNumeroNfse: protegerEscritaProximoNumeroNfseInlineCron,
-            }
-            if (guardResCron && guardResCron.protegerEscritaProximoNumeroNfse) {
-              var resGuardResCron = guardResCron.protegerEscritaProximoNumeroNfse(
-                $app,
-                fsReservaCron,
-                usedRpsNum + 1,
-                'cron_invoices/reserva_atomica',
-                'reserva atomica de RPS ' +
-                  usedRpsNum +
-                  ' para transmissao da rotina (piso local aplicado)',
-              )
-              if (resGuardResCron && resGuardResCron.valor) {
-                usedRpsNum = resGuardResCron.valor - 1
-              }
-            }
             // FIX E0014 REC-0174 (v0.0.1235): REEMISSÃO de fatura com emissão
             // REJEITADA/consumida (status_servico Erro/Rejeitada ou histórico
             // E0014/E0312/E0041) NUNCA reutiliza o numero_rps gravado do RPS
@@ -5382,16 +5369,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 __rpsConsumidoOutraCron ? usedRpsNum + 1 : 0,
                 __maxAutReCron + 1,
               )
-              protegerEscritaProximoNumeroNfseInlineCron(
-                $app,
-                fsReservaCron,
-                proxLivreReCron + 1,
-                'cron_invoices/reemissao_dps_nova',
-                'reemissao de fatura rejeitada: candidato RPS ' +
-                  usedRpsNum +
-                  ' coincide com numero_rps antigo gravado (' +
-                  __rpsAntigoCron +
-                  ') — reserva DPS nova',
+              // v0.0.1243 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": a reemissão com DPS nova
+              // NÃO grava o contador pré-transmissão — avanço só pós-AUTORIZAÇÃO.
+              console.log(
+                '[PROVA_NUMERACAO] (rotina/reemissao_dps_nova) DPS ' +
+                  proxLivreReCron +
+                  ' reservada para o payload — contador proximo_numero_nfse NÃO avançado pré-transmissão (permanece ' +
+                  (fsReservaCron.getInt('proximo_numero_nfse') || 0) +
+                  ') — só avança após AUTORIZAÇÃO.',
               )
               usedRpsNum = proxLivreReCron
               try {
@@ -5427,13 +5412,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                   ') e gravada na fatura.',
               )
             }
-            $app.save(fsReservaCron)
             freshFs = fsReservaCron
             console.log(
               '[PROVA_NUMERACAO] (rotina) RPS ' +
                 usedRpsNum +
-                ' RESERVADO atomicamente (proximo_numero_nfse=' +
-                (usedRpsNum + 1) +
+                ' RESERVADO para o payload (proximo_numero_nfse permanece ' +
+                (fsReservaCron.getInt('proximo_numero_nfse') || 0) +
                 ') — nenhuma outra emissão pode usar este número (piso local aplicado).',
             )
           }

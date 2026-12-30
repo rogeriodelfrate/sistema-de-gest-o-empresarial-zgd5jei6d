@@ -2857,29 +2857,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
                 ),
             )
           }
-          // GUARDA NUMERAÇÃO (v0.0.1124): a reserva atômica é escrita automática no
-          // contador — passa pela guarda central (ajuste manual vence; automação só
-          // avança; log PROVA_NUMERACAO_ sempre). Se bloqueada, transmite com o
-          // valor vigente do contador (rpsReservado = anterior).
-          var guardResRpe = null
-          try {
-            // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-            guardResRpe = require(`${__hooks}/lib_numeracao_guard.js`)
-          } catch (errGuardResRpe) {
-            guardResRpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
-          }
-          if (guardResRpe && guardResRpe.protegerEscritaProximoNumeroNfse) {
-            var resGuardResRpe = guardResRpe.protegerEscritaProximoNumeroNfse(
-              $app,
-              fsReserva,
-              rpsReservado + 1,
-              'route_provider_emit/reserva_atomica',
-              'reserva atomica de RPS ' +
-                rpsReservado +
-                ' para transmissao (origem ajuste manual via proximo_numero_nfse, nunca regride)',
-            )
-            if (resGuardResRpe && resGuardResRpe.valor) rpsReservado = resGuardResRpe.valor - 1
-          }
+          // v0.0.1243 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": a reserva atômica NÃO grava
+          // o contador pré-transmissão — o avanço fica EXCLUSIVAMENTE no gancho
+          // pós-autorização (__avancarContadorPosAutorizacaoEmit / sync 2xx).
+          console.log(
+            '[PROVA_NUMERACAO] (manual/reserva_atomica) DPS ' +
+              rpsReservado +
+              ' reservada para o payload — contador proximo_numero_nfse NÃO avançado pré-transmissão (permanece ' +
+              (fsReserva.getInt('proximo_numero_nfse') || 0) +
+              ') — só avança após AUTORIZAÇÃO.',
+          )
           if (fsReserva.getInt('proximo_numero_nfse') > (fs.getInt('proximo_numero_nfse') || 0)) {
             fs = fsReserva
           }
@@ -2982,19 +2969,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               __maxAutReEmit + 1,
               __consumidoReEmit ? rpsReservado + 1 : 0,
             )
-            if (guardResRpe && guardResRpe.protegerEscritaProximoNumeroNfse) {
-              guardResRpe.protegerEscritaProximoNumeroNfse(
-                $app,
-                fsReserva,
-                __proxLivreReEmit + 1,
-                'route_provider_emit/reemissao_dps_nova',
-                'reemissao de fatura em estado de falha (' +
-                  __motivoReEmit +
-                  '): candidato RPS ' +
-                  rpsReservado +
-                  ' coincide com número já consumido — reserva DPS nova',
-              )
-            }
+            // v0.0.1243 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": a reemissão com DPS nova
+            // NÃO grava o contador pré-transmissão — avanço só pós-AUTORIZAÇÃO.
+            console.log(
+              '[PROVA_NUMERACAO] (manual/reemissao_dps_nova) DPS ' +
+                __proxLivreReEmit +
+                ' reservada para o payload — contador proximo_numero_nfse NÃO avançado pré-transmissão (permanece ' +
+                (fsReserva.getInt('proximo_numero_nfse') || 0) +
+                ') — só avança após AUTORIZAÇÃO.',
+            )
             rpsReservado = __proxLivreReEmit
             nfseNumberingInfo.usedRpsNumero = rpsReservado
             try {
@@ -3938,24 +3921,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // queimada 1600-1699; se o resultado cair nela, sobe para 1700 (fora da faixa).
         let novoFq = Math.max(contadorFq, antigoFq + 1)
         if (__faixaQueimadaInlineRpe(novoFq)) novoFq = 1700
-        try {
-          if (novoFq + 1 > contadorFq) {
-            fsFq.set('proximo_numero_nfse', novoFq + 1)
-            if (novoFq > (fsFq.getInt('ultimo_numero_nfse_autorizado') || 0)) {
-              fsFq.set('ultimo_numero_nfse_autorizado', novoFq)
-            }
-            $app.save(fsFq)
-          }
-        } catch (errContFq) {
-          const msgFq1 =
-            'GUARDA NUMERACAO: falha ao reservar DPS nova no contador (' +
-            String(errContFq && errContFq.message ? errContFq.message : errContFq) +
-            ') — emissão ABORTADA antes do provedor (nunca transmitir ' +
-            antigoFq +
-            ', faixa queimada 1600-1699).'
-          console.error('[PROVA_NUMERACAO] (' + origem + ') ' + msgFq1)
-          throw new Error(msgFq1)
-        }
+        // v0.0.1243 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": a reserva FORA da faixa
+        // NÃO grava o contador pré-transmissão — proximo_numero_nfse permanece
+        // intacto até a AUTORIZAÇÃO (avanço exclusivo pós-autorização).
+        console.log(
+          '[PROVA_NUMERACAO] (' +
+            origem +
+            ') contador proximo_numero_nfse NÃO avançado pré-transmissão (permanece ' +
+            contadorFq +
+            ') — só avança após AUTORIZAÇÃO do provedor.',
+        )
         try {
           inv.set('numero_rps', String(novoFq))
           inv.set('serie_rps', String(fsFq.getString('serie_nfse') || '1'))
@@ -3979,13 +3954,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             antigoFq +
             ' está na FAIXA QUEIMADA 1600-1699 (exceções oficiais: 1609, 1633, 1675, 1678) — DPS nova ' +
             novoFq +
-            ' reservada (contador ' +
+            ' reservada FORA da faixa e gravada na fatura; contador ' +
             contadorFq +
-            ' -> ' +
-            (novoFq + 1) +
-            ', maxAutorizado ' +
+            ' NÃO avançado pré-transmissão (maxAutorizado ' +
             maxAutFq +
-            ') e gravada na fatura ANTES da transmissão.',
+            ') — só avança pós-AUTORIZAÇÃO.',
         )
         return novoFq
       }
@@ -4048,32 +4021,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             // v0.0.1239: piso local pelo maior numero_rps de invoices (inclui 1722 da
             // série RPS velha) e piso 1630 REMOVIDOS — a releitura fresca do contador
             // fiscal é a fonte; candidato fora da faixa 1600-1699 passa intacto.
-            // GUARDA NUMERAÇÃO (v0.0.1124): retransmissão E0014 é escrita automática
-            // no contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
-            // Bloqueada: retransmite com o valor vigente do contador.
-            var guardE0014Rpe = null
-            try {
-              // PADRÃO PROVADO (v0.0.942/v0.0.1182): template literal inline.
-              guardE0014Rpe = require(`${__hooks}/lib_numeracao_guard.js`)
-            } catch (errGuardE0014Rpe) {
-              guardE0014Rpe = typeof globalThis !== 'undefined' ? globalThis.__numeracaoGuard : null
-            }
-            if (guardE0014Rpe && guardE0014Rpe.protegerEscritaProximoNumeroNfse) {
-              var resGuardE0014Rpe = guardE0014Rpe.protegerEscritaProximoNumeroNfse(
-                $app,
-                fsRe,
-                novoRpsRpe + 1,
-                'route_provider_emit/retry_E0014',
-                'reserva de numero novo apos ' +
-                  (motivoRpe || 'E0014') +
-                  ' — RPS ' +
-                  novoRpsRpe +
-                  ' queimado, retransmissao',
-              )
-              if (resGuardE0014Rpe && resGuardE0014Rpe.valor) {
-                novoRpsRpe = resGuardE0014Rpe.valor - 1
-              }
-            }
+            // v0.0.1243 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS": o retry E0014 NÃO grava o
+            // contador pré-retransmissão — avanço só pós-AUTORIZAÇÃO (sync 2xx).
+            console.log(
+              '[PROVA_NUMERACAO] (manual/retry_E0014) DPS ' +
+                novoRpsRpe +
+                ' reservada para retransmissão — contador proximo_numero_nfse NÃO avançado pré-transmissão (permanece ' +
+                (fsRe.getInt('proximo_numero_nfse') || 0) +
+                ') — só avança após AUTORIZAÇÃO.',
+            )
           }
         } catch (_) {}
         if (!(novoRpsRpe > 0)) {
