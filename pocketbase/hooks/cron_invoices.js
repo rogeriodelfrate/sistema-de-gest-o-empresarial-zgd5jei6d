@@ -4688,6 +4688,89 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         origem: 'ajuste_manual',
       }
     }
+    // ===== GUARDA DE FAIXA QUEIMADA v0.0.1240 — espelho EXATO do emissor manual =====
+    // (route_provider_emit v0.0.1239: __faixaQueimadaInlineRpe + __reservarDpsForaFaixaRpe).
+    // Candidato FORA da faixa 1600-1699 PASSA INTACTO — SEM salto para 1700 e SEM piso
+    // 1722 (o salto antigo v0.0.1210 sobrescrevia o candidato, ex. 106 -> 1700).
+    // Candidato DENTRO da faixa (exceto oficiais 1609/1633/1675/1678) -> DPS nova
+    // reservada = max(contador, candidato+1), FORA da faixa, contador (só avança) e
+    // fatura gravados ANTES de transmitir. Falha de reserva ABORTA (throw explícito).
+    const __faixaQueimadaInlineCron = function (n) {
+      const vFq = Math.floor(Number(n) || 0)
+      if (vFq < 1600 || vFq > 1699) return false
+      return [1609, 1633, 1675, 1678].indexOf(vFq) < 0
+    }
+    const __reservarDpsForaFaixaCron = function (app, inv, candidato, origem) {
+      const antigoFq = Math.floor(Number(candidato) || 0)
+      let fsFq = null
+      try {
+        fsFq = app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+      } catch (_) {}
+      if (!fsFq) {
+        const msgFq0 =
+          'GUARDA NUMERACAO: fiscal_settings indisponível para reservar DPS nova — emissão ABORTADA antes do provedor (candidato ' +
+          antigoFq +
+          ' está na faixa queimada 1600-1699; nunca transmitir número divergente).'
+        console.error('[PROVA_NUMERACAO] (' + origem + ') ' + msgFq0)
+        throw new Error(msgFq0)
+      }
+      const contadorFq = fsFq.getInt('proximo_numero_nfse') || 0
+      // v0.0.1240: piso 1700 e maxAutorizado (série RPS velha, 1722) REMOVIDOS da
+      // fórmula — a reserva só precisa cair FORA da faixa queimada 1600-1699; se o
+      // resultado cair nela, sobe para 1700 (fora da faixa).
+      let novoFq = Math.max(contadorFq, antigoFq + 1)
+      if (__faixaQueimadaInlineCron(novoFq)) novoFq = 1700
+      try {
+        if (novoFq + 1 > contadorFq) {
+          fsFq.set('proximo_numero_nfse', novoFq + 1)
+          if (novoFq > (fsFq.getInt('ultimo_numero_nfse_autorizado') || 0)) {
+            fsFq.set('ultimo_numero_nfse_autorizado', novoFq)
+          }
+          app.save(fsFq)
+        }
+      } catch (errContFq) {
+        const msgFq1 =
+          'GUARDA NUMERACAO: falha ao reservar DPS nova no contador (' +
+          String(errContFq && errContFq.message ? errContFq.message : errContFq) +
+          ') — emissão ABORTADA antes do provedor (nunca transmitir ' +
+          antigoFq +
+          ', faixa queimada 1600-1699).'
+        console.error('[PROVA_NUMERACAO] (' + origem + ') ' + msgFq1)
+        throw new Error(msgFq1)
+      }
+      try {
+        inv.set('numero_rps', String(novoFq))
+        inv.set('serie_rps', String(fsFq.getString('serie_nfse') || '1'))
+        app.save(inv)
+      } catch (errInvFq) {
+        const msgFq2 =
+          'GUARDA NUMERACAO: falha ao gravar DPS nova ' +
+          novoFq +
+          ' na fatura (' +
+          String(errInvFq && errInvFq.message ? errInvFq.message : errInvFq) +
+          ') — emissão ABORTADA antes do provedor (número ' +
+          antigoFq +
+          ' é da faixa queimada).'
+        console.error('[PROVA_NUMERACAO] (' + origem + ') ' + msgFq2)
+        throw new Error(msgFq2)
+      }
+      console.log(
+        '[PROVA_NUMERACAO] (' +
+          origem +
+          ') RPS ' +
+          antigoFq +
+          ' está na FAIXA QUEIMADA 1600-1699 (exceções oficiais: 1609, 1633, 1675, 1678) — DPS nova ' +
+          novoFq +
+          ' reservada (contador ' +
+          contadorFq +
+          ' -> ' +
+          (novoFq + 1) +
+          ') e gravada na fatura ANTES da transmissão.',
+      )
+      return novoFq
+    }
+    // CHECK de faixa (v0.0.1240): só diagnostica — a RESERVA acontece no CHAMADOR,
+    // que tem a fatura em escopo (mesmo padrão do route_provider_emit v0.0.1239).
     const aplicarTravaFaixaRpsInlineCron = function (app, candidato) {
       var n = Math.floor(Number(candidato) || 0)
       if (n <= 0) return { numero: n, saltou: false }
@@ -4703,30 +4786,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         )
         return { numero: n, saltou: false, excecaoOficial: true }
       }
-      // Zona de aproximação + faixa queimada (garantia dupla, um único teste).
-      if (n >= 1590 && n <= 1699) {
-        var novo = 1700
-        try {
-          var fsGuardInline = app.findFirstRecordByFilter('fiscal_settings')
-          if (fsGuardInline) {
-            // Só grava se ainda não estiver além (idempotente; nunca rebaixa).
-            if ((fsGuardInline.getInt('proximo_numero_nfse') || 0) < novo) {
-              fsGuardInline.set('proximo_numero_nfse', novo)
-              app.save(fsGuardInline)
-              console.log(
-                '[RPS_FAIXA_GUARD] Faixa 1600-1699 queimada — salto ' +
-                  n +
-                  ' -> 1700 gravado em fiscal_settings.',
-              )
-            }
-          }
-        } catch (errGuardInline) {
-          // Mesmo se a gravação falhar, o número USADO nesta emissão já é 1700.
-          console.error(
-            '[RPS_FAIXA_GUARD] Falha ao gravar salto em fiscal_settings: ' + String(errGuardInline),
-          )
-        }
-        return { numero: novo, saltou: true, de: n }
+      // v0.0.1240: SEM salto para 1700 — fora da faixa passa intacto; dentro da
+      // faixa o CHAMADOR reserva DPS nova (max do contador) em vez de cancelar.
+      if (n >= 1600 && n <= 1699) {
+        return { numero: n, saltou: true, de: n }
       }
       return { numero: n, saltou: false }
     }
@@ -5153,20 +5216,26 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               )
               var resGuardCron1 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
               if (resGuardCron1 && resGuardCron1.saltou) {
-                console.error(
-                  '[RPS_FAIXA_GUARD] (rotina/reserva) BLOQUEIO DURO: candidato ' +
+                // FIX v0.0.1240 (espelho do route v0.0.1239): candidato na faixa
+                // queimada NÃO cancela mais — reserva DPS nova FORA da faixa
+                // (max do contador) e a emissão PROSSEGUE com ela. Falha de
+                // reserva cai no catch abaixo e aborta com erro explícito.
+                var novoDpsCron1 = __reservarDpsForaFaixaCron(
+                  $app,
+                  invoice,
+                  usedRpsNum,
+                  'cron/reserva',
+                )
+                usedRpsNum = novoDpsCron1
+                console.log(
+                  '[RPS_FAIXA_GUARD] (rotina/reserva) candidato ' +
+                    resGuardCron1.de +
+                    ' estava na faixa 1600-1699 queimada — DPS nova ' +
                     usedRpsNum +
-                    ' está na faixa 1600-1699 queimada (E0041/DPS duplicada) — emissão NÃO transmitida, NADA gravado. Fatura: ' +
+                    ' reservada, emissão PROSSEGUE. Fatura: ' +
                     (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
                     '.',
                 )
-                return {
-                  ok: false,
-                  error:
-                    'GUARDA RPS_FAIXA: RPS candidato ' +
-                    usedRpsNum +
-                    ' está na faixa queimada 1600-1699 (provoca E0041/DPS duplicada na SEFAZ). Emissão BLOQUEADA — ajustar fiscal_settings.proximo_numero_nfse acima de 1699 antes de reemitir.',
-                }
               }
             } catch (errGuardFaixaCron1) {
               console.error(
@@ -5906,12 +5975,26 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               '"',
           )
         }
+        // FIX v0.0.1240 — PAR COMPLETO no log do CRON (espelho do route v0.0.1239):
+        // além do cTribNac, normaliza (sem pontos) e imprime o cTribMun FINAL,
+        // ANTES de transmitir — prova do par (140101, 07498) no próprio log.
+        var __cTribMunCron = String(payload.codigo_tributacao_municipal_iss || '')
+          .replace(/\./g, '')
+          .trim()
+        if (__cTribMunCron !== String(payload.codigo_tributacao_municipal_iss || '').trim()) {
+          payload.codigo_tributacao_municipal_iss = __cTribMunCron
+          console.log(
+            '[PROVA_E0312] (CRON) cTribMun normalizado na guarda: "' + __cTribMunCron + '"',
+          )
+        }
         console.log(
-          '[PROVA_E0312] (CRON) cTribNac FINAL a transmitir: "' +
+          '[PROVA_E0312] (CRON) PAR FINAL a transmitir: cTribNac="' +
             __cTribNacCron +
             '" (tamanho=' +
             __cTribNacCron.length +
-            ')',
+            ') + cTribMun="' +
+            __cTribMunCron +
+            '"',
         )
         // EXCEÇÃO SALVADOR (v0.0.1197) — espelho EXATO do caminho manual
         // (route_provider_emit.js, v0.0.1197): realidade provada no banco — a REC-0125
@@ -6096,20 +6179,27 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             )
             var resGuardCron2 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
             if (resGuardCron2 && resGuardCron2.saltou) {
-              console.error(
-                '[RPS_FAIXA_GUARD] (rotina/renumeracao) BLOQUEIO DURO: candidato ' +
+              // FIX v0.0.1240 (espelho do route v0.0.1239): reserva DPS nova em vez
+              // de cancelar; o payload já construído é regravado com o número novo
+              // ANTES da transmissão.
+              var novoDpsCron2 = __reservarDpsForaFaixaCron(
+                $app,
+                invoice,
+                usedRpsNum,
+                'cron/renumeracao',
+              )
+              usedRpsNum = novoDpsCron2
+              payload.numero_dps = String(usedRpsNum)
+              payload.numero_rps = String(usedRpsNum)
+              console.log(
+                '[RPS_FAIXA_GUARD] (rotina/renumeracao) candidato ' +
+                  resGuardCron2.de +
+                  ' estava na faixa 1600-1699 queimada — DPS nova ' +
                   usedRpsNum +
-                  ' está na faixa 1600-1699 queimada (E0041/DPS duplicada) — renumeração NÃO gravada, NADA transmitido. Fatura: ' +
+                  ' reservada, transmissão PROSSEGUE. Fatura: ' +
                   (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
                   '.',
               )
-              return {
-                ok: false,
-                error:
-                  'GUARDA RPS_FAIXA: RPS candidato ' +
-                  usedRpsNum +
-                  ' está na faixa queimada 1600-1699 (provoca E0041/DPS duplicada na SEFAZ). Renumeração BLOQUEADA — ajustar fiscal_settings.proximo_numero_nfse acima de 1699 antes de reemitir.',
-              }
             }
           } catch (errGuardFaixaCron2) {
             console.error(
@@ -6258,20 +6348,23 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 )
                 var resGuardCron3 = aplicarTravaFaixaRpsInlineCron($app, usedRpsNum)
                 if (resGuardCron3 && resGuardCron3.saltou) {
-                  console.error(
-                    '[RPS_FAIXA_GUARD] (rotina/retry E0014) BLOQUEIO DURO: candidato ' +
-                      usedRpsNum +
-                      ' está na faixa 1600-1699 queimada (E0041/DPS duplicada) — retransmissão CANCELADA, NADA gravado. Fatura: ' +
-                      (invoice && invoice.getString('numero') ? invoice.getString('numero') : '?') +
-                      '.',
+                  // FIX v0.0.1240 (espelho do route v0.0.1239): reserva DPS nova em vez
+                  // de cancelar; o payload é regravado com o número novo mais abaixo,
+                  // antes da retransmissão.
+                  var novoDpsCron3 = __reservarDpsForaFaixaCron(
+                    $app,
+                    invoice,
+                    usedRpsNum,
+                    'cron/retry_E0014',
                   )
-                  return {
-                    ok: false,
-                    error:
-                      'GUARDA RPS_FAIXA: RPS candidato ' +
+                  usedRpsNum = novoDpsCron3
+                  console.log(
+                    '[RPS_FAIXA_GUARD] (rotina/retry E0014) candidato ' +
+                      resGuardCron3.de +
+                      ' estava na faixa 1600-1699 queimada — DPS nova ' +
                       usedRpsNum +
-                      ' está na faixa queimada 1600-1699 (provoca E0041/DPS duplicada na SEFAZ). Retransmissão BLOQUEADA — ajustar fiscal_settings.proximo_numero_nfse acima de 1699 antes de reemitir.',
-                  }
+                      ' reservada, retransmissão PROSSEGUE.',
+                  )
                 }
               } catch (errGuardFaixaCron3) {
                 console.error(
