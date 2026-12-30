@@ -185,19 +185,30 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       st(invoice.status_produto).includes('rejeitad')
     )
       return true
+    if (
+      st(invoice.situacao_provedor).includes('recusad') ||
+      st(invoice.situacao_provedor).includes('rejeitad') ||
+      st(invoice.situacao_provedor).includes('erro')
+    )
+      return true
     if (Array.isArray(invoice.historico_status)) {
       // Só a ÚLTIMA entrada conta: erro antigo de nota depois autorizada não marca erro ativo
       for (let i = invoice.historico_status.length - 1; i >= 0; i--) {
         const e: any = invoice.historico_status[i]
         const novo = st(e?.novo_status)
         const motivo = st(e?.motivo)
-        if (!novo && !motivo) continue
+        const situacao = st(e?.situacao_provedor)
+        if (!novo && !motivo && !situacao) continue
         return (
           novo.includes('erro') ||
           novo.includes('rejeitad') ||
           motivo.includes('erro_autorizacao') ||
           motivo.includes('rejei') ||
-          motivo.includes('falha na emissão')
+          motivo.includes('falha na emissão') ||
+          motivo.includes('tentativa') ||
+          situacao.includes('recusad') ||
+          situacao.includes('rejeitad') ||
+          situacao.includes('erro')
         )
       }
     }
