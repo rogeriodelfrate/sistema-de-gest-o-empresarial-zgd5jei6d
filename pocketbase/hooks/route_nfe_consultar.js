@@ -1150,7 +1150,14 @@ routerAdd(
                     // A DPS usada é SÓ a que o PROVEDOR devolve (numero_dps/numero);
                     // sem ela, nada é sincronizado (regra permanente: só autorização
                     // com DPS comprovada pelo provedor avança o contador).
-                    const numDpsUsado = parseInt(focusData.numero_dps || focusData.numero || '', 10)
+                    // v0.0.1251 GATE DE SÉRIE: o contador de DPS SÓ sincroniza quando o
+                    // PROVEDOR devolve numero_dps (NFS-e Nacional). Nota da série RPS
+                    // velha (/v2/nfse) vem SEM numero_dps — o "numero" retornado é o
+                    // OFICIAL da série queimada (ex. 1609), e gravá-lo como DPS
+                    // regravava ultimo_numero_nfse_autorizado/ultimo_numero_nfse_oficial
+                    // por cima do 105/96 correto (causa do painel errado em 30/12).
+                    const temDpsProvedor = String(focusData.numero_dps || '').trim() !== ''
+                    const numDpsUsado = temDpsProvedor ? parseInt(focusData.numero_dps, 10) : 0
                     if (numDpsUsado && numDpsUsado > 0) {
                       const curUltDps = fsRecord.getInt('ultimo_numero_nfse_autorizado') || 0
                       if (numDpsUsado > curUltDps) {
@@ -1185,7 +1192,12 @@ routerAdd(
                         fsUpdated = true
                       }
                     }
-                    const numNfseOficial = parseInt(focusData.numero_nfse || focusData.numero, 10)
+                    // Oficial também só via NFS-e Nacional: na série velha, numero/numero_nfse
+                    // são da faixa queimada (1601–1699) e NÃO podem regravar o contador
+                    // oficial (96, ajuste manual do usuário).
+                    const numNfseOficial = temDpsProvedor
+                      ? parseInt(focusData.numero_nfse || focusData.numero, 10)
+                      : 0
                     if (numNfseOficial && numNfseOficial > 0) {
                       const curOficial = fsRecord.getInt('ultimo_numero_nfse_oficial') || 0
                       if (numNfseOficial > curOficial) {
