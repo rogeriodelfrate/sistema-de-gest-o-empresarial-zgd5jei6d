@@ -1129,13 +1129,20 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
       if (!isDue) continue
 
-      const existingInvoices = $app.findRecordsByFilter(
+      // FIX v0.0.1250 (duplicidade de competência): fatura CANCELADA do mesmo
+      // contrato/competência NÃO conta como existente — o cancelamento é a
+      // porta de reemissão legítima (caso REC-0174/CON-022), a REC nova deve
+      // nascer sem o bloqueio. Faturas NÃO canceladas continuam bloqueando.
+      const existingInvoicesAll = $app.findRecordsByFilter(
         'invoices',
         `contrato_id = "${contract.id}" && data_emissao ~ "${currentMonth}"`,
         '-created',
         10,
         0,
       )
+      const existingInvoices = existingInvoicesAll.filter(function (invX) {
+        return invX.getString('status') !== 'Cancelada'
+      })
 
       // ---- v0.0.655: ENCERRAMENTO (data_fim) — última nota proporcional ----
       // Contrato encerrado gera a fatura de rateio apenas no MÊS da data final,
@@ -2770,13 +2777,20 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
       if (!isDue) continue
 
-      const existingInvoices = $app.findRecordsByFilter(
+      // FIX v0.0.1250 (duplicidade de competência): fatura CANCELADA do mesmo
+      // contrato/competência NÃO conta como existente — o cancelamento é a
+      // porta de reemissão legítima (caso REC-0174/CON-022), a REC nova deve
+      // nascer sem o bloqueio. Faturas NÃO canceladas continuam bloqueando.
+      const existingInvoicesAll = $app.findRecordsByFilter(
         'invoices',
         `contrato_id = "${contract.id}" && data_emissao ~ "${currentMonth}"`,
         '-created',
         10,
         0,
       )
+      const existingInvoices = existingInvoicesAll.filter(function (invX) {
+        return invX.getString('status') !== 'Cancelada'
+      })
 
       const alreadyEmitted = existingInvoices.find(
         (inv) => inv.getString('status') === 'Emitida' || Boolean(inv.getString('numero_provedor')),
@@ -7451,13 +7465,20 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         continue
       }
 
-      const existingInvoices = $app.findRecordsByFilter(
+      // FIX v0.0.1250 (duplicidade de competência): fatura CANCELADA do mesmo
+      // contrato/competência NÃO conta como existente — o cancelamento é a
+      // porta de reemissão legítima (caso REC-0174/CON-022), a REC nova deve
+      // nascer sem o bloqueio. Faturas NÃO canceladas continuam bloqueando.
+      const existingInvoicesAll = $app.findRecordsByFilter(
         'invoices',
         `contrato_id = "${contract.id}" && data_emissao ~ "${currentMonth}"`,
         '-created',
         10,
         0,
       )
+      const existingInvoices = existingInvoicesAll.filter(function (invX) {
+        return invX.getString('status') !== 'Cancelada'
+      })
 
       // ---- v0.0.657: idempotência do encerramento — não duplica a fatura final ----
       if (dataFimEncRR) {
