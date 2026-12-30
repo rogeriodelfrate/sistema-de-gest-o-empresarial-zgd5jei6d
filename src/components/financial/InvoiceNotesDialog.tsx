@@ -168,6 +168,41 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       .trim()
       .toLowerCase() === 'cancelada'
 
+  // v0.0.1244 (Item 1): REC rejeitada/erro TAMBÉM é cancelável — antes só a mãe
+  // bipartida tinha o botão e a REC-0174 (nota simples de serviço rejeitada pelo
+  // provedor) ficava sem saída. Mesma detecção de evidência de erro usada nas filhas.
+  const recTemErroOuRejeicao = useMemo(() => {
+    if (!invoice) return false
+    const st = (s?: string | null) => String(s || '').toLowerCase()
+    if (
+      st(invoice.status_servico).includes('erro') ||
+      st(invoice.status_servico).includes('rejeitad')
+    )
+      return true
+    if (
+      st(invoice.status_produto).includes('erro') ||
+      st(invoice.status_produto).includes('rejeitad')
+    )
+      return true
+    if (Array.isArray(invoice.historico_status)) {
+      // Só a ÚLTIMA entrada conta: erro antigo de nota depois autorizada não marca erro ativo
+      for (let i = invoice.historico_status.length - 1; i >= 0; i--) {
+        const e: any = invoice.historico_status[i]
+        const novo = st(e?.novo_status)
+        const motivo = st(e?.motivo)
+        if (!novo && !motivo) continue
+        return (
+          novo.includes('erro') ||
+          novo.includes('rejeitad') ||
+          motivo.includes('erro_autorizacao') ||
+          motivo.includes('rejei') ||
+          motivo.includes('falha na emissão')
+        )
+      }
+    }
+    return false
+  }, [invoice])
+
   const handleDownloadCarta = async () => {
     if (!invoice) return
     setGeneratingCarta(true)
@@ -1785,7 +1820,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
               <span>Total de notas mapeadas: {deduplicatedAttempts.length}</span>
             </div>
             <div className="flex items-center gap-2">
-              {isFaturaMaeRec && !recJaCancelada && (
+              {(isFaturaMaeRec || recTemErroOuRejeicao) && !recJaCancelada && (
                 <Button
                   size="sm"
                   variant="outline"
