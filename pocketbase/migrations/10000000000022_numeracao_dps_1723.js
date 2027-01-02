@@ -10,18 +10,34 @@
  * - ultimo_dps_autorizado (105) e ultima_nota_oficial (96) permanecem intocados.
  * - Guarda v0.0.1248 preservada: contador só avança com autorização real.
  *
+ * Padrão JSVM do repositório: migrate((app) => ...) e
+ * app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only') —
+ * (findRecordByModelOrDie/findFirstCollectionByModelOrDie NÃO existem no JSVM).
+ *
  * Idempotente: só grava se o valor atual for diferente de 1723; nunca regrava
  * se uma emissão já avançou o contador além disso (nunca rebaixa).
  */
 migrate(
   (app) => {
-    const settings = app.findFirstCollectionByModelOrDie('fiscal_settings')
-    const records = settings.findRecordsByFilter("id != ''", '-created', 1)
-    if (!records || records.length === 0) {
+    let rec = null
+    try {
+      rec = app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (err) {
+      console.warn('[migr-10000000000022] singleton "only" não encontrado: ' + String(err))
+    }
+    if (!rec) {
+      // fallback: qualquer registro existente na coleção
+      try {
+        const records = app.findRecordsByFilter('fiscal_settings', '', '-created', 1, 0)
+        if (records && records.length > 0) rec = records[0]
+      } catch (err) {
+        console.warn('[migr-10000000000022] findRecordsByFilter falhou: ' + String(err))
+      }
+    }
+    if (!rec) {
       console.warn('[migr-10000000000022] fiscal_settings vazio — nada a fazer')
       return
     }
-    const rec = records[0]
     const atual = rec.getInt('proximo_numero_nfse', 0)
     if (atual === 1723) {
       console.log('[migr-10000000000022] proximo_numero_nfse já é 1723 — no-op')
@@ -40,7 +56,7 @@ migrate(
     console.log(
       '[migr-10000000000022] proximo_numero_nfse ' +
         atual +
-        ' -> 1723 (prova: ' +
+        ' -> 1723 (prova pós-gravação: ' +
         rec.getString('proximo_numero_nfse') +
         ')',
     )
