@@ -5353,25 +5353,27 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         throw new Error(msgFq0)
       }
       const contadorFq = fsFq.getInt('proximo_numero_nfse') || 0
-      // v0.0.1247 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS" — SEM gravação em
+      // v0.0.1255 REGRA "SÓ AUTORIZAÇÃO CONSUME DPS" — SEM gravação em
       // fiscal_settings pré-transmissão: DPS reservada = max(contador real,
-      // último número autorizado de verdade) + 1. Piso 1700 e max de TODAS as
-      // numero_rps (série RPS velha 1722) REMOVIDOS — só autorizadas contam.
+      // último número AUTORIZADO de verdade) + 1. Piso 1700 e max de TODAS as
+      // numero_rps REMOVIDOS — a série RPS velha (faixa 1600-1740, misturava
+      // tentativas REJEITADAS com autorizadas) NUNCA mais entra no cálculo:
+      // o piso usa SOMENTE numero_nfse de notas autorizadas + o contador.
       let maxAutFq = 0
       try {
         const recsFqCron = $app.findRecordsByFilter(
           'invoices',
-          'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+          'numero_nfse != "" && status != "Cancelada"',
           '-updated',
           500,
           0,
         )
         for (let iFqCron = 0; iFqCron < recsFqCron.length; iFqCron++) {
-          const vFqCron = parseInt(recsFqCron[iFqCron].getString('numero_rps'), 10)
+          const vFqCron = parseInt(recsFqCron[iFqCron].getString('numero_nfse'), 10)
           if (!isNaN(vFqCron) && vFqCron > maxAutFq) maxAutFq = vFqCron
         }
       } catch (_) {}
-      let novoFq = Math.max(contadorFq, maxAutFq, antigoFq + 1)
+      let novoFq = Math.max(contadorFq, maxAutFq + 1, antigoFq + 1)
       if (__faixaQueimadaInlineCron(novoFq)) novoFq = 1700
       // proximo_numero_nfse permanece INTACTO até a AUTORIZAÇÃO do provedor
       // (avanço só no sync pós-sucesso + avancarProximoNumeroNfseInlineCron).
@@ -5929,14 +5931,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             try {
               var recsAutReCron = $app.findRecordsByFilter(
                 'invoices',
-                'numero_rps != "" && (numero_nfse != "" || status_servico = "Autorizada")',
+                'numero_nfse != "" && status != "Cancelada"',
                 '-updated',
                 500,
                 0,
               )
               for (var iaReCron = 0; iaReCron < recsAutReCron.length; iaReCron++) {
                 if (recsAutReCron[iaReCron].id === invoice.id) continue
-                var vaReCron = parseInt(recsAutReCron[iaReCron].getString('numero_rps'), 10)
+                var vaReCron = parseInt(recsAutReCron[iaReCron].getString('numero_nfse'), 10)
                 if (
                   !isNaN(vaReCron) &&
                   vaReCron > 0 &&
@@ -5985,17 +5987,23 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               )
             }
             if (__disparaReCron) {
+              // v0.0.1255: piso da reemissão NUNCA deriva de numero_rps (série RPS
+              // velha, faixa 1600-1740, misturava tentativas REJEITADAS com
+              // autorizadas) — usa SOMENTE numero_nfse de notas autorizadas
+              // (recsAutReCron já filtrado) + o contador. RPS antigo da fatura
+              // não empurra o piso: número rejeitado nunca reaparece porque a
+              // reserva usa max(contador, autorizada+1), e o contador já está
+              // acima de tudo autorizado (migration 10000000000023).
               var __maxAutReCron = 0
               try {
                 for (var ibReCron = 0; ibReCron < recsAutReCron.length; ibReCron++) {
                   if (recsAutReCron[ibReCron].id === invoice.id) continue
-                  var vbReCron = parseInt(recsAutReCron[ibReCron].getString('numero_rps'), 10)
+                  var vbReCron = parseInt(recsAutReCron[ibReCron].getString('numero_nfse'), 10)
                   if (!isNaN(vbReCron) && vbReCron > __maxAutReCron) __maxAutReCron = vbReCron
                 }
               } catch (_) {}
               var proxLivreReCron = Math.max(
                 fsReservaCron.getInt('proximo_numero_nfse') || 0,
-                __rpsAntigoCron + 1,
                 __rpsConsumidoOutraCron ? usedRpsNum + 1 : 0,
                 __maxAutReCron + 1,
               )
@@ -6986,8 +6994,30 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // GUARDA NUMERAÇÃO (v0.0.1124): sincronização pós-sucesso é escrita automática
         // no contador — só AVANÇA (ajuste manual vence; log PROVA_NUMERACAO_).
         try {
-          if ((freshFs.getInt('ultimo_numero_nfse_autorizado') || 0) < usedRpsNum) {
-            freshFs.set('ultimo_numero_nfse_autorizado', usedRpsNum)
+          // v0.0.1255 (causa raiz, item 3b): o espelho do último autorizado NUNCA
+          // grava o número de TENTATIVA (usedRpsNum) — era isso que empurrava
+          // 1707 (RPS de rejeitada) para cima do piso das próximas emissões.
+          // Grava SÓ quando o provedor devolveu o número oficial da nota
+          // (numero_nfse capturado acima): prova real de AUTORIZAÇÃO.
+          var __numOficialParaEspelhoCron = ''
+          try {
+            __numOficialParaEspelhoCron = String(invoice.getString('numero_nfse') || '').trim()
+          } catch (_) {
+            __numOficialParaEspelhoCron = ''
+          }
+          var __numOficialNumCron = parseInt(__numOficialParaEspelhoCron, 10) || 0
+          if (
+            __numOficialNumCron > 0 &&
+            (freshFs.getInt('ultimo_numero_nfse_autorizado') || 0) < __numOficialNumCron
+          ) {
+            freshFs.set('ultimo_numero_nfse_autorizado', __numOficialNumCron)
+            console.log(
+              '[PROVA_NUMERACAO] (rotina/sync pos-sucesso) ultimo_numero_nfse_autorizado -> ' +
+                __numOficialNumCron +
+                ' (numero oficial do provedor, não número de tentativa ' +
+                usedRpsNum +
+                ').',
+            )
           }
           if ((freshFs.getInt('proximo_numero_nfse') || 0) < usedRpsNum + 1) {
             // FIX v0.0.1225: guarda EMBUTIDA (inline, v0.0.1225) — sem require.
