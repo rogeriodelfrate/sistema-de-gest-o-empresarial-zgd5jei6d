@@ -57,7 +57,1367 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
     // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
     // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+=======
+=======
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+REMOVIDO_PLACEHOLDER
+=======
+      // REGRA E0712 / Simples Nacional (v0.0.573):
+      // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+      // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
+      const isOptanteSimples = String(opSimpNacEnum) !== '1'
+      const campos = {
+        situacao_tributaria_pis_cofins: '01',
+        finalidade_emissao: '0',
+        consumidor_final: 0,
+        indicador_destinatario: 0,
+        codigo_indicador_operacao: cIndOp || '100301',
+      }
+      if (isOptanteSimples) {
+        let pctSN = 2.0
+        try {
+          if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+          else if (cs && cs.getFloat('aliquota_simples')) pctSN = cs.getFloat('aliquota_simples')
+        } catch (_) {}
+        campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+      } else {
+        campos.indicador_total_tributacao = 0
+      }
+      return campos
+    }
+=======
+
+=======
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+// Restinho da cópia (comentado) sendo removido por partes:
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+=======
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
     function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
+=======
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
+=======
+// Restinho da cópia (comentado) sendo removido por partes:
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+=======
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
+      // REGRA E0712 / Simples Nacional (v0.0.573):
+      // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+      // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
+      const isOptanteSimples = String(opSimpNacEnum) !== '1'
+      const campos = {
+        situacao_tributaria_pis_cofins: '01',
+        finalidade_emissao: '0',
+        consumidor_final: 0,
+        indicador_destinatario: 0,
+        codigo_indicador_operacao: cIndOp || '100301',
+      }
+      if (isOptanteSimples) {
+        let pctSN = 2.0
+        try {
+          if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+          else if (cs && cs.getFloat('aliquota_simples')) pctSN = cs.getFloat('aliquota_simples')
+        } catch (_) {}
+        campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+      } else {
+        campos.indicador_total_tributacao = 0
+      }
+      return campos
+    }
+=======
+=======
+REMOVIDO_PLACEHOLDER
+=======
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
+=======
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
+=======
+// Restinho da cópia (comentado) sendo removido por partes:
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+=======
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// (e load() NEM EXISTE no runtime Goja — provado em produção v0.0.582, [LIB_RESS]
+// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
+// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
+// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
+// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
+// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
+cronAdd('contract_recurring_invoices', '@hourly', () => {
+  try {
+    function __decodeUtf8Bytes(raw) {
+      try {
+        if (raw === null || raw === undefined) return raw
+        const s = String(raw)
+        if (!/[\u0080-\u00FF]/.test(s)) return s
+        const bytes = []
+        for (let i = 0; i < s.length; i++) {
+          let c = s.charCodeAt(i)
+          if (c < 128) {
+            bytes.push(c)
+          } else if (c > 255) {
+            return s
+          } else {
+            bytes.push(c)
+          }
+        }
+        try {
+          return decodeURIComponent(
+            bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''),
+          )
+        } catch (_) {
+          return s
+        }
+      } catch (_) {
+        return raw
+      }
+    }
+    // RETENÇÃO DE ISS (v0.0.586): a regra canônica vive INLINED nos callbacks de emissão/
+    // validação/simulação deste arquivo (__inlineDeterminarRetencaoIss). O cron de faturas
+    // recorrentes está PAUSADO (migration 1741500251) e apenas gera REC- — não emite NFS-e.
+    // REGRA E0712 / lib (v0.0.588): funções do payload NFS-e Nacional INLINED neste callback
+    // (a lib via globalThis NUNCA carrega na VM Goja — prova /diag/globals v0.0.585).
+    // LOCAÇÃO (v0.0.617): o builder ACEITA o cIndOp já resolvido (4º parâmetro) —
+    // sem o parâmetro preserva 100301 (contratos não-locação, comportamento inalterado).
+    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
+      // REGRA E0712 / Simples Nacional (v0.0.573):
+      // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+      // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
+      const isOptanteSimples = String(opSimpNacEnum) !== '1'
+      const campos = {
+        situacao_tributaria_pis_cofins: '01',
+        finalidade_emissao: '0',
+        consumidor_final: 0,
+        indicador_destinatario: 0,
+        codigo_indicador_operacao: cIndOp || '100301',
+      }
+      if (isOptanteSimples) {
+        let pctSN = 2.0
+        try {
+          if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+          else if (cs && cs.getFloat('aliquota_simples')) pctSN = cs.getFloat('aliquota_simples')
+        } catch (_) {}
+        campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+      } else {
+        campos.indicador_total_tributacao = 0
+      }
+      return campos
+    }
+    function debugNfseNacionalPayload(p) {
+      return null
+    }
+    function validarEstruturaNfseNacional(p) {
+      return { valido: true, erros: [] }
+    }
+    function sanitizarPayloadNfseNacional(p) {
+      // REGRA E0712 (v0.0.573): percentual_total_tributos_simples_nacional é PRESERVADO
+      // para emitente ME/EPP (Simples). Remove apenas lixo aninhado e indTotTrib proibido para ME/EPP.
+      if (!p || typeof p !== 'object') return p
+      delete p.totTrib
+      delete p.tot_trib
+      delete p.totTribSN
+      delete p.tot_trib_sn
+      delete p.IBSTot
+      delete p.ibsTot
+      delete p.indTotTrib
+      delete p.informar_valor_total_tributos
+      delete p.valor_total_tributos
+      delete p.indicador_total_tributos
+      delete p.percentual_total_tributos_federais
+      delete p.percentual_total_tributos_estaduais
+      delete p.percentual_total_tributos_municipais
+      delete p.valor_total_tributos_federais
+      delete p.valor_total_tributos_estaduais
+      delete p.valor_total_tributos_municipais
+      delete p.ibs_cbs_classificacao_tributaria
+      delete p.ibs_cbs_situacao_tributaria
+      delete p.codigo_nbs
+      // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2
+      if (String(p.tributacao_iss) !== '2') {
+        delete p.tipo_imunidade
+        delete p.codigo_imunidade
+      }
+      const isSimples =
+        String(p.optante_simples_nacional) !== '1' ||
+        String(p.codigo_opcao_simples_nacional || '') === '3'
+      if (isSimples) {
+        delete p.indicador_total_tributacao
+      }
+      return p
+    }
+    // LOCAÇÃO (v0.0.617): cIndOp resolvido pela FONTE — tipo_contrato do contrato
+    // (locação de bens móveis = 010103); demais casos preservam 100301.
+    function resolverCIndOpNfseNacional(contrato) {
+      try {
+        const tcLoc = contrato ? String(contrato.get('tipo_contrato') || '').toLowerCase() : ''
+        if (tcLoc.indexOf('locacao') >= 0 || tcLoc.indexOf('locação') >= 0) return '010103'
+      } catch (_) {}
+      return '100301'
+    }
+    function validarOrdemElementosNfseNacional(p) {
+      return { valido: true, erros: [] }
+    }
+    function ordenarPayloadNfseNacional(p) {
+      if (!p || typeof p !== 'object') return p
+      var ordem = [
+        'data_emissao',
+        'data_competencia',
+        'numero_rps',
+        'serie_rps',
+        'numero_dps',
+        'serie_dps',
+        'natureza_operacao',
+        'optante_simples_nacional',
+        'codigo_opcao_simples_nacional',
+        'regime_especial_tributacao',
+        'regime_tributario_simples_nacional',
+        'reg_ap_trib_sn',
+        'incentivador_cultural',
+        'codigo_municipio_emissora',
+        'cnpj_prestador',
+        'inscricao_municipal_prestador',
+        'prestador',
+        'cnpj_tomador',
+        'cpf_tomador',
+        'razao_social_tomador',
+        'codigo_municipio_tomador',
+        'cep_tomador',
+        'logradouro_tomador',
+        'numero_tomador',
+        'complemento_tomador',
+        'bairro_tomador',
+        'telefone_tomador',
+        'email_tomador',
+        'tomador',
+        'codigo_municipio_prestacao',
+        'codigo_tributacao_nacional_iss',
+        'item_lista_servico',
+        'codigo_tributacao_municipal_iss',
+        'descricao_servico',
+        'finalidade_emissao',
+        'consumidor_final',
+        'codigo_indicador_operacao',
+        'tipo_operacao',
+        'chaves_nfse_referenciadas',
+        'tipo_ente_governamental',
+        'indicador_destinatario',
+        'valor_servicos',
+        'percentual_aliquota_relativa_municipio',
+        'aliquota_iss',
+        'valor_iss',
+        'aliquota_simples',
+        // GUARDA E0592 (v0.0.588): tipo_imunidade/codigo_imunidade SÓ quando tributacao_iss=2
+        'tipo_imunidade',
+        'codigo_imunidade',
+        'tributacao_iss',
+        'tipo_retencao_iss',
+        'iss_retido',
+        'ibs_cbs_classificacao_tributaria',
+        'ibs_cbs_situacao_tributaria',
+        'situacao_tributaria_pis_cofins',
+        'valor_total_tributos_federais',
+        'valor_total_tributos_estaduais',
+        'valor_total_tributos_municipais',
+        'percentual_total_tributos_federais',
+        'percentual_total_tributos_simples_nacional',
+      ]
+      var ord = {}
+      for (var i = 0; i < ordem.length; i++) {
+        if (Object.prototype.hasOwnProperty.call(p, ordem[i])) ord[ordem[i]] = p[ordem[i]]
+      }
+      var rest = Object.keys(p)
+      for (var j = 0; j < rest.length; j++) {
+        if (!Object.prototype.hasOwnProperty.call(ord, rest[j])) ord[rest[j]] = p[rest[j]]
+      }
+      var orig = Object.keys(p)
+      for (var c = 0; c < orig.length; c++) delete p[orig[c]]
+      var ordK = Object.keys(ord)
+      for (var d = 0; d < ordK.length; d++) p[ordK[d]] = ord[ordK[d]]
+      return p
+    }
+
+    // FIX E0312 FORMATO (v0.0.1230): cTribNac (lc116_codigo6) pode nascer COM PONTOS
+    // no cadastro ("01.05.01") — a SEFAZ exige 6 dígitos SEM pontos (REC-0173/CON-025,
+    // São Paulo/SP, [E0312]). Helper ÚNICO da normalização neste callback; aplicado na
+    // ORIGEM (linha ~5175) e no LOOKUP — nunca deriva do grupo LC 116 (NFS-047).
+    const sanitizeCleanDigits = function (str) {
+      if (!str) return ''
+      return String(str).replace(/\D/g, '')
+    }
+    const normalizarCodTribNacional = function (str) {
+      return String(str || '')
+        .replace(/\./g, '')
+        .trim()
+    }
+
+    const base64EncodeUtf8 = function (str) {
+      if (typeof btoa === 'function') {
+        try {
+          return btoa(str)
+        } catch (_) {}
+      }
+      if (typeof Buffer !== 'undefined') {
+        try {
+          return Buffer.from(str).toString('base64')
+        } catch (_) {}
+      }
+      try {
+        if (typeof $security !== 'undefined' && $security.base64Encode) {
+          return $security.base64Encode(str)
+        }
+      } catch (_) {}
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+      let output = ''
+      let chr1, chr2, chr3, enc1, enc2, enc3, enc4
+      let i = 0
+      const input = String(str)
+      while (i < input.length) {
+        chr1 = input.charCodeAt(i++)
+        chr2 = input.charCodeAt(i++)
+        chr3 = input.charCodeAt(i++)
+        enc1 = chr1 >> 2
+        enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+        enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+        enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+        output += chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+      }
+      return output
+    }
+
+    // FIX v0.0.1210: o bloco dhEmi completo que vivia aqui no 1º cron (fórmula +
+    // guarda + resolveLibDataBrasiliaCron, da v0.0.1181/1186/1191) era CÓPIA MORTA
+    // — nenhum uso neste callback (getIsoDateTimeSp()/assertDhEmiBrasiliaCaminho()
+    // só são chamados no run-routine, que tem seu próprio bloco inlined v0.0.1209).
+    // Removida para o arquivo ter UMA definição único de cada helper dhEmi, sem
+    // duplicatas nem aliases entre escopos de callback (causa raiz do ReferenceError
+    // "getIsoDateTimeSp is not defined" que derrubou o disparo manual em 27/12).
+    //
+    // EXCLUSÃO DA CÓPIA DUPLICADA (v0.0.1253): o 2º cronAdd('contract_recurring_invoices')
+    // que vivia nesta linha (cópia velha de ~1.450 linhas, desligada por comentário
+    // /*...*/ desde v0.0.488 — migration 1741500251 pausa o cron) foi EXCLUÍDO após
+    // diff completo contra este bloco canônico: a cópia era SUBCONJUNTO desatualizado
+    // (sem o FIX E0312 v0.0.1230 com normalizarCodTribNacional, sem o modelo de
+    // cabeçalho v0.0.1110/1226, sem a lib de unificação v0.0.938/942, sem herança
+    // fiscal do produto v0.0.876, sem o FIX v0.0.1250 de duplicidade de competência).
+    // Nenhum fix exclusivo da cópia foi perdido. Fonte canônica mantida: a rota manual
+    // POST /backend/v1/contracts/run-routine (abaixo) continua gerando as REC-.
+    // Referência do histórico completo da cópia excluída: docs/, v0.0.1252 do repositório.
+
+    const getNextRecInvoiceNumber = function () {
+      let maxSeq = 0
+      try {
+        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC"', '-created', 300, 0)
+        for (let i = 0; i < list.length; i++) {
+          const numStr = list[i].getString('numero') || ''
+          const match = numStr.match(/REC-?(\d+)/i)
+          if (match && match[1]) {
+            const val = parseInt(match[1], 10)
+            if (!isNaN(val) && val > maxSeq) {
+              maxSeq = val
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[cron_invoices] Erro ao buscar último REC:', err)
+      }
+
+      if (maxSeq < 19) {
+        maxSeq = 19
+      }
+      return 'REC-' + String(maxSeq + 1).padStart(4, '0')
+    }
+
+    const notifyRoutineError = function (titulo, mensagem, dadosExtras) {
+      try {
+        const colNotif = $app.findCollectionByNameOrId('in_app_notifications')
+        if (!colNotif) return
+=======
+    function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum, cIndOp) {
+      // REGRA E0712 / Simples Nacional (v0.0.573):
+      // Para ME/EPP do Simples Nacional o grupo totTrib leva pTotTribSN
+      // (percentual_total_tributos_simples_nacional) e NUNCA indTotTrib (indicador_total_tributacao).
+      const isOptanteSimples = String(opSimpNacEnum) !== '1'
+      const campos = {
+        situacao_tributaria_pis_cofins: '01',
+        finalidade_emissao: '0',
+        consumidor_final: 0,
+        indicador_destinatario: 0,
+        codigo_indicador_operacao: cIndOp || '100301',
+      }
+      if (isOptanteSimples) {
+        let pctSN = 2.0
+        try {
+          if (fs && fs.getFloat('aliquota_simples')) pctSN = fs.getFloat('aliquota_simples')
+          else if (cs && cs.getFloat('aliquota_simples')) pctSN = cs.getFloat('aliquota_simples')
+        } catch (_) {}
+        campos.percentual_total_tributos_simples_nacional = Math.round(pctSN * 100) / 100
+      } else {
+        campos.indicador_total_tributacao = 0
+      }
+      return campos
+    }
+    function debugNfseNacionalPayload(p) {
+      return null
+    }
+    function validarEstruturaNfseNacional(p) {
+      return { valido: true, erros: [] }
+    }
+    function sanitizarPayloadNfseNacional(p) {
+      // REGRA E0712 (v0.0.573): percentual_total_tributos_simples_nacional é PRESERVADO
+      // para emitente ME/EPP (Simples). Remove apenas lixo aninhado e indTotTrib proibido para ME/EPP.
+      if (!p || typeof p !== 'object') return p
+      delete p.totTrib
+      delete p.tot_trib
+      delete p.totTribSN
+      delete p.tot_trib_sn
+      delete p.IBSTot
+      delete p.ibsTot
+      delete p.indTotTrib
+      delete p.informar_valor_total_tributos
+      delete p.valor_total_tributos
+      delete p.indicador_total_tributos
+      delete p.percentual_total_tributos_federais
+      delete p.percentual_total_tributos_estaduais
+      delete p.percentual_total_tributos_municipais
+      delete p.valor_total_tributos_federais
+      delete p.valor_total_tributos_estaduais
+      delete p.valor_total_tributos_municipais
+      delete p.ibs_cbs_classificacao_tributaria
+      delete p.ibs_cbs_situacao_tributaria
+      delete p.codigo_nbs
+      // GUARDA E0592 (v0.0.588): campo de imunidade só existe quando tributacao_iss = 2
+      if (String(p.tributacao_iss) !== '2') {
+        delete p.tipo_imunidade
+        delete p.codigo_imunidade
+      }
+      const isSimples =
+        String(p.optante_simples_nacional) !== '1' ||
+        String(p.codigo_opcao_simples_nacional || '') === '3'
+      if (isSimples) {
+        delete p.indicador_total_tribotacao
+      }
+      return p
+    }
+    // LOCAÇÃO (v0.0.617): cIndOp resolvido pela FONTE — tipo_contrato do contrato
+    // (locação de bens móveis = 010103); demais casos preservam 100301.
+    function resolverCIndOpNfseNacional(contrato) {
+      try {
+        const tcLoc = contrato ? String(contrato.get('tipo_contrato') || '').toLowerCase() : ''
+        if (tcLoc.indexOf('locacao') >= 0 || tcLoc.indexOf('locação') >= 0) return '010103'
+      } catch (_) {}
+      return '100301'
+    }
+    function validarOrdemElementosNfseNacional(p) {
+      return { valido: true, erros: [] }
+    }
+    function ordenarPayloadNfseNacional(p) {
+      if (!p || typeof p !== 'object') return p
+      var ordem = [
+        'data_emissao',
+        'data_competencia',
+        'numero_rps',
+        'serie_rps',
+        'numero_dps',
+        'serie_dps',
+        'natureza_operacao',
+        'optante_simples_nacional',
+        'codigo_opcao_simples_nacional',
+        'regime_especial_tributacao',
+        'regime_tributario_simples_nacional',
+        'reg_ap_trib_sn',
+        'incentivador_cultural',
+        'codigo_municipio_emissora',
+        'cnpj_prestador',
+        'inscricao_municipal_prestador',
+        'prestador',
+        'cnpj_tomador',
+        'cpf_tomador',
+        'razao_social_tomador',
+        'codigo_municipio_tomador',
+        'cep_tomador',
+        'logradouro_tomador',
+        'numero_tomador',
+        'complemento_tomador',
+        'bairro_tomador',
+        'telefone_tomador',
+        'email_tomador',
+        'tomador',
+        'codigo_municipio_prestacao',
+        'codigo_tributacao_nacional_iss',
+        'item_lista_servico',
+        'codigo_tributacao_municipal_iss',
+        'descricao_servico',
+        'finalidade_emissao',
+        'consumidor_final',
+        'codigo_indicador_operacao',
+        'tipo_operacao',
+        'chaves_nfse_referenciadas',
+        'tipo_ente_governamental',
+        'indicador_destinatario',
+        'valor_servicos',
+        'percentual_aliquota_relativa_municipio',
+        'aliquota_iss',
+        'valor_iss',
+        'aliquota_simples',
+        // GUARDA E0592 (v0.0.588): tipo_imunidade/codigo_imunidade SÓ quando tributacao_iss=2
+        'tipo_imunidade',
+        'codigo_imunidade',
+        'tributacao_iss',
+        'tipo_retencao_iss',
+        'iss_retido',
+        'ibs_cbs_classificacao_tributaria',
+        'ibs_cbs_situacao_tributaria',
+        'situacao_tributaria_pis_cofins',
+        'valor_total_tributos_federais',
+        'valor_total_tributos_estaduais',
+        'valor_total_tributos_municipais',
+        'percentual_total_tributos_federais',
+        'percentual_total_tributos_simples_nacional',
+      ]
+      var ord = {}
+      for (var i = 0; i < ordem.length; i++) {
+        if (Object.prototype.hasOwnProperty.call(p, ordem[i])) ord[ordem[i]] = p[ordem[i]]
+      }
+      var rest = Object.keys(p)
+      for (var j = 0; j < rest.length; j++) {
+        if (!Object.prototype.hasOwnProperty.call(ord, rest[j])) ord[rest[j]] = p[rest[j]]
+      }
+      var orig = Object.keys(p)
+      for (var c = 0; c < orig.length; c++) delete p[orig[c]]
+      var ordK = Object.keys(ord)
+      for (var d = 0; d < ordK.length; d++) p[ordK[d]] = ord[ordK[d]]
+      return p
+    }
+
+    // FIX E0312 FORMATO (v0.0.1230): cTribNac (lc116_codigo6) pode nascer COM PONTOS
+    // no cadastro ("01.05.01") — a SEFAZ exige 6 dígitos SEM pontos (REC-0173/CON-025,
+    // São Paulo/SP, [E0312]). Helper ÚNICO da normalização neste callback; aplicado na
+    // ORIGEM (linha ~5175) e no LOOKUP — nunca deriva do grupo LC 116 (NFS-047).
+    const sanitizeCleanDigits = function (str) {
+      if (!str) return ''
+      return String(str).replace(/\D/g, '')
+    }
+    const normalizarCodTribNacional = function (str) {
+      return String(str || '')
+        .replace(/\./g, '')
+        .trim()
+    }
+
+    const base64EncodeUtf8 = function (str) {
+      if (typeof btoa === 'function') {
+        try {
+          return btoa(str)
+        } catch (_) {}
+      }
+      if (typeof Buffer !== 'undefined') {
+        try {
+          return Buffer.from(str).toString('base64')
+        } catch (_) {}
+      }
+      try {
+        if (typeof $security !== 'undefined' && $security.base64Encode) {
+          return $security.base64Encode(str)
+        }
+      } catch (_) {}
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+      let output = ''
+      let chr1, chr2, chr3, enc1, enc2, enc3, enc4
+      let i = 0
+      const input = String(str)
+      while (i < input.length) {
+        chr1 = input.charCodeAt(i++)
+        chr2 = input.charCodeAt(i++)
+        chr3 = input.charCodeAt(i++)
+        enc1 = chr1 >> 2
+        enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+        enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+        enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+        output += chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+      }
+      return output
+    }
+
+    // FIX v0.0.1210: o bloco dhEmi completo que vivia aqui no 1º cron (fórmula +
+    // guarda + resolveLibDataBrasiliaCron, da v0.0.1181/1186/1191) era CÓPIA MORTA
+    // — nenhum uso neste callback (getIsoDateTimeSp()/assertDhEmiBrasiliaCaminho()
+    // só são chamados no run-routine, que tem seu próprio bloco inlined v0.0.1209).
+    // Removida para o arquivo ter UMA definição único de cada helper dhEmi, sem
+    // duplicatas nem aliases entre escopos of callback (causa raiz do ReferenceError
+    // "getIsoDateTimeSp is not defined" que derrubou o disparo manual em 27/12).
+    //
+    // EXCLUSÃO DA CÓPIA DUPLICADA (v0.0.1253): o 2º cronAdd('contract_recurring_invoices')
+    // que vivia nesta linha (cópia velha de ~1.450 linhas, desligada por comentário
+    // /*...*/ desde v0.0.488 — migration 1741500251 pausa o cron) foi EXCLUÍDO após
+    // diff completo contra este bloco canônico: a cópia era SUBCONJUNTO desatualizado
+    // (sem o FIX E0312 v0.0.1230 com normalizarCodTribNacional, sem o modelo de
+    // cabeçalho v0.0.1110/1226, sem a lib de unificação v0.0.938/942, sem herança
+    // fiscal do produto v0.0.876, sem o FIX v0.0.1250 de duplicidade de competência).
+    // Nenhum fix exclusivo da cópia foi perdido. Fonte canônica mantida: a rota manual
+    // POST /backend/hooks/v1/contracts/run-routine (abaixo) continua gerando as REC-.
+    // Referência do histórico completo da cópia excluída: docs/, v0.0.1252 do repositório.
+
+    const getNextRecInvoiceNumber = function () {
+      let maxSeq = 0
+      try {
+        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC"', '-created', 300, 0)
+        for (let i = 0; i < list.length; i++) {
+          const numStr = list[i].getString('numero') || ''
+          const match = numStr.match(/REC-?(\d+)/i)
+          if (match && match[1]) {
+            const val = parseInt(match[1], 10)
+            if (!isNaN(val) && val > maxSeq) {
+              maxSeq = val
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[cron_invoices] Erro ao buscar último REC:', err)
+      }
+
+      if (maxSeq < 19) {
+        maxSeq = 19
+      }
+      return 'REC-' + String(maxSeq + 1).padStart(4, '0')
+    }
+
+    const notifyRoutineError = function (titulo, mensagem, dadosExtras) {
+      try {
+        const colNotif = $app.findCollectionByNameOrId('in_app_notifications')
+        if (!colNotif) return
 =======
 // ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
 // GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
