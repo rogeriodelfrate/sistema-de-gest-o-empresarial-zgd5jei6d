@@ -1,48 +1,4 @@
-// ReferenceError: load is not defined) e require() de arquivo local/localizado retorna
-// GoError: Invalid module (provado em v0.0.583, logs 16:16–16:20); require('nome') bare
-// quebra o bundler (tenta instalar dependência npm inexistente). O mecanismo correto:
-// a lib publica globalThis.__lib<Nome> no seu TOP-LEVEL e o loader do Skip Cloud executa
-// os top-levels das libs no mesmo escopo das VMs de execução (precedente lib_nfse_nacional).
-// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
-// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
-// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
-// const locais que lêem o export no momento da execução.
-// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
-// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
-// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
-// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
-// !!! NÃO dispara este callback enquanto a linha estiver disabled.
-// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
-//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
 // Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
-// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
-cronAdd('contract_recurring_invoices', '@hourly', () => {
-  try {
-    function __decodeUtf8Bytes(raw) {
-      try {
-        if (raw === null || raw === undefined) return raw
-        const s = String(raw)
-        if (!/[\u0080-\u00FF]/.test(s)) return s
-        const bytes = []
-        for (let i = 0; i < s.length; i++) {
-          let c = s.charCodeAt(i)
-          if (c < 128) {
-            bytes.push(c)
-          } else if (c > 255) {
-            return s
-          } else {
-            bytes.push(c)
-          }
-        }
-        try {
-          return decodeURIComponent(bytes.map((b) => '%' + ('00' + b.toString(16)).slice(-2)).join(''))
-        } catch (_) {
-          return s
-        }
-      } catch (_) {
-        return raw
-      }
-    }// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
 // Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
 // VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
 // de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
@@ -2369,11 +2325,14 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         }
       }
     }
+// CÓPIA DUPLICADA DO cronAdd('contract_recurring_invoices') EXCLUÍDA em v0.0.1253
+=======
   } catch (err) {
     console.error('[cron_invoices] Erro fatal no cron:', err)
   }
 })
 
+// CÓPIA DUPLICADA DO cronAdd('contract_recurring_invoices') EXCLUÍDA em v0.0.1253
 =======
 // CÓPIA DUPLICADA DO cronAdd('contract_recurring_invoices') EXCLUÍDA em v0.0.1253
 // (subconjunto desatualizado sem FIX E0312 v0.0.1230 — diff provado antes da exclusão;
